@@ -196,13 +196,30 @@ export function generateCandidate(state, data, preferredRole = null) {
     ...state.staff.map((u) => u.name),
     ...(state.hr?.candidates || []).map((c) => c.name),
   ]);
-  const namesPool = cfg.names || ['Maya', 'Devon', 'Sora', 'Elena'];
-  const availableNames = namesPool.filter((n) => !usedNames.has(n));
-  const pickPool = availableNames.length > 0 ? availableNames : namesPool;
-  const name = pickPool[rollInt(state, 0, pickPool.length - 1)];
 
-  const portraits = cfg.portraits || ['portrait_1', 'portrait_2', 'portrait_3', 'portrait_4', 'portrait_5', 'portrait_6'];
-  const portraitId = portraits[rollInt(state, 0, portraits.length - 1)];
+  let name;
+  let portraitId;
+  const poolKeys = cfg.portraitPools ? Object.keys(cfg.portraitPools) : [];
+  if (poolKeys.length > 0) {
+    // Pick a matching (portrait, name) pool so HR portraits align with candidate names
+    const poolKey = poolKeys[rollInt(state, 0, poolKeys.length - 1)];
+    const pool = cfg.portraitPools[poolKey];
+    const poolNames = pool?.names || cfg.names || ['Maya', 'Devon', 'Sora', 'Elena'];
+    const availablePoolNames = poolNames.filter((n) => !usedNames.has(n));
+    const pickPool = availablePoolNames.length > 0 ? availablePoolNames : poolNames;
+    name = pickPool[rollInt(state, 0, pickPool.length - 1)];
+
+    const poolPortraits = pool?.portraits || cfg.portraits || ['portrait_1'];
+    portraitId = poolPortraits[rollInt(state, 0, poolPortraits.length - 1)];
+  } else {
+    const namesPool = cfg.names || ['Maya', 'Devon', 'Sora', 'Elena'];
+    const availableNames = namesPool.filter((n) => !usedNames.has(n));
+    const pickPool = availableNames.length > 0 ? availableNames : namesPool;
+    name = pickPool[rollInt(state, 0, pickPool.length - 1)];
+
+    const portraits = cfg.portraits || ['portrait_1', 'portrait_2', 'portrait_3', 'portrait_4', 'portrait_5', 'portrait_6'];
+    portraitId = portraits[rollInt(state, 0, portraits.length - 1)];
+  }
 
   let arch = null;
   if (preferredRole) {

@@ -12,38 +12,32 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Left: 7-Room Fauxel-Art Living Office -->
-    <main id="office-stage" class="office-stage" aria-label="AI Pets Co. 7-Room Office">
+    <!-- Left: ONE Continuous Close-to-Top-Down Fauxel-Art Office Building -->
+    <main id="office-stage" class="office-stage" aria-label="AI Pets Co. Connected Office Building">
       <div class="office-header-bar">
         <div class="office-brand">
           <span>AI Pets Co.</span>
           <span class="office-brand-tag">Park City HQ</span>
         </div>
-        <div class="office-tip">Click HR, AI Lab, or Tech Tree to grow · Click any person or bot to move</div>
+        <div id="office-tip" class="office-tip">Click HR, AI Lab, or 🔧 Tech · Click any person or bot directly to move</div>
+        <div id="unit-inspect-bar" class="unit-inspect-bar hidden" role="status" aria-live="polite"></div>
       </div>
 
-      <div id="office-grid" class="office-grid">
-        <div id="support-row" class="support-row" aria-label="Support Wing"></div>
-        <div class="hallway-band" aria-hidden="true">
-          <span class="hallway-label">Main Hallway · Humans &amp; Bots</span>
-          <span class="hallway-label">FY26 Operations</span>
-        </div>
-        <div id="ops-row-top" class="ops-row-top" aria-label="Product and Security"></div>
-        <div id="ops-row-bottom" class="ops-row-bottom" aria-label="Servers and Support"></div>
-        <svg id="transit-layer" class="transit-layer" aria-hidden="true"></svg>
+      <div class="building-wrap">
+        <svg id="building-svg" class="building-svg" viewBox="0 0 920 760" preserveAspectRatio="xMidYMid meet" role="region" aria-label="Connected 7-room startup office floorplan"></svg>
       </div>
     </main>
 
-    <!-- Right: Quarterly Board Report Executive Dashboard -->
+    <!-- Right: Quarterly Board Report Executive Clipboard -->
     <aside id="quarterly-sidebar" class="report-sidebar" aria-label="Quarterly Board Report"></aside>
 
-    <!-- Tactical Auto-Pause Floating Action Banner (keeps office live & clickable) -->
+    <!-- Tactical Auto-Pause Floating Action Banner (keeps building live & clickable) -->
     <div id="tactical-banner" class="tactical-banner hidden" role="status" aria-live="polite"></div>
 
-    <!-- Transient Board Memo Toast -->
+    <!-- Transient Toast anchored cleanly near top header so bottom rooms stay unobstructed -->
     <div id="board-memo-toast" class="board-memo-toast hidden" role="status" aria-live="polite"></div>
 
-    <!-- Overlays anchored OVER the Office Stage (Quarterly Report remains visible!) -->
+    <!-- Overlays anchored OVER the Office Stage (Quarterly Report remains 100% visible!) -->
     <div id="overlay-layer" class="overlay-backdrop hidden" role="dialog" aria-modal="true"></div>
 
     <!-- ••• Settings Popover -->

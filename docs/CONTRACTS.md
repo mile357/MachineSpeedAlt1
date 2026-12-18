@@ -29,14 +29,12 @@
     - Crimson `#B91C1C` (`◆` / `✕`) — critical / active hazard / deficit / cyber risk spike
     - Cobalt `#1D4ED8` (`✦`) — Tech Tree Blue Option unlock / AI Agent highlight
 
-### 1.1 Fauxel-Art Asset Paths
-All static images live under `public/assets/` (relative paths, zero CDN):
-- **7 Room Backdrops**:
-  - `room_hr.jpg`, `room_conference.jpg`, `room_dev.jpg`, `room_sec.jpg`, `room_infra.jpg`, `room_cx.jpg` (Nano Banana `.jpg`)
-  - `room_ailab.svg` (crisp matching fauxel `.svg` for `roomId: 'ai_lab'`)
-- **6 HR Candidate Portraits** (logical IDs `portrait_1`..`portrait_6`):
-  - `portrait_1.jpg`, `portrait_5.jpg`, `portrait_6.jpg` (Nano Banana `.jpg`)
-  - `portrait_2.svg`, `portrait_3.svg`, `portrait_4.svg` (crisp matching fauxel `.svg`)
+### 1.1 Office Rendering & Fauxel-Art Asset Paths
+- **Unified Architectural Floorplan**: The 7-room office (`hr`, `conference`, `ai_lab`, `dev`, `sec`, `infra`, `cx`) is rendered as **ONE continuous close-to-top-down fauxel architectural SVG building** with shared walls, open doorways, a continuous Main Hallway (horizontal corridor + vertical center spine), and station-interacting characters (`seated_desk`, `standing_whiteboard`, `standing_server`, `standing_radar`, etc.). There is NO redundant bottom person/agent chip bar — each character appears once inside the office and is directly clickable (`>= 48×48px` hit target).
+- **HR Candidate Portraits** (`public/assets/`, relative paths, zero CDN):
+  - Logical IDs `portrait_1`..`portrait_6` resolve to `portrait_1.jpg`, `portrait_5.jpg`, `portrait_6.jpg` (Nano Banana `.jpg`) and `portrait_2.svg`, `portrait_3.svg`, `portrait_4.svg` (crisp fauxel `.svg`).
+  - `candidates.json -> portraitPools` pairs female portraits (`portrait_1`, `portrait_3`, `portrait_6`) and male portraits (`portrait_2`, `portrait_4`, `portrait_5`) with matching name lists.
+- **Legacy Room Backdrop Assets** (`public/assets/room_*.{jpg,svg}`): Retained on disk as optional/reference fauxel assets (`room_hr.jpg`, `room_conference.jpg`, `room_dev.jpg`, `room_sec.jpg`, `room_infra.jpg`, `room_cx.jpg`, `room_ailab.svg`).
 
 ---
 
@@ -488,6 +486,10 @@ export function getRunSummary(state)
   "humanGrowth": { "perMonthWorked": 0.05, "maxSkill": 2.0 },
   "skillBounds": { "min": 0.5, "max": 2.0 },
   "portraits": ["portrait_1", "portrait_2", "portrait_3", "portrait_4", "portrait_5", "portrait_6"],
+  "portraitPools": {
+    "female": { "portraits": ["portrait_1", "portrait_3", "portrait_6"], "names": ["Maya", "Sora", "..."] },
+    "male":   { "portraits": ["portrait_2", "portrait_4", "portrait_5"], "names": ["Devon", "Kenji", "..."] }
+  },
   "names": ["Maya", "Devon", "..."],
   "archetypes": [
     {

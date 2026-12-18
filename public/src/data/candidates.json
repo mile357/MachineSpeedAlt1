@@ -18,6 +18,22 @@
     "portrait_5",
     "portrait_6"
   ],
+  "portraitPools": {
+    "female": {
+      "portraits": ["portrait_1", "portrait_3", "portrait_6"],
+      "names": [
+        "Maya", "Sora", "Elena", "Chloe", "Zoe", "Hana", "Rina", "Nadia",
+        "Tessa", "Juno", "Ines", "Freya", "Anya", "Linnea", "Piper", "Yuki"
+      ]
+    },
+    "male": {
+      "portraits": ["portrait_2", "portrait_4", "portrait_5"],
+      "names": [
+        "Devon", "Kenji", "Tariq", "Nikhil", "Gabe", "Leo", "Owen", "Samir",
+        "Mateo", "Caleb", "Arjun", "Roman", "Dante", "Kofi", "Soren", "Blake"
+      ]
+    }
+  },
   "names": [
     "Maya", "Devon", "Sora", "Elena", "Kenji", "Tariq", "Chloe", "Nikhil",
     "Zoe", "Gabe", "Hana", "Leo", "Rina", "Owen", "Nadia", "Samir",

@@ -173,6 +173,24 @@ class TestDataContracts(unittest.TestCase):
         self.assertGreaterEqual(len(self.candidates["names"]), 16)
         self.assertGreaterEqual(len(self.candidates["archetypes"]), 5)
 
+        pools = self.candidates.get("portraitPools", {})
+        self.assertIn("female", pools)
+        self.assertIn("male", pools)
+        all_pool_portraits = set(pools["female"]["portraits"]) | set(pools["male"]["portraits"])
+        all_pool_names = set(pools["female"]["names"]) | set(pools["male"]["names"])
+        self.assertEqual(
+            len(set(pools["female"]["portraits"]) & set(pools["male"]["portraits"])),
+            0,
+            "portraitPools portraits must be disjoint",
+        )
+        self.assertEqual(
+            len(set(pools["female"]["names"]) & set(pools["male"]["names"])),
+            0,
+            "portraitPools names must be disjoint",
+        )
+        self.assertEqual(all_pool_portraits, set(self.candidates["portraits"]))
+        self.assertEqual(all_pool_names, set(self.candidates["names"]))
+
     def test_incidents_referential_integrity_and_bounds(self) -> None:
         capex_ids = {c["id"] for c in self.upgrades["capex"]}
         inc_list = self.incidents["incidents"]

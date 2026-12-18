@@ -70,6 +70,13 @@ describe('HR office candidates & human skill growth', () => {
   test('HR starts with 3 unique random candidates, hires walk out of HR, refresh works', () => {
     let s = createGame(DATA, { seed: 303, skipTitle: true });
     assert.equal(s.hr.candidates.length, 3);
+    // Verify portrait/name pool pairing across initial candidates
+    const pools = DATA.candidates.portraitPools;
+    for (const c of s.hr.candidates) {
+      const inFemale = pools.female.portraits.includes(c.portraitId) && pools.female.names.includes(c.name);
+      const inMale = pools.male.portraits.includes(c.portraitId) && pools.male.names.includes(c.name);
+      assert.ok(inFemale || inMale, `Candidate ${c.name} (${c.portraitId}) mismatched portraitPools`);
+    }
     const cand = s.hr.candidates[0];
     const cashBefore = s.treasury.cash;
 

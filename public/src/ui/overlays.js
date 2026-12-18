@@ -430,7 +430,7 @@ export function createOverlays({ overlayEl, tacticalEl, data, callbacks }) {
         btn.disabled = missingPrereqs.length > 0 || !affordable;
         btn.setAttribute('data-testid', `buy-tech-${node.id}`);
         btn.textContent = missingPrereqs.length > 0
-          ? 'Requires Tier above'
+          ? 'Requires prior tier'
           : !affordable
             ? `Need ${formatMoney(node.capexCost)}`
             : `Deploy (${node.deploySeconds}s)`;

@@ -1,14 +1,11 @@
 /**
- * Machine Speed — 7-Room Fauxel-Art Office Bootstrap & Loop (main.js)
- * Loads all 6 JSON data packs, connects pure simulation engine to the Living Office
- * and Side Quarterly Report Clipboard, handles audio chimes, local leaderboard,
- * Wake Lock, theme/reduce-motion toggles, and 3-min idle attract reset.
+ * Machine Speed — Unified Connected 7-Room Fauxel-Art Building Bootstrap (main.js)
  */
 
 import { createGame, step, dispatch, getPreview, getRunSummary } from './engine/sim.js';
 import { LocalLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
-import { createQuarterlyReport } from './ui/topStrip.js';
+import { createQuarterlyReport, formatMoney } from './ui/topStrip.js';
 import { createOfficeFloorplan } from './ui/floorplan.js';
 import { createOverlays } from './ui/overlays.js';
 import { resolveActiveCue } from './ui/onboarding.js';
@@ -82,11 +79,9 @@ async function boot() {
 
   const sidebarEl = document.getElementById('quarterly-sidebar');
   const menuEl = document.getElementById('menu-popover');
-  const officeGridEl = document.getElementById('office-grid');
-  const supportRowEl = document.getElementById('support-row');
-  const opsTopEl = document.getElementById('ops-row-top');
-  const opsBottomEl = document.getElementById('ops-row-bottom');
-  const transitSvgEl = document.getElementById('transit-layer');
+  const buildingSvgEl = document.getElementById('building-svg');
+  const officeTipEl = document.getElementById('office-tip');
+  const inspectBarEl = document.getElementById('unit-inspect-bar');
   const overlayEl = document.getElementById('overlay-layer');
   const tacticalEl = document.getElementById('tactical-banner');
   const memoToastEl = document.getElementById('board-memo-toast');
@@ -108,7 +103,7 @@ async function boot() {
     memoToastEl.textContent = text;
     memoToastEl.classList.remove('hidden');
     if (memoTimer) clearTimeout(memoTimer);
-    memoTimer = setTimeout(() => memoToastEl.classList.add('hidden'), 4400);
+    memoTimer = setTimeout(() => memoToastEl.classList.add('hidden'), 4200);
   }
 
   function handleEvents(events) {
@@ -216,11 +211,7 @@ async function boot() {
   });
 
   const floorplan = createOfficeFloorplan({
-    officeGridEl,
-    supportRowEl,
-    opsTopEl,
-    opsBottomEl,
-    transitSvgEl,
+    svgEl: buildingSvgEl,
     data,
     callbacks: {
       onSupportRoomClick(roomId) {
@@ -237,7 +228,7 @@ async function boot() {
         } else if (roomId === 'conference') {
           showToast(state.phase === 'quarterly_review'
             ? 'Board Review in progress!'
-            : `Conference Room · Next Board Vote at end of Q${Math.min(3, state.quarter)}`);
+            : `Conference Room · Next Board Vote end of Q${Math.min(3, state.quarter)}`);
         }
       },
       onOpenTechTree(deptId) {
@@ -248,9 +239,9 @@ async function boot() {
         audio.playChime('select');
         renderAll();
       },
-      onSelectStaff(staffId, opts = {}) {
+      onSelectStaff(staffId) {
         lastActivityMs = performance.now();
-        if (!opts.fromDrag && ui.selectedStaffId === staffId) {
+        if (ui.selectedStaffId === staffId) {
           ui.selectedStaffId = null;
         } else {
           ui.selectedStaffId = staffId;
@@ -265,11 +256,6 @@ async function boot() {
           ui.selectedStaffId = null;
           sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
         }
-      },
-      onDropStaff(staffId, deptId) {
-        lastActivityMs = performance.now();
-        ui.selectedStaffId = null;
-        sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
       },
       onHazardClick(deptId) {
         lastActivityMs = performance.now();
@@ -358,6 +344,56 @@ async function boot() {
     }
   });
 
+  function renderInspectBar() {
+    if (!ui.selectedStaffId) {
+      inspectBarEl.classList.add('hidden');
+      officeTipEl.classList.remove('hidden');
+      return;
+    }
+    const u = state.staff.find((s) => s.id === ui.selectedStaffId);
+    if (!u) {
+      ui.selectedStaffId = null;
+      inspectBarEl.classList.add('hidden');
+      officeTipEl.classList.remove('hidden');
+      return;
+    }
+    officeTipEl.classList.add('hidden');
+    inspectBarEl.classList.remove('hidden');
+    inspectBarEl.textContent = '';
+
+    const meta = document.createElement('span');
+    meta.className = 'inspect-meta tabular';
+    if (u.kind === 'agent') {
+      const drift = u.lastDriftDelta ? ` (drift ${u.lastDriftDelta > 0 ? '+' : ''}${u.lastDriftDelta.toFixed(2)})` : '';
+      meta.textContent = `🤖 ${u.name} · ${u.skill.toFixed(2)}×${drift} · +${u.aiRiskPerMonth} Risk/mo · ${formatMoney(u.monthlyCompute)}/mo`;
+      inspectBarEl.appendChild(meta);
+      const decomm = document.createElement('button');
+      decomm.type = 'button';
+      decomm.className = 'inspect-btn is-danger';
+      decomm.textContent = 'Decommission';
+      decomm.addEventListener('click', () => {
+        const id = u.id;
+        ui.selectedStaffId = null;
+        sendAction({ type: 'DECOMMISSION_AGENT', agentId: id });
+      });
+      inspectBarEl.appendChild(decomm);
+    } else {
+      const sk = u.skills || {};
+      meta.textContent = `👤 ${u.name} · D:${(sk.dev ?? 0.8).toFixed(1)}× S:${(sk.sec ?? 0.8).toFixed(1)}× I:${(sk.infra ?? 0.8).toFixed(1)}× C:${(sk.cx ?? 0.8).toFixed(1)}×${u.burnout > 50 ? ` · Burn ${Math.round(u.burnout)}%` : ''}`;
+      inspectBarEl.appendChild(meta);
+    }
+
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'inspect-btn';
+    doneBtn.textContent = 'Cancel';
+    doneBtn.addEventListener('click', () => {
+      ui.selectedStaffId = null;
+      renderAll();
+    });
+    inspectBarEl.appendChild(doneBtn);
+  }
+
   function renderMenu() {
     report.renderMenu({
       open: ui.menuOpen,
@@ -372,10 +408,9 @@ async function boot() {
     if (ui.selectedStaffId) {
       const u = state.staff.find((s) => s.id === ui.selectedStaffId);
       if (!u) return null;
-      const roleNote = u.kind === 'agent' ? 'Bot (no Tech slots)' : 'Human (+Tech slot)';
       return {
         valid: true,
-        label: `Moving ${u.name} · ${roleNote}`
+        label: `Moving ${u.name} · ${u.kind === 'agent' ? 'Bot (no Tech slots)' : 'Human (+Tech slot)'}`
       };
     }
     return null;
@@ -389,6 +424,7 @@ async function boot() {
 
     report.update(state, buildPreviewInfo());
     renderMenu();
+    renderInspectBar();
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
       selectedPreview,
