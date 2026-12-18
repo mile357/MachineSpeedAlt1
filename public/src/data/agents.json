@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "driftRangeNote": "Each active AI agent's skill fluctuates randomly UP or DOWN once per quarter (start of Q2, Q3, Q4). AI agents never unlock Tech Tree deployment slots and always raise Cyber Risk.",
+  "models": [
+    {
+      "id": "agent_intern_bot",
+      "name": "FetchBot Lite",
+      "shortName": "FetchBot",
+      "tier": 1,
+      "color": "#0EA5E9",
+      "setupCost": 25000,
+      "monthlyCompute": 5500,
+      "baseSkill": 0.75,
+      "aiRiskPerMonth": 2.0,
+      "driftMin": -0.25,
+      "driftMax": 0.25,
+      "sprintSpeed": 1.25,
+      "description": "Cheap cheerful helper. Great on ticket floods; loves cheesy dog puns."
+    },
+    {
+      "id": "agent_copilot_pro",
+      "name": "PromptPaw Pro",
+      "shortName": "PromptPaw",
+      "tier": 2,
+      "color": "#6366F1",
+      "setupCost": 55000,
+      "monthlyCompute": 11500,
+      "baseSkill": 1.05,
+      "aiRiskPerMonth": 3.5,
+      "driftMin": -0.30,
+      "driftMax": 0.30,
+      "sprintSpeed": 1.35,
+      "description": "Reliable all-rounder agent. Never sleeps, never unlocks Tech Tree slots."
+    },
+    {
+      "id": "agent_turbo_swarm",
+      "name": "Sparky-9 Swarm",
+      "shortName": "Sparky-9",
+      "tier": 3,
+      "color": "#8B5CF6",
+      "setupCost": 95000,
+      "monthlyCompute": 19000,
+      "baseSkill": 1.35,
+      "aiRiskPerMonth": 5.5,
+      "driftMin": -0.30,
+      "driftMax": 0.35,
+      "sprintSpeed": 1.45,
+      "description": "Blazing capacity in any room — watch your Cyber Risk and quarterly drift!"
+    },
+    {
+      "id": "agent_frontier_oracle",
+      "name": "MegaMutt Frontier",
+      "shortName": "MegaMutt",
+      "tier": 4,
+      "color": "#EC4899",
+      "setupCost": 145000,
+      "monthlyCompute": 28000,
+      "baseSkill": 1.60,
+      "aiRiskPerMonth": 7.5,
+      "driftMin": -0.35,
+      "driftMax": 0.40,
+      "sprintSpeed": 1.55,
+      "description": "Massive firepower when tuned; dramatic mood swings on model updates."
+    }
+  ]
+}

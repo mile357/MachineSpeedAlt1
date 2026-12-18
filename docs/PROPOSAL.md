@@ -5,7 +5,7 @@
 > **Session Envelope**: ~18–20 minutes per run · Designed for **3–5 high-value replays**  
 > **Genre**: Pausable Real-Time Tactical Executive Roguelite (*FTL*-inspired)  
 > **Core Thesis**: Feel the real-world tension between exponential AI-driven feature velocity, **CapEx vs. Elastic OpEx vs. Headcount** budget discipline, and live multi-room incident triage.  
-> **Status**: Finalized Proposal (post-**Video Game Design Panel** & **SoftwarePrinter UX/UI Design Panel** review) — ready for Builder approval before scaffolding.
+> **Status**: Finalized Proposal — **UPDATED 2026-12-18 (Playful 7-Room Fauxel-Art Office Pivot)**: See [`docs/CONTRACTS.md`](CONTRACTS.md) for the live canonical spec adding the 7-room fauxel-art office (`dev`, `sec`, `infra`, `cx`, `hr`, `ai_lab`, `conference`), side **Quarterly Board Report** sidebar, **Humans vs. AI Agents** (human-only Tech Tree deploy slots, gradual human skill growth, quarterly AI agent random drift & continuous Cyber Risk), and uniform 5-node branching Tech Trees (`T1×2 → T2×2 → T3×1`) with deployment timers.
 
 ---
 

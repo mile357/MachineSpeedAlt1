@@ -8,7 +8,7 @@
 
 ## 1. Project Overview & Target Hardware
 
-- **Purpose**: **Machine Speed** is a zero-dependency, browser-playable executive roguelite for **Après Cyber** (Park City, UT). Players act as CIO of **AI Pets Co.** across FY26 (12 months), balancing AI feature velocity, CapEx vs. Elastic OpEx vs. Headcount, and pausable multi-room incident triage. It is NOT a heavy React/build-chain SPA and has NO required backend for the MVP.
+- **Purpose**: **Machine Speed** is a playful, zero-dependency, browser-playable executive roguelite for **Après Cyber** (Park City, UT). Players act as CIO of **AI Pets Co.** across FY26 (12 months) inside a **7-room fauxel-art office** (`dev`, `sec`, `infra`, `cx`, `hr`, `ai_lab`, `conference`) paired with a side **Quarterly Board Report** dashboard, balancing **humans vs. AI agents**, branching human-gated Tech Trees, and pausable incident triage. It is NOT a heavy React/build-chain SPA and has NO required backend for the MVP.
 - **Target Form Factors**: Primary **`1280×800` laptop** and **`1024×768` / `1180×820` iPad landscape** (single `100dvh` surface, zero page scroll, `>= 48px` primary tap targets, `>= 44px` minimum floor).
 - **Primary Audience**: Senior IT leaders, CISOs, CIOs, and non-technical tech executives playing an ~18–20 minute conference session.
 
@@ -23,7 +23,8 @@
   - Simulation Engine (pure ES modules, zero DOM globals): `public/src/engine/{rng,state,economics,staff,incidents,sim}.js`
   - Services: `public/src/services/{leaderboard,audio}.js`
   - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,petsViewport,overlays,onboarding}.js`
-  - Data Packs: `public/src/data/{fiscalCalendar,upgrades,incidents,initiatives}.json`
+  - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,initiatives}.json`
+  - Fauxel-Art Assets: `public/assets/room_{hr,conference,dev,sec,infra,cx}.jpg`, `public/assets/room_ailab.svg`, `public/assets/portrait_{1,5,6}.jpg`, `public/assets/portrait_{2,3,4}.svg`
 - **Automated Tests**: `tests/test_contracts.py` (Python stdlib `unittest` meta-tests) and `tests/runner.html` (zero-dep browser ES module runner executing `tests/{sim,balance,contracts}.test.mjs` with `tests/assert.mjs`)
 
 ---
@@ -43,7 +44,8 @@ python3 -m http.server 8000
 ```
 
 - **Strict CSP Invariant**: `public/index.html` must enforce `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;` with zero inline `<script>`, zero inline `style=` attributes, zero `on*=` handlers, and zero external CDN fetches.
-- **Zero Bottom Bar Invariant**: Keep all 4 rooms strictly orthogonal inside the 2×2 architectural grid with uniform 3-band cards (`Band 1: Identity & KPI`, `Band 2: Live Floor`, `Band 3: Stationary Action Dock`).
+- **7-Room Living Office Invariant**: Keep all 4 operating rooms (`dev`, `sec`, `infra`, `cx`) and 3 diegetic support rooms (`hr`, `ai_lab`, `conference`) visible on the single `100dvh` surface alongside the right-hand **Quarterly Report** sidebar (no page scroll).
+- **Humans vs. AI Agents Invariant**: Only non-transiting humans unlock Tech Tree deployment slots and grow skills over time; AI agents never unlock deployment slots, continuously raise Cyber Risk, and drift randomly once per quarter.
 - **SoftwarePrinter Exclusion**: Never stage or commit `SoftwarePrinter/`.
 
 ---

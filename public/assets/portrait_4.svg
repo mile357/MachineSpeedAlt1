@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <!-- Background: soft lavender #EDE9FE -->
+  <rect width="32" height="32" fill="#EDE9FE"/>
+  <!-- Emerald polo shirt -->
+  <rect x="4" y="24" width="24" height="8" fill="#1E293B"/>
+  <rect x="5" y="25" width="22" height="7" fill="#047857"/>
+  <rect x="12" y="24" width="8" height="3" fill="#065F46"/>
+  <rect x="14" y="26" width="4" height="6" fill="#065F46"/>
+  <rect x="15" y="27" width="2" height="1" fill="#D1FAE5"/>
+  <rect x="15" y="29" width="2" height="1" fill="#D1FAE5"/>
+  <!-- Neck -->
+  <rect x="13" y="20" width="6" height="5" fill="#6B4226"/>
+  <!-- Ears -->
+  <rect x="8" y="12" width="2" height="4" fill="#1E293B"/>
+  <rect x="22" y="12" width="2" height="4" fill="#1E293B"/>
+  <!-- Head -->
+  <rect x="10" y="6" width="12" height="15" fill="#1E293B"/>
+  <rect x="9" y="8" width="14" height="12" fill="#1E293B"/>
+  <rect x="10" y="8" width="12" height="12" fill="#7D4E2D"/>
+  <rect x="11" y="7" width="10" height="2" fill="#7D4E2D"/>
+  <!-- Clean fade short hair -->
+  <rect x="9" y="5" width="14" height="4" fill="#1E293B"/>
+  <rect x="10" y="6" width="12" height="2" fill="#27272A"/>
+  <!-- Support headset arc & earcup & mic boom -->
+  <rect x="8" y="4" width="16" height="2" fill="#334155"/>
+  <rect x="7" y="6" width="2" height="8" fill="#334155"/>
+  <rect x="23" y="6" width="2" height="8" fill="#334155"/>
+  <rect x="7" y="11" width="3" height="5" fill="#1E293B"/>
+  <rect x="22" y="11" width="3" height="5" fill="#1E293B"/>
+  <rect x="8" y="12" width="1" height="3" fill="#38BDF8"/>
+  <rect x="23" y="12" width="1" height="3" fill="#38BDF8"/>
+  <rect x="9" y="15" width="3" height="1" fill="#1E293B"/>
+  <rect x="11" y="16" width="3" height="1" fill="#1E293B"/>
+  <rect x="14" y="16" width="2" height="2" fill="#38BDF8"/>
+  <!-- Eyes & warm grin -->
+  <rect x="12" y="10" width="3" height="1" fill="#1E293B"/>
+  <rect x="17" y="10" width="3" height="1" fill="#1E293B"/>
+  <rect x="12" y="12" width="2" height="2" fill="#1E293B"/>
+  <rect x="18" y="12" width="2" height="2" fill="#1E293B"/>
+  <rect x="12" y="12" width="1" height="1" fill="#FFFFFF"/>
+  <rect x="18" y="12" width="1" height="1" fill="#FFFFFF"/>
+  <rect x="14" y="18" width="4" height="1" fill="#FFFFFF"/>
+</svg>

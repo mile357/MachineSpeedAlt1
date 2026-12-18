@@ -1,15 +1,20 @@
 /**
- * Economics, Cash Flow, Elastic OpEx Idle Tracking, and Anti-Exploit Valuation
- * Pure zero-DOM ES module matching docs/CONTRACTS.md.
+ * Economics, Cash Flow, AI Agent Risk/Drift, OpEx Idle Tracking & Valuation
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (7-Room Fauxel Pivot).
  */
 
+import { nextFloat } from './rng.js';
 import {
   DEPARTMENTS,
   IDLE_OPEX_WARNING_SEC,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
+  SKILL_MAX,
+  SKILL_MIN,
   clamp,
   getMonthConfig,
+  pushMemo,
+  round2,
   roundMoney,
 } from './state.js';
 
@@ -27,8 +32,13 @@ export function computeMonthlyTotals(state, data) {
   const grossMonthlyRevenue = roundMoney(baseRevenue * seasonal * devMult * trustFactor);
 
   let monthlyPayroll = 0;
-  for (const member of state.staff) {
-    monthlyPayroll += member.monthlySalary || 0;
+  let monthlyAgentCompute = 0;
+  for (const unit of state.staff) {
+    if (unit.kind === 'agent') {
+      monthlyAgentCompute += unit.monthlyCompute ?? unit.monthlySalary ?? 0;
+    } else {
+      monthlyPayroll += unit.monthlySalary || 0;
+    }
   }
 
   let monthlyCapexUpkeep = 0;
@@ -40,6 +50,10 @@ export function computeMonthlyTotals(state, data) {
     const dept = state.departments[deptId];
     for (const upgradeId of dept.capexOwned) {
       const up = data.capexById.get(upgradeId);
+      if (up) monthlyCapexUpkeep += up.monthlyUpkeep || 0;
+    }
+    for (const dep of dept.deployments || []) {
+      const up = data.capexById.get(dep.nodeId);
       if (up) monthlyCapexUpkeep += up.monthlyUpkeep || 0;
     }
     if (dept.elasticOpexActive && dept.elasticOpexId) {
@@ -55,7 +69,11 @@ export function computeMonthlyTotals(state, data) {
 
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
   const netMonthlyCashFlow = roundMoney(
-    grossMonthlyRevenue - monthlyPayroll - monthlyCapexUpkeep - monthlyElasticOpex
+    grossMonthlyRevenue -
+      monthlyPayroll -
+      monthlyAgentCompute -
+      monthlyCapexUpkeep -
+      monthlyElasticOpex
   );
   const annualizedHazardBurn = roundMoney(activeHazardDrainPerSec * monthDurationSec);
   const effectiveNetMonthlyCashFlow = roundMoney(netMonthlyCashFlow - annualizedHazardBurn);
@@ -69,6 +87,7 @@ export function computeMonthlyTotals(state, data) {
   return {
     grossMonthlyRevenue,
     monthlyPayroll: roundMoney(monthlyPayroll),
+    monthlyAgentCompute: roundMoney(monthlyAgentCompute),
     monthlyCapexUpkeep: roundMoney(monthlyCapexUpkeep),
     monthlyElasticOpex: roundMoney(monthlyElasticOpex),
     activeHazardDrainPerSec: roundMoney(activeHazardDrainPerSec),
@@ -83,6 +102,7 @@ export function refreshTreasurySnapshot(state, data) {
   const totals = computeMonthlyTotals(state, data);
   state.treasury.grossMonthlyRevenue = totals.grossMonthlyRevenue;
   state.treasury.monthlyPayroll = totals.monthlyPayroll;
+  state.treasury.monthlyAgentCompute = totals.monthlyAgentCompute;
   state.treasury.monthlyCapexUpkeep = totals.monthlyCapexUpkeep;
   state.treasury.monthlyElasticOpex = totals.monthlyElasticOpex;
   state.treasury.activeHazardDrainPerSec = totals.activeHazardDrainPerSec;
@@ -93,9 +113,6 @@ export function refreshTreasurySnapshot(state, data) {
   return totals;
 }
 
-/**
- * Apply one fixed simulation tick of cash flow and cumulative spend tracking.
- */
 export function applyEconomicTick(state, data, dt) {
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
   const fraction = dt / monthDurationSec;
@@ -104,28 +121,24 @@ export function applyEconomicTick(state, data, dt) {
   const prevOverdraft = state.treasury.overdraftActive;
   const deltaRev = totals.grossMonthlyRevenue * fraction;
   const deltaPayroll = totals.monthlyPayroll * fraction;
+  const deltaAgentCompute = totals.monthlyAgentCompute * fraction;
   const deltaCapexUpkeep = totals.monthlyCapexUpkeep * fraction;
   const deltaElastic = totals.monthlyElasticOpex * fraction;
-  const deltaNet = deltaRev - deltaPayroll - deltaCapexUpkeep - deltaElastic;
+  const deltaNet = deltaRev - deltaPayroll - deltaAgentCompute - deltaCapexUpkeep - deltaElastic;
 
   state.treasury.cash += deltaNet;
   state.treasury.monthActualProfit += deltaNet;
   state.treasury.cumulativeSpend.payroll += deltaPayroll;
+  state.treasury.cumulativeSpend.agentCompute += deltaAgentCompute;
   state.treasury.cumulativeSpend.elasticOpex += deltaElastic;
-  state.treasury.cumulativeSpend.capex += 0; // upfront CapEx recorded on purchase
   state.treasury.overdraftActive = state.treasury.cash < 0 && state.treasury.cash >= OVERDRAFT_LIMIT;
 
   return {
     enteredOverdraft: !prevOverdraft && state.treasury.overdraftActive,
     insolvent: state.treasury.cash < OVERDRAFT_LIMIT,
-    upkeepTick: deltaCapexUpkeep,
   };
 }
 
-/**
- * Track whether active Elastic OpEx toggles are sitting idle (no matching hazard or surge).
- * Returns newly triggered OPEX_IDLE_WARNING events.
- */
 export function tickElasticOpexIdle(state, data, dt) {
   const monthCfg = getMonthConfig(data, state.month);
   const surgeDepts = monthCfg?.surgeActive ? monthCfg.surgeDepartments || [] : [];
@@ -139,7 +152,9 @@ export function tickElasticOpexIdle(state, data, dt) {
       continue;
     }
 
-    const neededForHazard = Boolean(dept.activeHazard && !dept.activeHazard.cleared && !dept.activeHazard.expired);
+    const neededForHazard = Boolean(
+      dept.activeHazard && !dept.activeHazard.cleared && !dept.activeHazard.expired
+    );
     const neededForSurge = surgeDepts.includes(deptId);
     const needed = neededForHazard || neededForSurge;
 
@@ -168,7 +183,10 @@ export function tickElasticOpexIdle(state, data, dt) {
 }
 
 /**
- * Apply passive monthly KPI & revenue multiplier effects from upgrades, OpEx, staff, and surges.
+ * Passive monthly KPI dynamics:
+ * - Completed Tech Tree nodes & active Elastic OpEx apply passive buffs.
+ * - Humans & AI Agents drive room output based on live skills.
+ * - Active AI Agents continuously raise Cyber Risk (aiExposure).
  */
 export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput) {
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
@@ -182,7 +200,7 @@ export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput
   let uptimeDelta = surgeDepts.includes('infra') ? -4.5 : 1.5;
   let trustDelta = surgeDepts.includes('cx') ? -3.4 : 0.6;
 
-  // Apply owned CapEx & active Elastic OpEx passive monthly deltas
+  // Completed Tech Tree nodes & active Elastic OpEx
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
     for (const upgradeId of dept.capexOwned) {
@@ -206,39 +224,32 @@ export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput
     }
   }
 
-  // Staff outputs across rooms (stationary staff only)
+  // Unit outputs & AI Agent continuous cyber risk
   const roomOutput = { dev: 0, sec: 0, infra: 0, cx: 0 };
-  for (const member of state.staff) {
-    if (member.targetRoom) continue;
-    roomOutput[member.role === 'generalist' ? member.room : member.room] += getEffectiveRoomOutput(
-      state,
-      member,
-      member.room,
-      data
-    );
+  for (const unit of state.staff) {
+    if (unit.kind === 'agent') {
+      aiExposureDelta += unit.aiRiskPerMonth || 0;
+    }
+    if (unit.targetRoom || !DEPARTMENTS.includes(unit.room)) continue;
+    roomOutput[unit.room] += getEffectiveRoomOutput(state, unit, unit.room, data);
   }
 
-  // Dev ships revenue upside + raises AI exposure
   devRevDelta += roomOutput.dev * 0.028;
   aiExposureDelta += roomOutput.dev * 3.0 + (state.modifiers.aiExposureGrowthBonus || 0);
 
-  // Sec drains AI exposure + shores up security posture
   aiExposureDelta -= roomOutput.sec * 2.4 + (state.modifiers.securityDrainBonus || 0);
   securityDelta += roomOutput.sec * 1.4;
   if (state.kpis.aiExposure > 50) {
     securityDelta -= (state.kpis.aiExposure - 50) * 0.04;
   }
 
-  // Infra maintains uptime against seasonal surge
   uptimeDelta += roomOutput.infra * 2.6 + (state.modifiers.infraCapacityBonus || 0);
 
-  // CX converts uptime to trust
   if (state.kpis.systemUptime < 85) {
     trustDelta -= (85 - state.kpis.systemUptime) * 0.14;
   }
   trustDelta += roomOutput.cx * 2.4 + (state.modifiers.cxTrustBufferBonus || 0);
 
-  // Gentle soft cap on organic dev growth so multipliers stay balanced
   if (state.modifiers.devRevenueMultiplier < 2.6) {
     state.modifiers.devRevenueMultiplier = clamp(
       state.modifiers.devRevenueMultiplier + devRevDelta * fraction,
@@ -254,19 +265,78 @@ export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput
 }
 
 /**
- * Compute HealthMultiplier (0.5..1.8) from docs/CONTRACTS.md §3.
+ * Once per quarter (start of Q2, Q3, Q4 — months 4, 7, 10), every active AI Agent's
+ * skill fluctuates randomly UP or DOWN using the deterministic seeded PRNG.
  */
+export function applyQuarterlyAgentDrift(state) {
+  const events = [];
+  const quarter = Math.ceil(state.month / 3);
+
+  for (const unit of state.staff) {
+    if (unit.kind !== 'agent') continue;
+    const minD = typeof unit.driftMin === 'number' ? unit.driftMin : -0.3;
+    const maxD = typeof unit.driftMax === 'number' ? unit.driftMax : 0.3;
+
+    const r = nextFloat(state.rngState);
+    state.rngState = r.nextState;
+    let delta = round2(minD + r.value * (maxD - minD));
+    // Guarantee non-trivial swing (minimum magnitude 0.05)
+    if (Math.abs(delta) < 0.05) {
+      delta = r.value >= 0.5 ? 0.08 : -0.08;
+    }
+
+    const oldSkill = round2(unit.skill);
+    let newSkill = round2(clamp(oldSkill + delta, SKILL_MIN, SKILL_MAX));
+    // If clamped flat at boundary, nudge inward so drift stays observable unless impossible
+    if (newSkill === oldSkill) {
+      newSkill = oldSkill >= SKILL_MAX ? round2(oldSkill - 0.1) : round2(oldSkill + 0.1);
+    }
+    const appliedDelta = round2(newSkill - oldSkill);
+    unit.skill = newSkill;
+    unit.lastDriftDelta = appliedDelta;
+
+    const sign = appliedDelta >= 0 ? '+' : '';
+    const message =
+      appliedDelta >= 0
+        ? `Q${quarter} model update: ${unit.name} improved ${sign}${appliedDelta.toFixed(2)}× (now ${newSkill.toFixed(2)}×)!`
+        : `Q${quarter} drift: ${unit.name} hallucinated ${appliedDelta.toFixed(2)}× (now ${newSkill.toFixed(2)}×).`;
+
+    state.quarterlyDriftLog.push({
+      quarter,
+      agentId: unit.id,
+      agentName: unit.name,
+      oldSkill,
+      newSkill,
+      delta: appliedDelta,
+      message,
+    });
+    pushMemo(state, message, appliedDelta >= 0 ? 'good' : 'warn');
+    events.push({
+      type: 'AGENT_DRIFTED',
+      quarter,
+      agentId: unit.id,
+      agentName: unit.name,
+      oldSkill,
+      newSkill,
+      delta: appliedDelta,
+      message,
+    });
+  }
+
+  return events;
+}
+
 export function computeHealthMultiplier(kpis) {
   const uptime = clamp(kpis.systemUptime, 0, 100);
   const trust = clamp(kpis.customerTrust, 0, 100);
   const posture = clamp(kpis.securityPosture, 0, 100);
   const exposure = clamp(kpis.aiExposure, 0, 100);
 
-  const postureGap = posture - exposure; // -100..+100
+  const postureGap = posture - exposure;
   const normalizedHealth =
     (uptime / 100) * 0.35 +
     (trust / 100) * 0.35 +
-    clamp((postureGap + 100) / 200, 0, 1) * 0.30;
+    clamp((postureGap + 100) / 200, 0, 1) * 0.3;
 
   const mult = clamp(0.5 + normalizedHealth * 1.3, 0.5, 1.8);
   return Number(mult.toFixed(2));
@@ -277,7 +347,6 @@ export function computeFinalValuation(state, outcomeOverride = null) {
   const endingCash = roundMoney(state.treasury.cash);
   const healthMultiplier = computeHealthMultiplier(state.kpis);
 
-  // Use month 12 actual profit when completed, else netMonthlyCashFlow as best run-rate
   const m12Entry = state.boardHistory.find((h) => h.month === 12);
   const month12Profit = m12Entry
     ? m12Entry.actualProfit
@@ -302,6 +371,7 @@ export function computeFinalValuation(state, outcomeOverride = null) {
 export function classifyCioArchetype(state, valuationInfo) {
   const { cumulativeSpend } = state.treasury;
   const capexCount = DEPARTMENTS.reduce((sum, d) => sum + state.departments[d].capexOwned.length, 0);
+  const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
   const blueUsed = state.incidentHistory.filter((h) => h.usedBlueOption).length;
   const totalExpired = state.incidentHistory.reduce((sum, h) => sum + (h.hazardsExpired || 0), 0);
 
@@ -335,6 +405,14 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
+  if (agentCount >= 3 && cumulativeSpend.agentCompute > cumulativeSpend.payroll * 0.45) {
+    return {
+      id: 'agent_gambler',
+      title: 'Agent Fleet Gambler',
+      tagline: 'Scaled an army of moody AI bots and rode quarterly model updates like powder.',
+    };
+  }
+
   if (cumulativeSpend.elasticOpex > Math.max(180000, cumulativeSpend.capex * 1.4)) {
     return {
       id: 'cloud_bill_victim',
@@ -343,7 +421,7 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (capexCount >= 4 && state.kpis.securityPosture >= 75 && state.kpis.aiExposure <= 25) {
+  if (capexCount >= 6 && state.kpis.securityPosture >= 75 && state.kpis.aiExposure <= 25) {
     return {
       id: 'over_engineered_bunker',
       title: 'Over-Engineered Bunker',

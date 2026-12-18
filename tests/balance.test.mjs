@@ -1,7 +1,7 @@
 /**
- * Headless Strategy Balance Tests for Machine Speed
- * Plays full 12-month runs across multiple seeds and asserts pacing,
- * incident frequency (6-7), KPI bounds, and zero NaN/Infinity drift.
+ * Headless Strategy Balance Tests for Machine Speed (7-Room Fauxel Pivot)
+ * Plays full 12-month runs exercising HR hiring, AI agent deployment & drift,
+ * Tech Tree deployment, incidents, and quarterly reviews.
  */
 
 import { assert, describe, test } from './assert.mjs';
@@ -13,13 +13,15 @@ import {
 } from '../public/src/engine/sim.js';
 
 async function loadData() {
-  const [fiscalCalendar, upgrades, incidents, initiatives] = await Promise.all([
+  const [fiscalCalendar, upgrades, incidents, initiatives, agents, candidates] = await Promise.all([
     fetch('../public/src/data/fiscalCalendar.json').then((r) => r.json()),
     fetch('../public/src/data/upgrades.json').then((r) => r.json()),
     fetch('../public/src/data/incidents.json').then((r) => r.json()),
     fetch('../public/src/data/initiatives.json').then((r) => r.json()),
+    fetch('../public/src/data/agents.json').then((r) => r.json()),
+    fetch('../public/src/data/candidates.json').then((r) => r.json()),
   ]);
-  return { fiscalCalendar, upgrades, incidents, initiatives };
+  return { fiscalCalendar, upgrades, incidents, initiatives, agents, candidates };
 }
 
 const DATA = await loadData();
@@ -31,18 +33,27 @@ function assertNoBadNumbers(state, label) {
   }
   assert.ok(Number.isFinite(state.treasury.cash), `${label}: cash is finite`);
   assert.ok(Number.isFinite(state.treasury.netMonthlyCashFlow), `${label}: netMonthlyCashFlow is finite`);
-  assert.ok(Number.isFinite(state.modifiers.devRevenueMultiplier), `${label}: devRevenueMultiplier is finite`);
-  for (const m of state.staff) {
-    assert.inRange(m.burnout, 0, 100, `${label}: staff ${m.id} burnout in [0,100]`);
+  assert.ok(Number.isFinite(state.treasury.monthlyAgentCompute), `${label}: monthlyAgentCompute is finite`);
+  for (const u of state.staff) {
+    assert.inRange(u.burnout, 0, 100, `${label}: unit ${u.id} burnout in [0,100]`);
+    if (u.kind === 'agent') {
+      assert.inRange(u.skill, 0.5, 2.0, `${label}: agent ${u.id} skill in [0.5,2.0]`);
+    } else if (u.skills) {
+      for (const [dept, val] of Object.entries(u.skills)) {
+        assert.inRange(val, 0.5, 2.0, `${label}: human ${u.id} skill.${dept} in [0.5,2.0]`);
+      }
+    }
   }
 }
 
-function playBalancedRun(seed) {
+function playHybridRun(seed) {
   let s = createGame(DATA, { seed });
   s = dispatch(s, { type: 'START_GAME' }).state;
 
-  // Early balanced setup: hire 1 Dev for growth
-  s = dispatch(s, { type: 'HIRE_STAFF', role: 'dev', departmentId: 'dev' }).state;
+  // Hire 1 human from HR into Dev (unlocks Dev Tech Tree!) + deploy 1 AI Agent into CX
+  const cand = s.hr.candidates[0];
+  s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: 'dev' }).state;
+  s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
 
   let incidentsSeen = 0;
   let quartersReviewed = 0;
@@ -60,7 +71,6 @@ function playBalancedRun(seed) {
     }
 
     if (s.phase === 'tactical_pause') {
-      // Turn on matching Elastic OpEx for active hazards
       for (const room of ['dev', 'sec', 'infra', 'cx']) {
         if (s.departments[room].activeHazard && !s.departments[room].elasticOpexActive) {
           s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: room, active: true }).state;
@@ -74,16 +84,10 @@ function playBalancedRun(seed) {
       quartersReviewed += 1;
       const pick = s.pendingInitiativeChoices[0];
       s = dispatch(s, { type: 'CHOOSE_INITIATIVE', initiativeId: pick.id }).state;
-      // Invest in a CapEx upgrade if comfortably funded
-      if (s.treasury.cash > 350000) {
-        const capexTargets = [
-          'capex_sec_phish_keys',
-          'capex_infra_immutable_backups',
-          'capex_dev_eval_harness',
-        ];
-        for (const id of capexTargets) {
-          const buyRes = dispatch(s, { type: 'BUY_CAPEX', upgradeId: id });
-          if (buyRes.events[0]?.type === 'CAPEX_PURCHASED') {
+      if (s.treasury.cash > 280000) {
+        for (const nodeId of ['sec_sso_mfa', 'capex_sec_phish_keys', 'dev_auto_tests']) {
+          const buyRes = dispatch(s, { type: 'BUY_TECH', nodeId });
+          if (buyRes.events[0]?.type === 'TECH_QUEUED') {
             s = buyRes.state;
             break;
           }
@@ -92,7 +96,6 @@ function playBalancedRun(seed) {
       continue;
     }
 
-    // Turn off idle OpEx nudges promptly like an attentive executive
     for (const room of ['dev', 'sec', 'infra', 'cx']) {
       if (s.departments[room].idleWarning) {
         s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: room, active: false }).state;
@@ -110,19 +113,24 @@ function playBalancedRun(seed) {
   return { state: s, incidentsSeen, quartersReviewed };
 }
 
-describe('balance & pacing across full FY26 runs', () => {
-  test('multiple seeds complete 12 months with 6-7 incidents, 3 quarterly reviews, viable victory', () => {
+describe('balance & pacing across full FY26 hybrid runs', () => {
+  test('multiple seeds complete 12 months with 6-7 incidents, 3 reviews, AI drift, and victory', () => {
     const seeds = [20260401, 20260402, 20260403, 20260404];
     for (const seed of seeds) {
-      const { state, incidentsSeen, quartersReviewed } = playBalancedRun(seed);
-      assert.equal(state.phase, 'victory', `Expected victory for seed ${seed}, got ${state.phase} (${state.defeatReason}) at month ${state.month}`);
+      const { state, incidentsSeen, quartersReviewed } = playHybridRun(seed);
+      assert.equal(
+        state.phase,
+        'victory',
+        `Expected victory for seed ${seed}, got ${state.phase} (${state.defeatReason}) at month ${state.month}`
+      );
       assert.equal(state.month, 12);
       assert.equal(quartersReviewed, 3);
       assert.inRange(incidentsSeen, 6, 7, `Expected 6-7 incidents for seed ${seed}, got ${incidentsSeen}`);
-      assert.ok(state.summary !== null, 'Victory must populate summary');
-      assert.ok(state.summary.finalValuation > 0, 'Final valuation must be positive');
+      assert.equal(state.quarterlyDriftLog.length, 3, 'AI Agent should drift in Q2, Q3, Q4');
+      assert.ok(state.summary !== null);
+      assert.ok(state.summary.finalValuation > 0);
       assert.inRange(state.summary.healthMultiplier, 0.5, 1.8);
-      assert.ok(state.summary.archetype && state.summary.archetype.title, 'Archetype must have title');
+      assert.ok(state.summary.techsCompleted >= 1, 'Expected at least 1 deployed Tech Tree node');
       assert.inRange(state.elapsedSec, MONTH_DURATION_SEC * 11.5, MONTH_DURATION_SEC * 12.2);
     }
   });

@@ -9,6 +9,7 @@ import {
   applyKpiDeltas,
   clamp,
   hasOwnedUpgrade,
+  pushMemo,
   roundMoney,
 } from './state.js';
 import { getEffectiveRoomOutput } from './staff.js';
@@ -20,9 +21,6 @@ function nextHazardId(simTick, room) {
   return `haz_${simTick}_${room}_${_hazardSeq}`;
 }
 
-/**
- * Anti-Snowball "Machine Speed" threat scaling tied to Revenue growth & AI Exposure.
- */
 export function computeThreatScale(state) {
   const devBonus = Math.max(0, (state.modifiers.devRevenueMultiplier - 1.0) * 0.25);
   const exposureBonus = (clamp(state.kpis.aiExposure, 0, 100) / 100) * 0.25;
@@ -123,6 +121,8 @@ export function triggerIncident(state, data, incidentDef) {
   state.phase = 'incident_call';
   state.speed = 0;
 
+  pushMemo(state, `Alert: ${incidentDef.title}`, 'bad');
+
   return [
     {
       type: 'INCIDENT_TRIGGERED',
@@ -153,8 +153,12 @@ export function checkScheduledIncidents(state, data) {
 
 function buildActiveHazard(state, incidentId, def, isOnboarding) {
   const threatScale = isOnboarding ? 1.0 : computeThreatScale(state);
-  const workScale = isOnboarding ? 1.0 : clamp(0.9 + 0.16 * (threatScale - 1.0) + (threatScale - 1.0) * 0.18, 0.92, 1.32);
-  const drainScale = isOnboarding ? 1.0 : clamp(0.95 + 0.28 * (threatScale - 1.0), 0.95, 1.35);
+  const workScale = isOnboarding
+    ? 1.0
+    : clamp(0.9 + 0.34 * (threatScale - 1.0), 0.92, 1.32);
+  const drainScale = isOnboarding
+    ? 1.0
+    : clamp(0.95 + 0.28 * (threatScale - 1.0), 0.95, 1.35);
 
   const perSec = def.perSecDrain || {};
   return {
@@ -199,11 +203,10 @@ export function chooseIncidentOption(state, data, optionId) {
     return {
       ok: false,
       code: 'OPTION_LOCKED',
-      reason: `Requires upgrade: ${opt.requiredUpgradeName || opt.requiredUpgradeId}`,
+      reason: `Requires completed tech: ${opt.requiredUpgradeName || opt.requiredUpgradeId}`,
     };
   }
 
-  // Apply immediate decision cash & KPI deltas
   if (typeof opt.cashDelta === 'number' && Number.isFinite(opt.cashDelta)) {
     state.treasury.cash += opt.cashDelta;
     if (opt.cashDelta < 0) {
@@ -213,7 +216,6 @@ export function chooseIncidentOption(state, data, optionId) {
   }
   applyKpiDeltas(state, opt.kpiDeltas);
 
-  // Spawn localized room hazards
   let spawned = 0;
   for (const hDef of opt.hazards || []) {
     if (!DEPARTMENTS.includes(hDef.room)) continue;
@@ -270,7 +272,7 @@ function resolveActiveIncident(state) {
   if (!state.activeIncident) return [];
   const inc = state.activeIncident;
   const memo = inc.resolutionMemo || `${inc.title} resolved.`;
-  const tone = inc.hazardsExpired > 0 ? 'warning' : inc.usedBlueOption ? 'blue' : 'healthy';
+  const tone = inc.hazardsExpired > 0 ? 'warn' : inc.usedBlueOption ? 'info' : 'good';
 
   state.incidentHistory.push({
     id: inc.id,
@@ -282,11 +284,7 @@ function resolveActiveIncident(state) {
     hazardsExpired: inc.hazardsExpired,
   });
 
-  state.lastBoardMemo = {
-    text: memo,
-    tone,
-    timeRemainingSec: 9,
-  };
+  pushMemo(state, memo, tone);
 
   if (inc.isOnboarding) {
     state.onboardingFlags.ignitionComplete = true;
@@ -295,8 +293,14 @@ function resolveActiveIncident(state) {
   state.activeIncident = null;
 
   return [
-    { type: 'INCIDENT_RESOLVED', incidentId: inc.id, title: inc.title, usedBlueOption: inc.usedBlueOption, memo },
-    { type: 'BOARD_MEMO', text: memo, tone },
+    {
+      type: 'INCIDENT_RESOLVED',
+      incidentId: inc.id,
+      title: inc.title,
+      usedBlueOption: inc.usedBlueOption,
+      memo,
+    },
+    { type: 'BOARD_MEMO', text: memo, tone: state.lastBoardMemo?.tone || 'healthy' },
   ];
 }
 
@@ -309,9 +313,6 @@ export function getActiveHazardCount(state) {
   return count;
 }
 
-/**
- * Advance all active room hazards, apply per-sec drains, staff containment, and cascades.
- */
 export function tickHazards(state, data, dt) {
   const events = [];
 
@@ -320,7 +321,6 @@ export function tickHazards(state, data, dt) {
     const hz = dept.activeHazard;
     if (!hz || hz.cleared || hz.expired) continue;
 
-    // 1. Apply continuous per-second drain
     const drainCash = (hz.perSecDrain?.cash || 0) * dt;
     if (drainCash > 0) {
       state.treasury.cash -= drainCash;
@@ -334,11 +334,11 @@ export function tickHazards(state, data, dt) {
       customerTrust: (hz.perSecDrain?.customerTrust || 0) * dt,
     });
 
-    // 2. Apply staff containment work in this room (stationary staff only)
+    // Both stationary humans AND AI agents help clear active hazards
     let roomWorkRate = 0;
-    for (const member of state.staff) {
-      if (member.targetRoom || member.room !== deptId) continue;
-      roomWorkRate += getEffectiveRoomOutput(state, member, deptId, data);
+    for (const unit of state.staff) {
+      if (unit.targetRoom || unit.room !== deptId) continue;
+      roomWorkRate += getEffectiveRoomOutput(state, unit, deptId, data);
     }
 
     if (dept.elasticOpexActive && dept.elasticOpexId) {
@@ -350,7 +350,6 @@ export function tickHazards(state, data, dt) {
     hz.workDone = clamp(hz.workDone + roomWorkRate * dt, 0, hz.workRequired);
     hz.remainingSec = Math.max(0, Number((hz.remainingSec - dt).toFixed(2)));
 
-    // 3. Check cleared
     if (hz.workDone >= hz.workRequired) {
       hz.cleared = true;
       dept.activeHazard = null;
@@ -366,7 +365,6 @@ export function tickHazards(state, data, dt) {
       continue;
     }
 
-    // 4. Check timer expiry → cascade
     if (hz.remainingSec <= 0) {
       hz.expired = true;
       const cascade = hz.cascadeOnExpire;
@@ -385,8 +383,13 @@ export function tickHazards(state, data, dt) {
         }
         applyKpiDeltas(state, cascade.kpiDeltas);
 
-        const targetRoom = cascade.targetRoom || (cascade.type === 'spawn_ticket_flood' ? 'cx' : null);
-        if (targetRoom && DEPARTMENTS.includes(targetRoom) && !state.departments[targetRoom].activeHazard) {
+        const targetRoom =
+          cascade.targetRoom || (cascade.type === 'spawn_ticket_flood' ? 'cx' : null);
+        if (
+          targetRoom &&
+          DEPARTMENTS.includes(targetRoom) &&
+          !state.departments[targetRoom].activeHazard
+        ) {
           state.departments[targetRoom].activeHazard = buildActiveHazard(
             state,
             hz.incidentId,
@@ -418,11 +421,7 @@ export function tickHazards(state, data, dt) {
           }
         }
 
-        state.lastBoardMemo = {
-          text: `Cascade: ${cascade.label || hz.title}`,
-          tone: 'critical',
-          timeRemainingSec: 7,
-        };
+        pushMemo(state, `Cascade: ${cascade.label || hz.title}`, 'bad');
       }
 
       events.push({
@@ -435,7 +434,6 @@ export function tickHazards(state, data, dt) {
     }
   }
 
-  // If all hazards are gone and an incident is active in triage step, resolve it
   if (state.activeIncident && state.activeIncident.step === 'triage' && getActiveHazardCount(state) === 0) {
     events.push(...resolveActiveIncident(state));
   }

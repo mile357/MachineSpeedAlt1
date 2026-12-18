@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <!-- Background: soft mint #D1FAE5 -->
+  <rect width="32" height="32" fill="#D1FAE5"/>
+  <!-- Curly dark hair back volume -->
+  <rect x="7" y="6" width="18" height="16" fill="#1E293B"/>
+  <rect x="6" y="9" width="20" height="11" fill="#1E293B"/>
+  <rect x="8" y="7" width="16" height="14" fill="#2A1C16"/>
+  <rect x="7" y="10" width="18" height="10" fill="#2A1C16"/>
+  <!-- Orange vest over cream shirt -->
+  <rect x="4" y="24" width="24" height="8" fill="#1E293B"/>
+  <rect x="5" y="25" width="22" height="7" fill="#EA580C"/>
+  <rect x="12" y="24" width="8" height="8" fill="#FEF3C7"/>
+  <rect x="11" y="25" width="1" height="7" fill="#C2410C"/>
+  <rect x="20" y="25" width="1" height="7" fill="#C2410C"/>
+  <rect x="13" y="24" width="6" height="2" fill="#FDE68A"/>
+  <!-- Neck -->
+  <rect x="13" y="20" width="6" height="5" fill="#B5754A"/>
+  <!-- Face -->
+  <rect x="10" y="8" width="12" height="12" fill="#1E293B"/>
+  <rect x="10" y="9" width="12" height="10" fill="#C6865A"/>
+  <rect x="11" y="8" width="10" height="2" fill="#C6865A"/>
+  <!-- Top curls -->
+  <rect x="8" y="5" width="16" height="4" fill="#1E293B"/>
+  <rect x="9" y="6" width="14" height="3" fill="#2A1C16"/>
+  <rect x="11" y="6" width="3" height="2" fill="#4A3228"/>
+  <rect x="17" y="6" width="3" height="2" fill="#4A3228"/>
+  <rect x="8" y="10" width="2" height="3" fill="#4A3228"/>
+  <rect x="22" y="11" width="2" height="3" fill="#4A3228"/>
+  <!-- Eyes & brows -->
+  <rect x="12" y="11" width="3" height="1" fill="#1E293B"/>
+  <rect x="17" y="11" width="3" height="1" fill="#1E293B"/>
+  <rect x="12" y="13" width="2" height="2" fill="#1E293B"/>
+  <rect x="18" y="13" width="2" height="2" fill="#1E293B"/>
+  <rect x="12" y="13" width="1" height="1" fill="#FFFFFF"/>
+  <rect x="18" y="13" width="1" height="1" fill="#FFFFFF"/>
+  <!-- Warm smile & cheeks -->
+  <rect x="11" y="15" width="2" height="1" fill="#DC2626" opacity="0.25"/>
+  <rect x="19" y="15" width="2" height="1" fill="#DC2626" opacity="0.25"/>
+  <rect x="14" y="17" width="4" height="1" fill="#FFFFFF"/>
+  <rect x="13" y="16" width="1" height="1" fill="#6B3A24"/>
+  <rect x="18" y="16" width="1" height="1" fill="#6B3A24"/>
+  <!-- Gold earrings -->
+  <rect x="9" y="15" width="1" height="2" fill="#FBBF24"/>
+  <rect x="22" y="15" width="1" height="2" fill="#FBBF24"/>
+</svg>

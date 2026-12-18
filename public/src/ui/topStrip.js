@@ -1,8 +1,9 @@
 /**
- * Top Executive Strip (72px fixed, ALWAYS visible even behind overlays)
- * Left (26%): Cash Bank, Net Burn, conditional Runway pill, live Preview Delta.
- * Center (50%): Inline SVG 12-Month Board Trajectory Sparkline.
- * Right (24%): Stationary Pause / 1x / 2x cluster (>= 48px) + 44x48 ••• menu.
+ * Side "Quarterly Board Report" Executive Clipboard (topStrip.js)
+ * Right-hand ~28% sidebar (~344px at 1280×800), ALWAYS visible even during overlays.
+ * Contains: Report Header Clip, Cash on Hand + Monthly Profit (+ Runway when < 0),
+ * FY26 Profit Slide SVG, 4 Plain-English Health Bars, Team/AI Summary,
+ * Live Office Memo Feed, and large bottom Speed Controls + ••• Menu.
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -26,166 +27,31 @@ export function formatMoney(n, { signed = false, compact = true } = {}) {
   return `${sign}$${abs.toLocaleString('en-US')}`;
 }
 
-export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
-  // Build static structure ONCE — ticks update targeted nodes only.
-  stripEl.textContent = '';
+const VITAL_DEFS = [
+  { key: 'aiExposure', label: 'Cyber Risk', lowerIsBetter: true },
+  { key: 'securityPosture', label: 'Security Defense', lowerIsBetter: false },
+  { key: 'systemUptime', label: 'Server Uptime', lowerIsBetter: false },
+  { key: 'customerTrust', label: 'Happy Customers', lowerIsBetter: false }
+];
 
-  // LEFT: Treasury (26%)
-  const treasuryBlock = document.createElement('div');
-  treasuryBlock.className = 'treasury-block';
+export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callbacks }) {
+  sidebarEl.textContent = '';
 
-  const labelEl = document.createElement('div');
-  labelEl.className = 'treasury-label';
-  labelEl.textContent = 'Treasury · FY26';
-
-  const rowEl = document.createElement('div');
-  rowEl.className = 'treasury-row';
-
-  const cashEl = document.createElement('span');
-  cashEl.className = 'treasury-cash tabular';
-  cashEl.setAttribute('data-testid', 'treasury-cash');
-  cashEl.textContent = '$650k';
-
-  const burnEl = document.createElement('span');
-  burnEl.className = 'burn-badge tabular is-positive';
-  burnEl.setAttribute('data-testid', 'treasury-burn');
-  burnEl.textContent = '+$0/mo';
-
-  rowEl.append(cashEl, burnEl);
-
-  const subRow = document.createElement('div');
-  subRow.className = 'treasury-subrow';
-
-  const fiscalMini = document.createElement('span');
-  fiscalMini.className = 'fiscal-mini tabular';
-  fiscalMini.textContent = 'M1 Jan · Q1';
-
-  const runwayEl = document.createElement('span');
-  runwayEl.className = 'runway-pill tabular hidden';
-  runwayEl.setAttribute('data-testid', 'runway-pill');
-
-  const previewEl = document.createElement('span');
-  previewEl.className = 'preview-delta tabular hidden';
-  previewEl.setAttribute('data-testid', 'preview-delta');
-
-  subRow.append(fiscalMini, runwayEl, previewEl);
-  treasuryBlock.append(labelEl, rowEl, subRow);
-
-  // CENTER: 12-Month Board Trajectory SVG Sparkline (50%)
-  const sparkBlock = document.createElement('div');
-  sparkBlock.className = 'sparkline-block';
-
-  const sparkHeader = document.createElement('div');
-  sparkHeader.className = 'sparkline-header';
-
-  const sparkTitle = document.createElement('span');
-  sparkTitle.textContent = '12-Month Board Profit Trajectory';
-
-  const legend = document.createElement('span');
-  legend.className = 'sparkline-legend';
-  const tItem = document.createElement('span');
-  tItem.className = 'legend-item';
-  const tSw = document.createElement('span');
-  tSw.className = 'legend-swatch is-target';
-  tItem.append(tSw, document.createTextNode('Target'));
-
-  const aItem = document.createElement('span');
-  aItem.className = 'legend-item';
-  const aSw = document.createElement('span');
-  aSw.className = 'legend-swatch is-actual';
-  aItem.append(aSw, document.createTextNode('Actual'));
-
-  legend.append(tItem, aItem);
-  sparkHeader.append(sparkTitle, legend);
-
-  const VB_W = 540;
-  const VB_H = 46;
-  const PAD_L = 10;
-  const PAD_R = 14;
-  const PAD_T = 13;
-  const PAD_B = 11;
-  const PLOT_W = VB_W - PAD_L - PAD_R;
-  const PLOT_H = VB_H - PAD_T - PAD_B;
-
-  const sparkSvg = svgEl('svg', {
-    class: 'sparkline-svg',
-    viewBox: `0 0 ${VB_W} ${VB_H}`,
-    preserveAspectRatio: 'none',
-    role: 'img',
-    'aria-label': '12-month board profit trajectory sparkline'
-  });
-
-  const months = fiscalCalendar?.months || [];
-  const targets = months.map((m) => m.targetProfit || 0);
-  const maxTarget = Math.max(140000, ...targets);
-  const minVal = -40000;
-  const maxVal = maxTarget * 1.18;
-
-  const xForMonth = (mFloat) => PAD_L + ((Math.max(0, Math.min(12, mFloat))) / 12) * PLOT_W;
-  const yForVal = (v) => {
-    const clamped = Math.max(minVal, Math.min(maxVal, v));
-    const t = (clamped - minVal) / (maxVal - minVal);
-    return PAD_T + (1 - t) * PLOT_H;
-  };
-
-  // Zero profit line
-  const zeroY = yForVal(0);
-  svgEl('line', { class: 'spark-zero', x1: PAD_L, y1: zeroY, x2: VB_W - PAD_R, y2: zeroY }, sparkSvg);
-
-  // Q1–Q4 gridlines and labels
-  for (let q = 0; q < 4; q++) {
-    const qx = xForMonth(q * 3);
-    svgEl('line', { class: 'spark-gridline', x1: qx, y1: PAD_T - 2, x2: qx, y2: VB_H - PAD_B }, sparkSvg);
-    const lbl = svgEl('text', { class: 'spark-q-label', x: qx + 4, y: VB_H - 1 }, sparkSvg);
-    lbl.textContent = `Q${q + 1}`;
-  }
-  svgEl('line', { class: 'spark-gridline', x1: xForMonth(12), y1: PAD_T - 2, x2: xForMonth(12), y2: VB_H - PAD_B }, sparkSvg);
-
-  // Dotted Board Target Line
-  const targetPts = [`${xForMonth(0).toFixed(1)},${yForVal((targets[0] || 16000) * 0.7).toFixed(1)}`];
-  for (let i = 0; i < months.length; i++) {
-    targetPts.push(`${xForMonth(i + 1).toFixed(1)},${yForVal(targets[i]).toFixed(1)}`);
-  }
-  svgEl('polyline', { class: 'spark-target-line', points: targetPts.join(' ') }, sparkSvg);
-
-  // Seasonal milestone icons (🐶 Viral Q2, 🎄 Q4 Peak)
-  const viralMonth = months.find((m) => m.milestoneIcon === '🐶');
-  if (viralMonth) {
-    const mx = xForMonth(viralMonth.month - 0.5);
-    const icon = svgEl('text', { class: 'spark-milestone', x: mx, y: 10, 'text-anchor': 'middle' }, sparkSvg);
-    icon.textContent = '🐶';
-  }
-  const holidayMonth = months.find((m) => m.milestoneIcon === '🎄');
-  if (holidayMonth) {
-    const mx = xForMonth(holidayMonth.month - 0.5);
-    const icon = svgEl('text', { class: 'spark-milestone', x: mx, y: 10, 'text-anchor': 'middle' }, sparkSvg);
-    icon.textContent = '🎄';
-  }
-
-  // Dynamic Actual line + playhead
-  const actualLine = svgEl('polyline', { class: 'spark-actual-line', points: '' }, sparkSvg);
-  const playheadLine = svgEl('line', { class: 'spark-playhead', x1: PAD_L, y1: PAD_T - 2, x2: PAD_L, y2: VB_H - PAD_B }, sparkSvg);
-  const playheadDot = svgEl('circle', { class: 'spark-playhead-dot', cx: PAD_L, cy: zeroY, r: 4 }, sparkSvg);
-
-  sparkBlock.append(sparkHeader, sparkSvg);
-
-  // RIGHT: Time Speed Cluster & ••• Menu (24%)
-  const controlsBlock = document.createElement('div');
-  controlsBlock.className = 'controls-block';
-
-  const cluster = document.createElement('div');
-  cluster.className = 'speed-cluster';
-  cluster.setAttribute('role', 'group');
-  cluster.setAttribute('aria-label', 'Simulation speed');
-
-  const btnPause = makeSpeedBtn('⏸ PAUSED', 'Space', 'speed-btn is-pause', 0, () => callbacks.onSetSpeed(0));
-  const btn1x = makeSpeedBtn('▶ 1x', '1', 'speed-btn', 1, () => callbacks.onSetSpeed(1));
-  const btn2x = makeSpeedBtn('▶▶ 2x', '2', 'speed-btn', 2, () => callbacks.onSetSpeed(2));
-  btnPause.setAttribute('data-testid', 'btn-pause');
-  btn1x.setAttribute('data-testid', 'btn-speed-1');
-  btn2x.setAttribute('data-testid', 'btn-speed-2');
-
-  cluster.append(btnPause, btn1x, btn2x);
+  // ── 1. Clipboard Header ──
+  const header = document.createElement('div');
+  header.className = 'sb-header';
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'sb-title-wrap';
+  const eyebrow = document.createElement('span');
+  eyebrow.className = 'sb-eyebrow';
+  eyebrow.textContent = 'AI Pets Co. · Q1 FY26 Report';
+  const title = document.createElement('h1');
+  title.className = 'sb-title';
+  title.textContent = 'Quarterly Report';
+  const period = document.createElement('span');
+  period.className = 'sb-period tabular';
+  period.textContent = 'Month 1 · Jan · FY26';
+  titleWrap.append(eyebrow, title, period);
 
   const menuBtn = document.createElement('button');
   menuBtn.type = 'button';
@@ -199,25 +65,220 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
     e.stopPropagation();
     callbacks.onToggleMenu();
   });
+  header.append(titleWrap, menuBtn);
 
-  controlsBlock.append(cluster, menuBtn);
-  stripEl.append(treasuryBlock, sparkBlock, controlsBlock);
+  // ── 2. Cash on Hand & Monthly Profit Card ──
+  const treasuryCard = document.createElement('div');
+  treasuryCard.className = 'sb-card';
+  const tLabel = document.createElement('div');
+  tLabel.className = 'sb-card-label';
+  tLabel.textContent = 'Cash on Hand';
 
-  // Menu popover state helper
+  const cashRow = document.createElement('div');
+  cashRow.className = 'cash-row';
+  const cashEl = document.createElement('span');
+  cashEl.className = 'treasury-cash tabular';
+  cashEl.setAttribute('data-testid', 'treasury-cash');
+  cashEl.textContent = '$650k';
+  const burnEl = document.createElement('span');
+  burnEl.className = 'burn-badge tabular is-positive';
+  burnEl.setAttribute('data-testid', 'treasury-burn');
+  burnEl.textContent = '+$0/mo';
+  cashRow.append(cashEl, burnEl);
+
+  const costMini = document.createElement('div');
+  costMini.className = 'cost-mini tabular';
+  costMini.textContent = 'Payroll $0 · AI $0 · Cloud $0';
+
+  const runwayEl = document.createElement('span');
+  runwayEl.className = 'runway-pill tabular hidden';
+  runwayEl.setAttribute('data-testid', 'runway-pill');
+
+  const previewEl = document.createElement('span');
+  previewEl.className = 'preview-delta tabular hidden';
+  previewEl.setAttribute('data-testid', 'preview-delta');
+
+  treasuryCard.append(tLabel, cashRow, costMini, runwayEl, previewEl);
+
+  // ── 3. FY26 Profit Slide (Inline SVG Chart) ──
+  const slideCard = document.createElement('div');
+  slideCard.className = 'sb-card';
+  const sLabel = document.createElement('div');
+  sLabel.className = 'sb-card-label';
+  const sLeft = document.createElement('span');
+  sLeft.textContent = 'FY26 Profit Slide';
+  const sRight = document.createElement('span');
+  sRight.textContent = '⋯ Target  ─ Actual';
+  sLabel.append(sLeft, sRight);
+
+  const VB_W = 300;
+  const VB_H = 74;
+  const PAD_L = 8;
+  const PAD_R = 10;
+  const PAD_T = 16;
+  const PAD_B = 13;
+  const PLOT_W = VB_W - PAD_L - PAD_R;
+  const PLOT_H = VB_H - PAD_T - PAD_B;
+
+  const sparkSvg = svgEl('svg', {
+    class: 'sparkline-svg',
+    viewBox: `0 0 ${VB_W} ${VB_H}`,
+    preserveAspectRatio: 'none',
+    role: 'img',
+    'aria-label': 'FY26 board profit trajectory chart'
+  });
+
+  const months = fiscalCalendar?.months || [];
+  const targets = months.map((m) => m.targetProfit || 0);
+  const maxTarget = Math.max(140000, ...targets);
+  const minVal = -40000;
+  const maxVal = maxTarget * 1.18;
+
+  const xForMonth = (mFloat) => PAD_L + (Math.max(0, Math.min(12, mFloat)) / 12) * PLOT_W;
+  const yForVal = (v) => {
+    const clamped = Math.max(minVal, Math.min(maxVal, v));
+    return PAD_T + (1 - (clamped - minVal) / (maxVal - minVal)) * PLOT_H;
+  };
+
+  const zeroY = yForVal(0);
+  svgEl('line', { class: 'spark-zero', x1: PAD_L, y1: zeroY, x2: VB_W - PAD_R, y2: zeroY }, sparkSvg);
+  for (let q = 0; q < 4; q++) {
+    const qx = xForMonth(q * 3);
+    svgEl('line', { class: 'spark-gridline', x1: qx, y1: PAD_T - 2, x2: qx, y2: VB_H - PAD_B }, sparkSvg);
+    const lbl = svgEl('text', { class: 'spark-q-label', x: qx + 3, y: VB_H - 1 }, sparkSvg);
+    lbl.textContent = `Q${q + 1}`;
+  }
+  svgEl('line', { class: 'spark-gridline', x1: xForMonth(12), y1: PAD_T - 2, x2: xForMonth(12), y2: VB_H - PAD_B }, sparkSvg);
+
+  const targetPts = [`${xForMonth(0).toFixed(1)},${yForVal((targets[0] || 16000) * 0.7).toFixed(1)}`];
+  for (let i = 0; i < months.length; i++) {
+    targetPts.push(`${xForMonth(i + 1).toFixed(1)},${yForVal(targets[i]).toFixed(1)}`);
+  }
+  svgEl('polyline', { class: 'spark-target-line', points: targetPts.join(' ') }, sparkSvg);
+
+  const viralMonth = months.find((m) => m.milestoneIcon === '🐶');
+  if (viralMonth) {
+    const ic = svgEl('text', { class: 'spark-milestone', x: xForMonth(viralMonth.month - 0.5), y: 11, 'text-anchor': 'middle' }, sparkSvg);
+    ic.textContent = '🐶';
+  }
+  const holidayMonth = months.find((m) => m.milestoneIcon === '🎄');
+  if (holidayMonth) {
+    const ic = svgEl('text', { class: 'spark-milestone', x: xForMonth(holidayMonth.month - 0.5), y: 11, 'text-anchor': 'middle' }, sparkSvg);
+    ic.textContent = '🎄';
+  }
+
+  const actualLine = svgEl('polyline', { class: 'spark-actual-line', points: '' }, sparkSvg);
+  const playheadLine = svgEl('line', { class: 'spark-playhead', x1: PAD_L, y1: PAD_T - 2, x2: PAD_L, y2: VB_H - PAD_B }, sparkSvg);
+  const playheadDot = svgEl('circle', { class: 'spark-playhead-dot', cx: PAD_L, cy: zeroY, r: 4 }, sparkSvg);
+
+  slideCard.append(sLabel, sparkSvg);
+
+  // ── 4. Four Plain-English Health Bars ──
+  const vitalsCard = document.createElement('div');
+  vitalsCard.className = 'sb-card';
+  const vLabel = document.createElement('div');
+  vLabel.className = 'sb-card-label';
+  vLabel.textContent = 'Office Vital Signs';
+
+  const vitalsList = document.createElement('div');
+  vitalsList.className = 'vitals-list';
+  const vitalRefs = {};
+  for (const def of VITAL_DEFS) {
+    const row = document.createElement('div');
+    row.className = 'vital-row tabular';
+    const lbl = document.createElement('span');
+    lbl.textContent = def.label;
+    const svg = svgEl('svg', { class: 'vital-svg', viewBox: '0 0 120 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    svgEl('rect', { class: 'vital-bg', x: 0, y: 0, width: 120, height: 9, rx: 4.5 }, svg);
+    const fill = svgEl('rect', { class: 'vital-fill is-good', x: 0, y: 0, width: 60, height: 9, rx: 4.5 }, svg);
+    const val = document.createElement('span');
+    val.className = 'vital-val';
+    val.textContent = '—';
+    row.append(lbl, svg, val);
+    vitalsList.appendChild(row);
+    vitalRefs[def.key] = { def, fill, val };
+  }
+  vitalsCard.append(vLabel, vitalsList);
+
+  // ── 5. Team & AI Agents Summary ──
+  const wfRow = document.createElement('div');
+  wfRow.className = 'workforce-row tabular';
+  const humanPill = document.createElement('div');
+  humanPill.className = 'wf-pill';
+  const humanVal = document.createElement('span');
+  humanVal.className = 'wf-val';
+  humanVal.textContent = '👤 3 Humans';
+  const humanSub = document.createElement('span');
+  humanSub.className = 'wf-sub';
+  humanSub.textContent = 'Unlock Tech Slots';
+  humanPill.append(humanVal, humanSub);
+
+  const agentPill = document.createElement('div');
+  agentPill.className = 'wf-pill';
+  const agentVal = document.createElement('span');
+  agentVal.className = 'wf-val';
+  agentVal.textContent = '🤖 0 AI Agents';
+  const agentSub = document.createElement('span');
+  agentSub.className = 'wf-sub';
+  agentSub.textContent = '+0 Risk/mo';
+  agentPill.append(agentVal, agentSub);
+  wfRow.append(humanPill, agentPill);
+
+  // ── 6. Live Office Feed (Board Memo Ticker) ──
+  const memoCard = document.createElement('div');
+  memoCard.className = 'sb-card memo-card';
+  const mLabel = document.createElement('div');
+  mLabel.className = 'sb-card-label';
+  mLabel.textContent = 'Live Office Feed';
+  const memoList = document.createElement('div');
+  memoList.className = 'memo-list';
+  memoCard.append(mLabel, memoList);
+
+  // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
+  const cluster = document.createElement('div');
+  cluster.className = 'speed-cluster';
+  cluster.setAttribute('role', 'group');
+  cluster.setAttribute('aria-label', 'Simulation speed');
+
+  const btnPause = makeSpeedBtn('⏸ Pause', 'Space', 'speed-btn is-pause', () => callbacks.onSetSpeed(0));
+  const btn1x = makeSpeedBtn('▶ 1x', '1', 'speed-btn', () => callbacks.onSetSpeed(1));
+  const btn2x = makeSpeedBtn('▶▶ 2x', '2', 'speed-btn', () => callbacks.onSetSpeed(2));
+  btnPause.setAttribute('data-testid', 'btn-pause');
+  btn1x.setAttribute('data-testid', 'btn-speed-1');
+  btn2x.setAttribute('data-testid', 'btn-speed-2');
+  cluster.append(btnPause, btn1x, btn2x);
+
+  sidebarEl.append(header, treasuryCard, slideCard, vitalsCard, wfRow, memoCard, cluster);
+
+  let lastMemoKey = '';
+
+  function makeSpeedBtn(label, kbdHint, cls, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.setAttribute('aria-pressed', 'false');
+    const txt = document.createElement('span');
+    txt.textContent = label;
+    const hint = document.createElement('span');
+    hint.className = 'kbd-hint';
+    hint.textContent = `(${kbdHint})`;
+    b.append(txt, hint);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
   function renderMenu({ open, darkTheme, muted, autoResume, reduceMotion }) {
     menuBtn.setAttribute('aria-expanded', String(open));
     menuEl.classList.toggle('hidden', !open);
     if (!open) return;
 
     menuEl.textContent = '';
-
     const items = [
       { label: 'Dark Slate Theme', state: darkTheme ? 'ON' : 'OFF', on: darkTheme, testId: 'menu-theme', action: callbacks.onToggleTheme },
       { label: 'Audio Chimes', state: muted ? 'OFF' : 'ON', on: !muted, testId: 'menu-audio', action: callbacks.onToggleAudio },
       { label: 'Auto-Resume Incidents', state: autoResume ? 'ON' : 'OFF', on: autoResume, testId: 'menu-autoresume', action: callbacks.onToggleAutoResume },
       { label: 'Reduce Motion', state: reduceMotion ? 'ON' : 'OFF', on: reduceMotion, testId: 'menu-motion', action: callbacks.onToggleReduceMotion }
     ];
-
     for (const it of items) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -238,9 +299,9 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
       menuEl.appendChild(btn);
     }
 
-    const d1 = document.createElement('div');
-    d1.className = 'menu-divider';
-    menuEl.appendChild(d1);
+    const d = document.createElement('div');
+    d.className = 'menu-divider';
+    menuEl.appendChild(d);
 
     const scoresBtn = document.createElement('button');
     scoresBtn.type = 'button';
@@ -267,41 +328,28 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
     menuEl.append(scoresBtn, restartBtn);
   }
 
-  function makeSpeedBtn(label, kbdHint, cls, val, onClick) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = cls;
-    b.setAttribute('aria-pressed', 'false');
-    const txt = document.createElement('span');
-    txt.textContent = label;
-    const hint = document.createElement('span');
-    hint.className = 'kbd-hint';
-    hint.textContent = `(${kbdHint})`;
-    b.append(txt, hint);
-    b.addEventListener('click', onClick);
-    return b;
-  }
-
   function update(state, previewInfo = null) {
     if (!state) return;
     const t = state.treasury;
+    const mData = months[state.month - 1];
+    eyebrow.textContent = `AI Pets Co. · Q${state.quarter} FY26 Report`;
+    period.textContent = `Month ${state.month} · ${mData?.label || ''} · Q${state.quarter}`;
 
-    // Cash
+    // Cash & Monthly Profit
     cashEl.textContent = formatMoney(t.cash, { compact: true });
     cashEl.classList.toggle('is-overdraft', t.cash < 0);
 
-    // Net Monthly Burn
     const flow = Math.round(t.effectiveNetMonthlyCashFlow ?? t.netMonthlyCashFlow ?? 0);
     burnEl.textContent = `${flow >= 0 ? '● ' : '◆ '}${formatMoney(flow, { signed: true, compact: true })}/mo`;
     burnEl.classList.toggle('is-positive', flow >= 0);
     burnEl.classList.toggle('is-negative', flow < 0);
 
-    // Fiscal date
-    const mData = months[state.month - 1];
-    const mLabel = mData ? mData.label : `M${state.month}`;
-    fiscalMini.textContent = `M${state.month} ${mLabel} · Q${state.quarter}`;
+    const payroll = Math.round(t.monthlyPayroll || 0);
+    const aiComp = Math.round(t.monthlyAgentCompute || 0);
+    const cloud = Math.round((t.monthlyElasticOpex || 0) + (t.monthlyCapexUpkeep || 0));
+    costMini.textContent = `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Ops ${formatMoney(cloud)}`;
 
-    // Preview Delta (Selection IS Preview)
+    // Live Selection-IS-Preview delta
     if (previewInfo && previewInfo.label) {
       previewEl.textContent = previewInfo.label;
       previewEl.classList.remove('hidden');
@@ -309,10 +357,9 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
       runwayEl.classList.add('hidden');
     } else {
       previewEl.classList.add('hidden');
-      // Conditional Runway pill (ONLY when burn < 0)
       if (flow < 0 && t.runwayMonths !== null && t.runwayMonths !== undefined) {
         const mo = Math.max(0, t.runwayMonths);
-        runwayEl.textContent = `▲ ${mo < 1 ? '<1' : mo.toFixed(1)} mo runway`;
+        runwayEl.textContent = `▲ ${mo < 1 ? '<1' : mo.toFixed(1)} mo runway left`;
         runwayEl.classList.remove('hidden');
         runwayEl.classList.toggle('is-critical', mo < 3);
       } else {
@@ -320,7 +367,7 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
       }
     }
 
-    // Actual Profit Sparkline
+    // Profit Slide SVG
     const history = state.boardHistory || [];
     const curX = (state.month - 1) + (state.monthProgress || 0);
     const curProfit = t.monthActualProfit !== undefined && state.phase !== 'title'
@@ -349,7 +396,47 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
     playheadDot.setAttribute('cx', px.toFixed(1));
     playheadDot.setAttribute('cy', py.toFixed(1));
 
-    // Speed buttons state
+    // 4 Health Bars
+    for (const def of VITAL_DEFS) {
+      const ref = vitalRefs[def.key];
+      const v = Math.max(0, Math.min(100, Number(state.kpis[def.key] || 0)));
+      const cls = classifyVital(v, def.lowerIsBetter);
+      ref.fill.setAttribute('width', (1.2 * v).toFixed(1));
+      ref.fill.setAttribute('class', `vital-fill ${cls}`);
+      ref.val.textContent = def.key === 'systemUptime' ? `${v.toFixed(v >= 99 ? 1 : 0)}%` : `${Math.round(v)}%`;
+    }
+
+    // Team & AI Summary
+    const humans = state.staff.filter((u) => (u.kind || 'human') === 'human');
+    const agents = state.staff.filter((u) => u.kind === 'agent');
+    const agentRisk = agents.reduce((sum, a) => sum + (a.aiRiskPerMonth || 0), 0);
+    humanVal.textContent = `👤 ${humans.length} ${humans.length === 1 ? 'Human' : 'Humans'}`;
+    agentVal.textContent = `🤖 ${agents.length} AI ${agents.length === 1 ? 'Agent' : 'Agents'}`;
+    agentSub.textContent = agentRisk > 0 ? `+${agentRisk.toFixed(1)} Risk/mo · Drifts Q` : '0 Cyber Risk added';
+    agentPill.classList.toggle('is-risk', agentRisk >= 6);
+
+    // Live Office Feed
+    const log = (state.memoLog || []).slice(0, 4);
+    const memoKey = log.map((m) => `${m.id || m.text}`).join('|');
+    if (memoKey !== lastMemoKey) {
+      lastMemoKey = memoKey;
+      memoList.textContent = '';
+      if (log.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'memo-item';
+        empty.textContent = 'Office quiet. Click HR, AI Lab, or any Tech Tree to begin FY26.';
+        memoList.appendChild(empty);
+      } else {
+        for (const item of log) {
+          const el = document.createElement('div');
+          el.className = `memo-item${item.tone === 'good' ? ' is-good' : item.tone === 'warn' ? ' is-warn' : item.tone === 'bad' ? ' is-bad' : ''}`;
+          el.textContent = `M${item.month || state.month}: ${item.text}`;
+          memoList.appendChild(el);
+        }
+      }
+    }
+
+    // Speed buttons
     const isPaused = state.speed === 0 || state.phase !== 'running';
     btnPause.setAttribute('aria-pressed', String(isPaused));
     btn1x.setAttribute('aria-pressed', String(!isPaused && state.speed === 1));
@@ -357,4 +444,15 @@ export function createTopStrip({ stripEl, menuEl, fiscalCalendar, callbacks }) {
   }
 
   return { update, renderMenu };
+}
+
+function classifyVital(val, lowerIsBetter) {
+  if (lowerIsBetter) {
+    if (val >= 60) return 'is-crit';
+    if (val >= 35) return 'is-warn';
+    return 'is-good';
+  }
+  if (val < 40) return 'is-crit';
+  if (val < 70) return 'is-warn';
+  return 'is-good';
 }

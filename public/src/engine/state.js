@@ -1,11 +1,13 @@
 /**
- * Canonical GameState Constants, Factory, and Cloning Utilities
- * Pure zero-DOM ES module matching docs/CONTRACTS.md.
+ * Canonical GameState Constants, Factory, HR Generator, Tech Slot Sync & Cloning
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (7-Room Fauxel Pivot).
  */
 
-import { normalizeSeed, nextFloat } from './rng.js';
+import { normalizeSeed, nextFloat, nextInt } from './rng.js';
 
 export const DEPARTMENTS = ['dev', 'sec', 'infra', 'cx'];
+export const SUPPORT_ROOMS = ['hr', 'ai_lab', 'conference'];
+export const ALL_ROOMS = [...DEPARTMENTS, ...SUPPORT_ROOMS];
 export const STAFF_ROLES = ['dev', 'sec', 'infra', 'cx', 'generalist'];
 
 export const TICK_DT = 0.1;
@@ -16,7 +18,14 @@ export const IDLE_OPEX_WARNING_SEC = 10;
 export const BURNOUT_WARNING_THRESHOLD = 50;
 export const STANDARD_TRANSIT_SEC = 2.0;
 export const QUARTERLY_REVIEW_MONTHS = [3, 6, 9];
+export const QUARTERLY_DRIFT_MONTHS = [4, 7, 10];
+export const HUMAN_SKILL_GROWTH_PER_MONTH = 0.05;
+export const SKILL_MIN = 0.5;
+export const SKILL_MAX = 2.0;
+export const HR_CANDIDATE_COUNT = 3;
+export const HR_REFRESH_FEE = 10000;
 export const MAX_INCIDENTS_PER_RUN = 7;
+export const MAX_MEMO_LOG = 20;
 
 export function clamp(val, min, max) {
   const n = Number(val);
@@ -24,6 +33,11 @@ export function clamp(val, min, max) {
   if (n < min) return min;
   if (n > max) return max;
   return n;
+}
+
+export function round2(val) {
+  if (!Number.isFinite(val)) return 0;
+  return Math.round(val * 100) / 100;
 }
 
 export function roundMoney(val) {
@@ -45,12 +59,35 @@ export function getData(state) {
   return state && state._data ? state._data : null;
 }
 
+export function pushMemo(state, text, tone = 'info') {
+  if (!text) return;
+  if (!Array.isArray(state.memoLog)) state.memoLog = [];
+  const entry = {
+    id: `memo_${state.simTick}_${state.memoLog.length + 1}`,
+    month: state.month,
+    text: String(text),
+    tone,
+  };
+  state.memoLog.unshift(entry);
+  if (state.memoLog.length > MAX_MEMO_LOG) {
+    state.memoLog.length = MAX_MEMO_LOG;
+  }
+  const boardTone =
+    tone === 'bad' ? 'critical' : tone === 'warn' ? 'warning' : tone === 'good' ? 'healthy' : 'blue';
+  state.lastBoardMemo = {
+    text: String(text),
+    tone: boardTone,
+    timeRemainingSec: 8,
+  };
+}
+
 export function indexData(rawData) {
   const capexById = new Map();
   const opexById = new Map();
   const opexByDept = new Map();
   const archetypeByRole = new Map();
   const incidentById = new Map();
+  const agentById = new Map();
 
   for (const item of rawData?.upgrades?.capex || []) {
     capexById.set(item.id, item);
@@ -65,45 +102,212 @@ export function indexData(rawData) {
   for (const item of rawData?.incidents?.incidents || []) {
     incidentById.set(item.id, item);
   }
+  for (const model of rawData?.agents?.models || []) {
+    agentById.set(model.id, model);
+  }
 
   return {
     raw: rawData,
-    fiscalCalendar: rawData?.fiscalCalendar || { baseMonthlyRevenue: 100000, monthDurationSec: MONTH_DURATION_SEC, months: [], quarters: [] },
-    upgrades: rawData?.upgrades || { capex: [], elasticOpex: [], staffArchetypes: [], starterStaff: [], staffNamePool: [] },
+    fiscalCalendar: rawData?.fiscalCalendar || {
+      baseMonthlyRevenue: 100000,
+      monthDurationSec: MONTH_DURATION_SEC,
+      months: [],
+      quarters: [],
+    },
+    upgrades: rawData?.upgrades || {
+      capex: [],
+      elasticOpex: [],
+      staffArchetypes: [],
+      starterStaff: [],
+      staffNamePool: [],
+    },
     incidents: rawData?.incidents?.incidents || [],
     initiatives: rawData?.initiatives?.quarters || {},
+    agents: rawData?.agents?.models || [],
+    candidates: rawData?.candidates || {
+      poolSize: HR_CANDIDATE_COUNT,
+      refreshFee: HR_REFRESH_FEE,
+      humanGrowth: { perMonthWorked: HUMAN_SKILL_GROWTH_PER_MONTH, maxSkill: SKILL_MAX },
+      skillBounds: { min: SKILL_MIN, max: SKILL_MAX },
+      portraits: ['portrait_1', 'portrait_2', 'portrait_3', 'portrait_4', 'portrait_5', 'portrait_6'],
+      names: ['Maya', 'Devon', 'Sora', 'Elena', 'Kenji', 'Tariq'],
+      archetypes: [],
+    },
     capexById,
     opexById,
     opexByDept,
     archetypeByRole,
     incidentById,
+    agentById,
   };
 }
 
 export function getMonthConfig(data, month) {
   const months = data?.fiscalCalendar?.months || [];
-  return months.find((m) => m.month === month) || months[0] || {
-    month,
-    quarter: Math.ceil(month / 3),
-    label: `M${month}`,
-    seasonalMultiplier: 1.0,
-    targetProfit: 30000,
-    surgeActive: false,
-    surgeDepartments: [],
-    milestoneIcon: '',
-    milestoneLabel: '',
-    boardNote: '',
-  };
+  return (
+    months.find((m) => m.month === month) ||
+    months[0] || {
+      month,
+      quarter: Math.ceil(month / 3),
+      label: `M${month}`,
+      seasonalMultiplier: 1.0,
+      targetProfit: 30000,
+      surgeActive: false,
+      surgeDepartments: [],
+      milestoneIcon: '',
+      milestoneLabel: '',
+      boardNote: '',
+    }
+  );
 }
 
 export function getQuarterConfig(data, quarter) {
   const quarters = data?.fiscalCalendar?.quarters || [];
-  return quarters.find((q) => q.quarter === quarter) || {
-    quarter,
-    months: [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, quarter * 3],
-    targetProfit: 100000,
-    headline: `Q${quarter} Board Review`,
+  return (
+    quarters.find((q) => q.quarter === quarter) || {
+      quarter,
+      months: [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, quarter * 3],
+      targetProfit: 100000,
+      headline: `Q${quarter} Board Review`,
+    }
+  );
+}
+
+function rollFloat(state, lo, hi) {
+  const r = nextFloat(state.rngState);
+  state.rngState = r.nextState;
+  return lo + r.value * (hi - lo);
+}
+
+function rollInt(state, lo, hi) {
+  const r = nextInt(state.rngState, lo, hi);
+  state.rngState = r.nextState;
+  return r.value;
+}
+
+function roundToNearest(val, stepSize) {
+  return Math.round(val / stepSize) * stepSize;
+}
+
+export function generateCandidate(state, data, preferredRole = null) {
+  const cfg = data.candidates;
+  const archetypes = cfg.archetypes || [];
+  const usedNames = new Set([
+    ...state.staff.map((u) => u.name),
+    ...(state.hr?.candidates || []).map((c) => c.name),
+  ]);
+  const namesPool = cfg.names || ['Maya', 'Devon', 'Sora', 'Elena'];
+  const availableNames = namesPool.filter((n) => !usedNames.has(n));
+  const pickPool = availableNames.length > 0 ? availableNames : namesPool;
+  const name = pickPool[rollInt(state, 0, pickPool.length - 1)];
+
+  const portraits = cfg.portraits || ['portrait_1', 'portrait_2', 'portrait_3', 'portrait_4', 'portrait_5', 'portrait_6'];
+  const portraitId = portraits[rollInt(state, 0, portraits.length - 1)];
+
+  let arch = null;
+  if (preferredRole) {
+    const matching = archetypes.filter((a) => a.primaryRole === preferredRole);
+    if (matching.length > 0) {
+      arch = matching[rollInt(state, 0, matching.length - 1)];
+    }
+  }
+  if (!arch && archetypes.length > 0) {
+    arch = archetypes[rollInt(state, 0, archetypes.length - 1)];
+  }
+  if (!arch) {
+    arch = {
+      primaryRole: 'generalist',
+      title: 'Full-Stack Generalist',
+      bio: 'Jumps cleanly across any department.',
+      hireFeeRange: [30000, 38000],
+      salaryRange: [13000, 15500],
+      primarySkillRange: [1.05, 1.25],
+      otherSkillRange: [0.95, 1.15],
+    };
+  }
+
+  const bounds = cfg.skillBounds || { min: SKILL_MIN, max: SKILL_MAX };
+  const skills = {};
+  for (const deptId of DEPARTMENTS) {
+    const isPrimary = arch.primaryRole === deptId || arch.primaryRole === 'generalist';
+    const range = isPrimary ? arch.primarySkillRange : arch.otherSkillRange;
+    const raw = rollFloat(state, range[0], range[1]);
+    skills[deptId] = round2(clamp(raw, bounds.min, bounds.max));
+  }
+
+  const hireFee = roundToNearest(rollFloat(state, arch.hireFeeRange[0], arch.hireFeeRange[1]), 1000);
+  const monthlySalary = roundToNearest(rollFloat(state, arch.salaryRange[0], arch.salaryRange[1]), 500);
+  const seq = state.hr.nextCandidateSeq;
+  state.hr.nextCandidateSeq += 1;
+
+  return {
+    id: `cand_${seq}`,
+    name,
+    initials: name.slice(0, 2).toUpperCase(),
+    title: arch.title,
+    bio: arch.bio,
+    portraitId,
+    primaryRole: arch.primaryRole,
+    skills,
+    hireFee,
+    monthlySalary,
   };
+}
+
+export function fillHrCandidates(state, data) {
+  const poolSize = data?.candidates?.poolSize ?? HR_CANDIDATE_COUNT;
+  while (state.hr.candidates.length < poolSize) {
+    state.hr.candidates.push(generateCandidate(state, data));
+  }
+}
+
+export function countStationedHumans(state, deptId) {
+  let count = 0;
+  for (const unit of state.staff) {
+    if (unit.kind === 'human' && !unit.targetRoom && unit.room === deptId) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Derive maxConcurrentDeploys and deployment paused/queued status per room.
+ * Only non-transiting HUMANS unlock Tech Tree deployment slots.
+ * AI Agents NEVER unlock Tech Tree deployment slots.
+ * Returns any newly paused events.
+ */
+export function syncHumanDeploySlots(state) {
+  const events = [];
+  for (const deptId of DEPARTMENTS) {
+    const dept = state.departments[deptId];
+    const slots = countStationedHumans(state, deptId);
+    dept.maxConcurrentDeploys = slots;
+
+    dept.deployments.forEach((dep, idx) => {
+      const prevStatus = dep.status;
+      if (slots === 0) {
+        dep.status = 'paused';
+        dep.pausedReason = 'needs_human';
+        if (prevStatus === 'deploying') {
+          events.push({
+            type: 'TECH_PAUSED',
+            departmentId: deptId,
+            nodeId: dep.nodeId,
+            shortName: dep.shortName,
+            reason: 'needs_human',
+          });
+        }
+      } else if (idx < slots) {
+        dep.status = 'deploying';
+        dep.pausedReason = null;
+      } else {
+        dep.status = 'queued';
+        dep.pausedReason = 'waiting_slot';
+      }
+    });
+  }
+  return events;
 }
 
 export function planIncidentSchedule(rngState) {
@@ -115,18 +319,14 @@ export function planIncidentSchedule(rngState) {
   };
   const q4CountRoll = nextFloat(s);
   s = q4CountRoll.nextState;
-  const includeLateQ4 = q4CountRoll.value >= 0.45; // 6 or 7 total incidents per run
+  const includeLateQ4 = q4CountRoll.value >= 0.45;
 
   const schedule = [
-    // Q1: 1 gentle onboarding incident in Month 2
     { month: 2, triggerProgress: 0.38, slot: 'onboarding', triggered: false },
-    // Q2: 2 escalating incidents
     { month: 4, triggerProgress: pickProgress(0.42, 0.58), slot: 'q2_a', triggered: false },
     { month: 6, triggerProgress: pickProgress(0.28, 0.46), slot: 'q2_b', triggered: false },
-    // Q3: 2 multi-room cascading incidents
     { month: 7, triggerProgress: pickProgress(0.50, 0.68), slot: 'q3_a', triggered: false },
     { month: 9, triggerProgress: pickProgress(0.28, 0.46), slot: 'q3_b', triggered: false },
-    // Q4: 1–2 climax incidents
     { month: 10, triggerProgress: pickProgress(0.45, 0.65), slot: 'q4_a', triggered: false },
   ];
   if (includeLateQ4) {
@@ -140,6 +340,17 @@ export function planIncidentSchedule(rngState) {
   return { schedule, rngState: s };
 }
 
+function defaultSkillsForRole(role) {
+  const skills = { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8 };
+  if (role === 'generalist') {
+    return { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 };
+  }
+  if (DEPARTMENTS.includes(role)) {
+    skills[role] = 1.5;
+  }
+  return skills;
+}
+
 export function createInitialState(rawData, options = {}) {
   const data = rawData && rawData.capexById ? rawData : indexData(rawData);
   const seed = normalizeSeed(options.seed ?? 20260401);
@@ -151,6 +362,8 @@ export function createInitialState(rawData, options = {}) {
     departments[deptId] = {
       id: deptId,
       capexOwned: [],
+      deployments: [],
+      maxConcurrentDeploys: 0,
       elasticOpexId: opex ? opex.id : '',
       elasticOpexActive: false,
       elasticIdleSeconds: 0,
@@ -160,24 +373,66 @@ export function createInitialState(rawData, options = {}) {
   }
 
   const starterStaffRaw = data.upgrades.starterStaff || [
-    { id: 'st_1', name: 'Alice', initials: 'AL', role: 'sec', room: 'sec', monthlySalary: 15000 },
-    { id: 'st_2', name: 'Marcus', initials: 'MA', role: 'infra', room: 'infra', monthlySalary: 14500 },
-    { id: 'st_3', name: 'Priya', initials: 'PR', role: 'cx', room: 'cx', monthlySalary: 12000 },
+    {
+      id: 'st_1',
+      kind: 'human',
+      name: 'Alice',
+      initials: 'AL',
+      title: 'SOC Night-Shift Lead',
+      bio: 'Loves packet captures and fresh Park City powder.',
+      portraitId: 'portrait_1',
+      role: 'sec',
+      room: 'sec',
+      monthlySalary: 15000,
+      skills: { dev: 0.8, sec: 1.5, infra: 0.85, cx: 0.8 },
+    },
+    {
+      id: 'st_2',
+      kind: 'human',
+      name: 'Marcus',
+      initials: 'MA',
+      title: 'Cloud Firefighter',
+      bio: 'Keeps the GPU cluster purring at 99.9% during TikTok storms.',
+      portraitId: 'portrait_2',
+      role: 'infra',
+      room: 'infra',
+      monthlySalary: 14500,
+      skills: { dev: 0.85, sec: 0.8, infra: 1.5, cx: 0.8 },
+    },
+    {
+      id: 'st_3',
+      kind: 'human',
+      name: 'Priya',
+      initials: 'PR',
+      title: 'Customer Calm Specialist',
+      bio: 'Can talk a furious pug owner back into a 5-star review.',
+      portraitId: 'portrait_3',
+      role: 'cx',
+      room: 'cx',
+      monthlySalary: 12000,
+      skills: { dev: 0.8, sec: 0.8, infra: 0.8, cx: 1.5 },
+    },
   ];
 
   const staff = starterStaffRaw.map((member, idx) => {
     const arch = data.archetypeByRole.get(member.role);
     const sprintSpeed = arch?.sprintSpeed ?? (member.role === 'generalist' ? 1.35 : 1.0);
+    const skills = member.skills ? { ...member.skills } : defaultSkillsForRole(member.role);
     return {
       id: member.id || `st_${idx + 1}`,
+      kind: member.kind === 'agent' ? 'agent' : 'human',
       name: member.name,
       initials: member.initials || member.name.slice(0, 2).toUpperCase(),
+      title: member.title || arch?.label || 'Specialist',
+      bio: member.bio || '',
+      portraitId: member.portraitId || `portrait_${(idx % 6) + 1}`,
       role: member.role,
       room: member.room || arch?.homeRoom || 'dev',
       originRoom: null,
       targetRoom: null,
       transitProgress: 0,
-      transitDurationSec: STANDARD_TRANSIT_SEC / sprintSpeed,
+      transitDurationSec: Number((STANDARD_TRANSIT_SEC / sprintSpeed).toFixed(2)),
+      skills,
       burnout: 0,
       monthlySalary: member.monthlySalary ?? arch?.monthlySalary ?? 14000,
       hiredMonth: 1,
@@ -200,6 +455,7 @@ export function createInitialState(rawData, options = {}) {
       cash: STARTING_CASH,
       grossMonthlyRevenue: 0,
       monthlyPayroll: 0,
+      monthlyAgentCompute: 0,
       monthlyCapexUpkeep: 0,
       monthlyElasticOpex: 0,
       activeHazardDrainPerSec: 0,
@@ -212,8 +468,10 @@ export function createInitialState(rawData, options = {}) {
         capex: 0,
         elasticOpex: 0,
         payroll: 0,
+        agentCompute: 0,
         incidentLoss: 0,
         initiativeCost: 0,
+        hrFees: 0,
       },
     },
 
@@ -235,11 +493,17 @@ export function createInitialState(rawData, options = {}) {
     },
 
     departments,
+    hr: {
+      candidates: [],
+      refreshFee: data.candidates.refreshFee ?? HR_REFRESH_FEE,
+      nextCandidateSeq: 1,
+    },
     staff,
     nextStaffSeq: staff.length + 1,
 
     boardHistory: [],
     quarterlyResults: [],
+    quarterlyDriftLog: [],
     missedQuarterStreak: 0,
     activeInitiatives: [],
     pendingInitiativeChoices: [],
@@ -248,6 +512,7 @@ export function createInitialState(rawData, options = {}) {
     plannedIncidentMonths: planned.schedule,
     activeIncident: null,
     incidentHistory: [],
+    memoLog: [],
     lastBoardMemo: null,
     missedBlueOptions: [],
 
@@ -267,6 +532,9 @@ export function createInitialState(rawData, options = {}) {
   };
 
   attachData(state, data);
+  fillHrCandidates(state, data);
+  syncHumanDeploySlots(state);
+  pushMemo(state, 'FY26 opened! Visit HR to hire talent or AI Lab to deploy bots.', 'info');
   return state;
 }
 
@@ -293,6 +561,7 @@ export function cloneState(state) {
     departments[deptId] = {
       ...d,
       capexOwned: d.capexOwned.slice(),
+      deployments: (d.deployments || []).map((dep) => ({ ...dep })),
       activeHazard: cloneHazard(d.activeHazard),
     };
   }
@@ -306,9 +575,20 @@ export function cloneState(state) {
     kpis: { ...state.kpis },
     modifiers: { ...state.modifiers },
     departments,
-    staff: state.staff.map((m) => ({ ...m })),
+    hr: {
+      ...state.hr,
+      candidates: (state.hr?.candidates || []).map((c) => ({
+        ...c,
+        skills: { ...c.skills },
+      })),
+    },
+    staff: state.staff.map((m) => ({
+      ...m,
+      skills: m.skills ? { ...m.skills } : undefined,
+    })),
     boardHistory: state.boardHistory.map((h) => ({ ...h })),
     quarterlyResults: state.quarterlyResults.map((q) => ({ ...q })),
+    quarterlyDriftLog: (state.quarterlyDriftLog || []).map((d) => ({ ...d })),
     activeInitiatives: state.activeInitiatives.slice(),
     pendingInitiativeChoices: state.pendingInitiativeChoices.map((c) => ({
       ...c,
@@ -339,6 +619,7 @@ export function cloneState(state) {
         }
       : null,
     incidentHistory: state.incidentHistory.map((h) => ({ ...h })),
+    memoLog: (state.memoLog || []).map((m) => ({ ...m })),
     lastBoardMemo: state.lastBoardMemo ? { ...state.lastBoardMemo } : null,
     missedBlueOptions: state.missedBlueOptions.map((m) => ({ ...m })),
     settings: { ...state.settings },
@@ -365,6 +646,16 @@ export function hasOwnedUpgrade(state, upgradeId) {
   if (!upgradeId) return false;
   for (const deptId of DEPARTMENTS) {
     if (state.departments[deptId].capexOwned.includes(upgradeId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isDeployingUpgrade(state, upgradeId) {
+  if (!upgradeId) return false;
+  for (const deptId of DEPARTMENTS) {
+    if ((state.departments[deptId].deployments || []).some((d) => d.nodeId === upgradeId)) {
       return true;
     }
   }

@@ -7,8 +7,8 @@
 
 ## 1. Tech Stack & Runtime Invariants
 
-- **Product**: **Machine Speed** — pausable real-time executive roguelite for **Après Cyber** (Park City, UT). Player is CIO of **AI Pets Co.** across a 12-month fiscal year (FY26).
-- **Zero-Dependency Static Stack**: Native HTML5 + Declarative Inline SVG + Modern Vanilla CSS + Modular ES Modules (`type="module"`). Zero build chain, zero npm runtime packages, zero CDN fonts/scripts.
+- **Product**: **Machine Speed** — playful, 3-minute-readable executive roguelite for **Après Cyber** (Park City, UT). Player is CIO of **AI Pets Co.** across FY26 (12 months), running a **7-room fauxel-art office** paired with a right-hand **Quarterly Board Report** sidebar.
+- **Zero-Dependency Static Stack**: Native HTML5 + Fauxel-Art PNG backdrops/portraits + Declarative Inline SVG (characters, AI agents, pets, wrenches, hazards, slide chart) + Modern Vanilla CSS + Modular ES Modules (`type="module"`). Zero build chain, zero npm runtime packages, zero CDN fonts/scripts.
 - **Local Serving**: `python3 -m http.server 8000 --directory public`
 - **Automated Testing**: Zero-dependency Python stdlib meta-tests (`python3 -m unittest discover -s tests -v` via `tests/test_contracts.py`) and pure browser-compatible ES module simulation/balance tests (`tests/runner.html` importing `tests/assert.mjs`). Engine modules (`public/src/engine/*.js`) MUST contain zero DOM/window globals so they run identically in browsers, workers, and any JS runtime.
 - **Strict Content Security Policy** (`public/index.html`):
@@ -20,23 +20,35 @@
   - `100dvh` single surface, `overflow: hidden`, `overscroll-behavior: none`, `touch-action: manipulation`, `user-select: none` on controls.
   - Primary interactive hit targets `>= 48px` (`>= 44px` minimum floor).
   - `font-variant-numeric: tabular-nums` on every live numeric readout.
-  - No Bottom Bar — 4 uniform 3-band room cards house all department controls.
-- **Color & Accessibility Tokens** (`public/styles/tokens.css`, WCAG AA `>= 4.5:1`):
+- **Visual & Accessibility Tokens** (`public/styles/tokens.css`, WCAG AA `>= 4.5:1`):
   - Default theme: **Alpine Executive Daylight** (`--bg-canvas: #F8FAFC`, `--bg-surface: #FFFFFF`, `--border-subtle: #E2E8F0`, `--ink-primary: #0F172A`, `--ink-secondary: #334155`).
   - Optional toggle in `•••` menu: **Dark Slate** (`data-theme="dark"`).
   - Invariant semantic hues paired with redundant shape/icon glyphs:
-    - Emerald `#047857` (`●` / `✓`) — healthy / profit / `1.5×` match
-    - Amber `#B45309` (`▲` / `⚠`) — warning / burnout `> 50` / `0.8×` cross-trained / idle OpEx
-    - Crimson `#B91C1C` (`◆` / `✕`) — critical / active hazard / deficit
-    - Cobalt `#1D4ED8` (`✦`) — CapEx Blue Option / unlock badge
+    - Emerald `#047857` (`●` / `✓`) — healthy / profit / strong skill match / completed tech
+    - Amber `#B45309` (`▲` / `⚠`) — warning / burnout `> 50` / deploying paused (`needs_human`) / idle OpEx / AI drift down
+    - Crimson `#B91C1C` (`◆` / `✕`) — critical / active hazard / deficit / cyber risk spike
+    - Cobalt `#1D4ED8` (`✦`) — Tech Tree Blue Option unlock / AI Agent highlight
+
+### 1.1 Fauxel-Art Asset Paths
+All static images live under `public/assets/` (relative paths, zero CDN):
+- **7 Room Backdrops**:
+  - `room_hr.jpg`, `room_conference.jpg`, `room_dev.jpg`, `room_sec.jpg`, `room_infra.jpg`, `room_cx.jpg` (Nano Banana `.jpg`)
+  - `room_ailab.svg` (crisp matching fauxel `.svg` for `roomId: 'ai_lab'`)
+- **6 HR Candidate Portraits** (logical IDs `portrait_1`..`portrait_6`):
+  - `portrait_1.jpg`, `portrait_5.jpg`, `portrait_6.jpg` (Nano Banana `.jpg`)
+  - `portrait_2.svg`, `portrait_3.svg`, `portrait_4.svg` (crisp matching fauxel `.svg`)
 
 ---
 
 ## 2. Canonical Domain Constants & Types
 
-### 2.1 Strictly Orthogonal Departments
+### 2.1 The 7 Spatial Rooms
 ```ts
-type DepartmentId = 'dev' | 'sec' | 'infra' | 'cx';
+type DepartmentId = 'dev' | 'sec' | 'infra' | 'cx';        // 4 Operating Departments
+type SupportRoomId = 'hr' | 'ai_lab' | 'conference';        // 3 Diegetic Support Rooms
+type RoomId = DepartmentId | SupportRoomId;
+
+type UnitKind = 'human' | 'agent';
 type StaffRole = DepartmentId | 'generalist';
 type GamePhase =
   | 'title'
@@ -49,12 +61,15 @@ type GamePhase =
 type SpeedSetting = 0 | 1 | 2;
 ```
 
-| `DepartmentId` | Label | 1-to-1 KPI Key in `state.kpis` | Bounds | Safer Direction | Start |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `'dev'` | Product / Dev | `aiExposure` | `0..100` | Lower | `15` |
-| `'sec'` | Security | `securityPosture` | `0..100` | Higher | `55` |
-| `'infra'` | Platform / Infra | `systemUptime` | `0..100` | Higher | `98` |
-| `'cx'` | Help Desk / CX | `customerTrust` | `0..100` | Higher | `85` |
+| `RoomId` | Friendly Label | Type | 1-to-1 KPI / Diegetic Role | Bounds | Safer Direction | Start |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `'dev'` | Product / Dev | Operating | `aiExposure` *(Cyber Risk)* | `0..100` | Lower | `15` |
+| `'sec'` | Security | Operating | `securityPosture` *(Security Defense)* | `0..100` | Higher | `55` |
+| `'infra'` | Servers & Cloud | Operating | `systemUptime` *(Server Uptime)* | `0..100` | Higher | `98` |
+| `'cx'` | Support | Operating | `customerTrust` *(Happy Customers)* | `0..100` | Higher | `85` |
+| `'hr'` | HR Office | Support | Hiring Desk (3 random human candidates) | — | — | — |
+| `'ai_lab'` | AI Lab | Support | Agent Foundry + Live AI Pets habitat | — | — | — |
+| `'conference'` | Conference Room | Support | Executive flavor + lights up during Quarterly Board Reviews | — | — | — |
 
 ### 2.2 Fixed Constants
 - `TICK_DT = 0.1` seconds (10 fixed logical ticks per simulated second).
@@ -62,9 +77,14 @@ type SpeedSetting = 0 | 1 | 2;
 - `STARTING_CASH = 650000` (USD).
 - `OVERDRAFT_LIMIT = -50000` (`cash < -50000` triggers immediate Insolvency defeat).
 - `IDLE_OPEX_WARNING_SEC = 10` (active Elastic OpEx with no matching hazard/surge for `> 10s` flags `idleWarning: true`).
-- `BURNOUT_WARNING_THRESHOLD = 50` (hidden in UI until `burnout > 50`; output tapers smoothly above `50`).
-- `STANDARD_TRANSIT_SEC = 2.0` (corridor travel time; Generalist uses `2.0 / 1.35 ≈ 1.48s`).
+- `BURNOUT_WARNING_THRESHOLD = 50` (humans only; hidden in UI until `burnout > 50`; output tapers smoothly above `50`).
+- `STANDARD_TRANSIT_SEC = 2.0` (corridor travel time; Generalists & fast bots sprint faster via `sprintSpeed`).
 - `QUARTERLY_REVIEW_MONTHS = [3, 6, 9]`.
+- `QUARTERLY_DRIFT_MONTHS = [4, 7, 10]` (start of Q2, Q3, Q4 — each active AI Agent's skill drifts randomly UP or DOWN).
+- `HUMAN_SKILL_GROWTH_PER_MONTH = 0.05` (capped at `SKILL_MAX = 2.0`).
+- `SKILL_MIN = 0.5`, `SKILL_MAX = 2.0`.
+- `HR_CANDIDATE_COUNT = 3`.
+- `HR_REFRESH_FEE = 10000`.
 - `MAX_INCIDENTS_PER_RUN = 7` (1 Month-2 onboarding + 2 in Q2 + 2 in Q3 + 1–2 in Q4).
 
 ### 2.3 Canonical `GameState` Shape (JSON-Serializable)
@@ -84,9 +104,10 @@ type SpeedSetting = 0 | 1 | 2;
   treasury: {
     cash: 650000,
     grossMonthlyRevenue: 0,
-    monthlyPayroll: 0,
-    monthlyCapexUpkeep: 0,
-    monthlyElasticOpex: 0,
+    monthlyPayroll: 0,              // sum of human monthlySalary
+    monthlyAgentCompute: 0,         // sum of AI agent monthlyCompute
+    monthlyCapexUpkeep: 0,          // sum of completed/deploying tech monthlyUpkeep
+    monthlyElasticOpex: 0,          // sum of active elastic OpEx monthlyBurn (discounted)
     activeHazardDrainPerSec: 0,
     netMonthlyCashFlow: 0,          // excluding temporary per-sec incident drains
     effectiveNetMonthlyCashFlow: 0, // including annualized active hazard drain
@@ -97,26 +118,28 @@ type SpeedSetting = 0 | 1 | 2;
       capex: 0,
       elasticOpex: 0,
       payroll: 0,
+      agentCompute: 0,
       incidentLoss: 0,
-      initiativeCost: 0
+      initiativeCost: 0,
+      hrFees: 0
     }
   },
 
   kpis: {
-    aiExposure: 15,                 // 0..100 (dev)
-    securityPosture: 55,            // 0..100 (sec)
-    systemUptime: 98,               // 0..100 (infra)
-    customerTrust: 85               // 0..100 (cx)
+    aiExposure: 15,                 // 0..100 (dev — Cyber Risk)
+    securityPosture: 55,            // 0..100 (sec — Security Defense)
+    systemUptime: 98,               // 0..100 (infra — Server Uptime)
+    customerTrust: 85               // 0..100 (cx — Happy Customers)
   },
 
   modifiers: {
-    devRevenueMultiplier: 1.0,      // driven by Dev staff, CapEx, Red-Team OpEx, initiatives
-    aiExposureGrowthBonus: 0,       // initiative / upgrade adjustments per month
-    securityDrainBonus: 0,          // extra monthly AI Exposure reduction
-    infraCapacityBonus: 0,          // extra uptime resilience vs seasonal surges
-    cxTrustBufferBonus: 0,          // extra churn protection
-    elasticOpexDiscount: 0,         // 0..0.5 fractional discount (e.g. Annual Cloud Commit = 0.30)
-    threatSeverityBonus: 0          // Anti-Snowball "Machine Speed" scaling factor
+    devRevenueMultiplier: 1.0,
+    aiExposureGrowthBonus: 0,
+    securityDrainBonus: 0,
+    infraCapacityBonus: 0,
+    cxTrustBufferBonus: 0,
+    elasticOpexDiscount: 0,
+    threatSeverityBonus: 0
   },
 
   departments: {
@@ -126,8 +149,16 @@ type SpeedSetting = 0 | 1 | 2;
     cx:    DepartmentState
   },
 
+  hr: {
+    candidates: [                   // ALWAYS length 3 (HR_CANDIDATE_COUNT)
+      // CandidateProfile[]
+    ],
+    refreshFee: 10000,
+    nextCandidateSeq: 4
+  },
+
   staff: [
-    // StaffMember[]
+    // Unit[] — contains BOTH humans (kind: 'human') AND AI agents (kind: 'agent')
   ],
   nextStaffSeq: 4,
 
@@ -137,30 +168,37 @@ type SpeedSetting = 0 | 1 | 2;
   quarterlyResults: [
     // { quarter, targetProfit, actualProfit, missed }
   ],
-  missedQuarterStreak: 0,           // 2 consecutive missed quarters = defeat
-  activeInitiatives: [],            // string[] of chosen initiative IDs
-  pendingInitiativeChoices: [],     // InitiativeCard[] when phase === 'quarterly_review'
+  quarterlyDriftLog: [
+    // { quarter, agentId, agentName, oldSkill, newSkill, delta, message }
+  ],
+  missedQuarterStreak: 0,
+  activeInitiatives: [],
+  pendingInitiativeChoices: [],
 
-  triggeredIncidentIds: [],         // string[] already used this run
-  plannedIncidentMonths: [],        // scheduled { month, triggerProgress, slot }
-  activeIncident: null,             // ActiveIncident | null
-  incidentHistory: [],              // resolved { id, title, optionId, usedBlueOption, memo, month, hazardsExpired }
+  triggeredIncidentIds: [],
+  plannedIncidentMonths: [],
+  activeIncident: null,
+  incidentHistory: [],
+  memoLog: [
+    // recent plain-English ticker items (newest first, capped e.g. 20)
+    // { id, month, text, tone: 'info' | 'good' | 'warn' | 'bad' }
+  ],
   lastBoardMemo: null,              // { text, tone, timeRemainingSec } | null
-  missedBlueOptions: [],            // { incidentId, incidentTitle, requiredUpgradeId, upgradeName, blueOptionLabel }[]
+  missedBlueOptions: [],
 
   settings: {
     autoResumeIncidents: false
   },
 
   onboardingFlags: {
-    firstSpend: false,              // retired on first Hire, Elastic OpEx ON, or CapEx purchase
-    firstMove: false,               // retired on first staff dispatch
-    firstIdleNudge: false,          // retired once player toggles off an idle OpEx service
-    ignitionComplete: false         // retired after Month-2 onboarding incident resolves
+    firstSpend: false,              // retired on first Hire, Agent deploy, OpEx ON, or Tech start
+    firstMove: false,               // retired on first unit reassignment
+    firstIdleNudge: false,
+    ignitionComplete: false
   },
 
   defeatReason: null,               // null | 'insolvency' | 'trust_collapse' | 'missed_quarters'
-  summary: null                     // RunSummary | null (populated on victory or defeat)
+  summary: null                     // RunSummary | null
 }
 ```
 
@@ -168,88 +206,110 @@ type SpeedSetting = 0 | 1 | 2;
 ```js
 {
   id: 'dev' | 'sec' | 'infra' | 'cx',
-  capexOwned: [],                   // string[] of upgrade IDs from upgrades.json
-  elasticOpexId: 'opex_...',        // matching Elastic OpEx service ID for this room
+  capexOwned: [],                   // COMPLETED tech node IDs (unlock Blue Options & passive buffs!)
+  deployments: [                    // Active / queued Tech Tree builds in this room
+    {
+      nodeId: 'capex_sec_phish_keys',
+      name: 'Hardware FIDO2 Keys',
+      shortName: 'FIDO2 Keys',
+      progressSec: 6.4,
+      totalSec: 18,
+      status: 'deploying' | 'paused' | 'queued',
+      pausedReason: null | 'needs_human' | 'waiting_slot'
+    }
+  ],
+  maxConcurrentDeploys: 1,          // derived each tick = count of non-transiting HUMANS in this room
+  elasticOpexId: 'opex_...',
   elasticOpexActive: false,
-  elasticIdleSeconds: 0,            // seconds spent ON while room has no active hazard/surge
-  idleWarning: false,               // true when elasticOpexActive && elasticIdleSeconds > 10
+  elasticIdleSeconds: 0,
+  idleWarning: false,
   activeHazard: null                // ActiveHazard | null
 }
 ```
+**Human-Gated Concurrency Rule**:
+- Only **non-transiting humans** (`kind === 'human' && targetRoom === null && room === deptId`) contribute a Tech Tree deployment slot.
+- **AI Agents (`kind === 'agent'`) NEVER unlock Tech Tree deployment slots.**
+- Up to `maxConcurrentDeploys` items in `deployments` advance simultaneously (`status = 'deploying'`).
+  - If `maxConcurrentDeploys === 0`, all items in `deployments` pause with `status: 'paused', pausedReason: 'needs_human'`.
+  - If `deployments.length > maxConcurrentDeploys`, the first `maxConcurrentDeploys` items deploy and the rest wait with `status: 'queued', pausedReason: 'waiting_slot'`.
+- When `progressSec >= totalSec`, the node moves out of `deployments` into `capexOwned`, applies its permanent effects & unlocks its `✦ Blue Option`, and logs a celebration memo!
 
-#### `StaffMember`
+#### `Unit` (Human or AI Agent in `state.staff`)
 ```js
+// Human Employee (kind: 'human')
 {
   id: 'st_1',
+  kind: 'human',
   name: 'Alice',
   initials: 'AL',
+  title: 'Former SOC Night-Shift Lead',
+  bio: 'Lives on espresso and packet captures.',
+  portraitId: 'portrait_1',
   role: 'sec',                      // 'dev' | 'sec' | 'infra' | 'cx' | 'generalist'
-  room: 'sec',                      // current room (or destination once transit completes)
-  originRoom: null,                 // source room while in transit
-  targetRoom: null,                 // null when stationary
-  transitProgress: 0,               // 0.0..1.0 while walking corridor cross
-  transitDurationSec: 2.0,          // 2.0 standard, 2.0/1.35 (~1.48s) for generalist
-  burnout: 0,                       // 0..100 (amber warning > 50)
-  monthlySalary: 14000,
+  room: 'sec',                      // current room ('hr' briefly on spawn while walking!)
+  originRoom: null,                 // 'hr' or previous room while in transit
+  targetRoom: null,                 // destination OperatingRoomId while walking
+  transitProgress: 0,               // 0.0..1.0
+  transitDurationSec: 2.0,
+  skills: {                         // gradually improves (+0.05/mo) in active room, capped at 2.0
+    dev: 0.85,
+    sec: 1.50,
+    infra: 0.90,
+    cx: 0.80
+  },
+  burnout: 0,                       // 0..100 (amber ring > 50; recovers in calm rooms)
+  monthlySalary: 15000,
   hiredMonth: 1
+}
+
+// AI Agent (kind: 'agent')
+{
+  id: 'ag_1',
+  kind: 'agent',
+  modelId: 'agent_copilot_pro',
+  name: 'PromptPaw Pro #1',
+  initials: 'AI',
+  title: 'Autonomous Copilot',
+  color: '#6366F1',
+  tier: 2,
+  room: 'cx',                       // current room ('ai_lab' briefly on spawn while rolling out!)
+  originRoom: null,
+  targetRoom: null,
+  transitProgress: 0,
+  transitDurationSec: 1.5,
+  skill: 1.05,                      // uniform across rooms; DRIFTS randomly once per quarter (0.5..2.0)
+  aiRiskPerMonth: 3.5,              // continuously increases kpis.aiExposure while active
+  driftMin: -0.30,
+  driftMax: 0.30,
+  lastDriftDelta: 0,                // last quarterly swing (for UI badge)
+  burnout: 0,                       // always 0 (AI agents don't burn out!)
+  monthlySalary: 11500,             // alias = monthlyCompute for uniform payroll/UI display
+  monthlyCompute: 11500,
+  hiredMonth: 2
+}
+```
+- **Compatibility note**: For humans, `unit.skills[deptId]` gives the live skill multiplier in `deptId`. For agents, `unit.skill` applies in every operating room.
+
+#### `CandidateProfile` (inside `state.hr.candidates`)
+```js
+{
+  id: 'cand_1',
+  name: 'Maya',
+  initials: 'MA',
+  title: 'Cloud Cost Whisperer',
+  bio: 'Turned a $90k AWS surprise into a meme and saved the quarter.',
+  portraitId: 'portrait_3',
+  primaryRole: 'infra',             // 'dev' | 'sec' | 'infra' | 'cx' | 'generalist'
+  skills: { dev: 0.85, sec: 0.90, infra: 1.45, cx: 0.80 },
+  hireFee: 32000,
+  monthlySalary: 14500
 }
 ```
 
 #### `ActiveHazard` & `ActiveIncident`
-```js
-// ActiveHazard (mounted on departments[room].activeHazard)
-{
-  id: 'haz_1',
-  incidentId: 'inc_ransom_lockpaw',
-  room: 'infra',
-  title: 'Encrypted Inference Cluster',
-  description: 'GPU nodes offline until restored.',
-  durationSec: 42,
-  remainingSec: 42,
-  workRequired: 40,                 // effective staff-seconds needed to clear
-  workDone: 0,
-  isPrimary: true,                  // clearing all hazards (or primary threat node) resolves incident
-  perSecDrain: {
-    cash: 1800,
-    aiExposure: 0,
-    securityPosture: 0,
-    systemUptime: -0.6,
-    customerTrust: -0.2
-  },
-  cascadeOnExpire: {
-    type: 'kpi_hit' | 'cash_hit' | 'spawn_ticket_flood',
-    label: 'Outage triggers CX Ticket Flood',
-    cashDelta: -35000,
-    kpiDeltas: { systemUptime: -10, customerTrust: -8 },
-    targetRoom: 'cx'                // optional secondary hazard target
-  },
-  expired: false,
-  cleared: false
-}
-
-// ActiveIncident
-{
-  id: 'inc_ransom_lockpaw',
-  title: 'LockPaw Ransomware',
-  category: 'ransomware',
-  severity: 3,                      // 1..3
-  isOnboarding: false,
-  summary: '...',
-  step: 'call' | 'triage',          // 'call' during incident_call; 'triage' during tactical_pause/running
-  chosenOptionId: null,
-  usedBlueOption: false,
-  blueOptionUnlocked: false,
-  blueOptionUpgradeId: 'capex_infra_immutable_backups',
-  blueOptionUpgradeName: 'Air-Gapped Immutable Backups',
-  options: [
-    // 2 standard options + 1 blueOption (blue option tagged isBlue: true, locked: boolean)
-  ],
-  hazardsSpawned: 0,
-  hazardsCleared: 0,
-  hazardsExpired: 0,
-  resolutionMemo: ''
-}
-```
+Unchanged structural contract from M1/M2:
+- `ActiveHazard`: `{ id, incidentId, room, title, description, durationSec, remainingSec, workRequired, workDone, isPrimary, perSecDrain, cascadeOnExpire, expired, cleared }`
+- `ActiveIncident`: `{ id, title, category, severity, isOnboarding, summary, step, chosenOptionId, usedBlueOption, blueOptionUnlocked, blueOptionUpgradeId, blueOptionUpgradeName, options, hazardsSpawned, hazardsCleared, hazardsExpired, resolutionMemo }`
 
 #### `RunSummary` (Returned by `getRunSummary(state)` & Passed to `LeaderboardAdapter.submitRun`)
 ```js
@@ -262,45 +322,52 @@ type SpeedSetting = 0 | 1 | 2;
   endingCash: 920000,
   annualizedMonth12Profit: 1450000,
   healthMultiplier: 1.42,           // clamped 0.5..1.8
-  finalValuation: 2979000,          // Math.round(endingCash + max(0, annualizedMonth12Profit) * healthMultiplier) for victory; Math.max(0, Math.round(endingCash)) on defeat
-  archetype: {
-    id: 'balanced_architect',
-    title: 'Balanced Architect',
-    tagline: 'Hit board targets while keeping the pets cute and the SOC calm.'
-  },
+  finalValuation: 2979000,
+  archetype: { id, title, tagline },
   kpis: { aiExposure, securityPosture, systemUptime, customerTrust },
   spendBreakdown: {
     capex: 365000,
     elasticOpex: 128000,
     payroll: 540000,
+    agentCompute: 64000,
     incidentLoss: 45000,
-    initiativeCost: 60000
+    initiativeCost: 60000,
+    hrFees: 32000
   },
+  humanCount: 5,
+  agentCount: 2,
+  techsCompleted: 8,
   incidentsResolved: 6,
   blueOptionsUsed: 2,
-  missedBlueOption: null,           // first entry from state.missedBlueOptions (for "Next-Run Spark")
+  missedBlueOption: null,
   completedAt: '2026-12-18T22:00:00.000Z'
 }
 ```
 
 ---
 
-## 3. Core Economic & Valuation Equations
+## 3. Core Economic, Growth & Drift Equations
 
 ```text
 GrossMonthlyRevenue = BaseRevenue(month) * SeasonalMultiplier(month) * DevRevenueMultiplier * CustomerTrustFactor
   where CustomerTrustFactor = clamp(0.45 + 0.55 * (customerTrust / 100), 0.45, 1.05)
 
-TotalMonthlyPayroll = Sum(staff.monthlySalary)
-TotalCapexUpkeep    = Sum(ownedCapex.monthlyUpkeep)
+TotalMonthlyPayroll = Sum(humans.monthlySalary)
+TotalAgentCompute   = Sum(agents.monthlyCompute)
+TotalCapexUpkeep    = Sum(completedAndDeployingTech.monthlyUpkeep)
 TotalElasticOpex    = Sum(activeOpex.monthlyBurn * (1 - modifiers.elasticOpexDiscount))
 
-NetMonthlyCashFlow  = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalCapexUpkeep - TotalElasticOpex
-ActiveHazardDrain   = Sum(activeHazards.perSecDrain.cash)   // applied every tick during running phase
+NetMonthlyCashFlow  = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalAgentCompute - TotalCapexUpkeep - TotalElasticOpex
+ActiveHazardDrain   = Sum(activeHazards.perSecDrain.cash)
 ```
 
-- **Anti-Snowball ("Machine Speed" Rule)**: Incident severity scaling grows slightly when both `GrossMonthlyRevenue` and `aiExposure` run high, preventing passive Q4 coasting.
-- **Victory Valuation Formula** (end of Month 12):
+- **Human Skill Growth**: Every month, each human working inside an operating room gains `+0.05` (scaled by `dt / monthDurationSec`) to `human.skills[room]`, clamped to `[0.5, 2.0]`.
+- **AI Agent Cyber Risk**: Each active AI Agent continuously adds `agent.aiRiskPerMonth` per month to `kpis.aiExposure`.
+- **Quarterly AI Agent Skill Drift** (at start of Q2, Q3, Q4 — months `4, 7, 10`):
+  - For each active agent (`kind === 'agent'`), roll deterministic PRNG delta in `[driftMin, driftMax]` (avoiding flat `0` — minimum magnitude `0.05`).
+  - Clamp `agent.skill = clamp(round2(agent.skill + delta), 0.5, 2.0)`.
+  - Append entry to `state.quarterlyDriftLog` and `state.memoLog`, emitting `'AGENT_DRIFTED'`.
+- **Victory Valuation Formula** (end of Month 12, anti-exploit):
   ```text
   PostureGap       = securityPosture - aiExposure              // -100..+100
   NormalizedHealth = (systemUptime / 100) * 0.35
@@ -309,69 +376,38 @@ ActiveHazardDrain   = Sum(activeHazards.perSecDrain.cash)   // applied every tic
   HealthMultiplier = clamp(0.5 + NormalizedHealth * 1.3, 0.5, 1.8)
   FinalValuation   = Math.round(endingCash + Math.max(0, annualizedMonth12Profit) * HealthMultiplier)
   ```
-  - Strip-mining `securityPosture`, `systemUptime`, or `customerTrust` in Q4 drops `HealthMultiplier` sharply toward `0.5×`, making balanced leadership strictly superior to cash-hoarding exploits.
 
 ---
 
 ## 4. Module API Contracts
 
 ### 4.1 Simulation Engine — `public/src/engine/sim.js`
-Pure, zero-DOM ES module. All state transitions produce deterministic outputs for a given `seed` and action sequence.
+Pure, zero-DOM ES module.
 
 ```js
 export const TICK_DT = 0.1;
 export const MONTH_DURATION_SEC = 78;
 export const OVERDRAFT_LIMIT = -50000;
 
-/**
- * Create a new canonical GameState from loaded data packs.
- * @param {{ fiscalCalendar, upgrades, incidents, initiatives }} data
- * @param {{ seed?: number, autoResumeIncidents?: boolean, skipTitle?: boolean }} [options]
- * @returns {GameState}
- */
 export function createGame(data, options = {})
-
-/**
- * Advance simulation using fixed 0.1s ticks when phase === 'running' and speed > 0.
- * Returns { state, events } (never mutates external callers unexpectedly; events array lists emitted event objects).
- * @param {GameState} state
- * @param {number} dtSeconds
- * @returns {{ state: GameState, events: SimEvent[] }}
- */
+// data = { fiscalCalendar, upgrades, incidents, initiatives, agents, candidates }
 export function step(state, dtSeconds)
-
-/**
- * Apply an executive/player intent action.
- * Invalid actions return { state, events: [{ type: 'ACTION_REJECTED', reason, code }] } without crashing.
- * @param {GameState} state
- * @param {SimAction} action
- * @returns {{ state: GameState, events: SimEvent[] }}
- */
 export function dispatch(state, action)
-
-/**
- * Pure Selection-IS-Preview helper for Top Strip & Room Floor highlighting.
- * @param {GameState} state
- * @param {SimAction | { type: 'SELECT_STAFF', staffId: string }} action
- * @returns {PreviewResult}
- */
 export function getPreview(state, action)
-
-/**
- * Build RunSummary payload suitable for Board Report Card and LeaderboardAdapter.submitRun.
- * @param {GameState} state
- * @returns {RunSummary}
- */
 export function getRunSummary(state)
 ```
 
 #### Canonical `SimAction` Union
-- `{ type: 'START_GAME' }` — `'title'` → `'running'`, `speed: 1` (or stays paused if onboarding first frame waits; recommended: start at `speed: 0` during Month 1 initial ignition cue, OR `speed: 1` — `dispatch` should allow UI to resume cleanly; specifically **`START_GAME`** transitions `'title'` → `'running'` with `speed: 1`, and player may pause anytime).
+- `{ type: 'START_GAME' }`
 - `{ type: 'SET_SPEED', speed: 0 | 1 | 2 }`
-- `{ type: 'BUY_CAPEX', upgradeId: string }`
+- `{ type: 'BUY_TECH', nodeId: string }` *(alias: `{ type: 'BUY_CAPEX', upgradeId: string }` accepted for backward compatibility)* — deducts `capexCost`, verifies prerequisite `requires[]` are in `capexOwned`, queues deployment in `departments[node.department].deployments` (runs immediately if room has free human slot, pauses as `needs_human` if 0 humans in room).
 - `{ type: 'TOGGLE_OPEX', departmentId: DepartmentId, active?: boolean }`
-- `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }`
-- `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }`
+- `{ type: 'HIRE_CANDIDATE', candidateId: string, targetRoom: DepartmentId }` — hires a human from `state.hr.candidates`, spawns them in `'hr'` walking to `targetRoom`, refills the slot with a fresh random candidate.
+- `{ type: 'REFRESH_CANDIDATES' }` — deducts `state.hr.refreshFee` and regenerates all 3 HR candidates.
+- `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }` *(optional legacy helper mapped to matching archetype if used in scripts/tests)*
+- `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — buys an AI Agent from `agents.json`, spawns it in `'ai_lab'` rolling out to `targetRoom`.
+- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — removes an AI Agent to immediately shed monthly compute OpEx & cyber risk.
+- `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — works for BOTH humans and AI agents! Moving a human out of a room may pause an active Tech Tree deployment (`needs_human`).
 - `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }`
 - `{ type: 'DEPLOY_AND_RESUME', speed?: 1 | 2 }`
 - `{ type: 'CHOOSE_INITIATIVE', initiativeId: string }`
@@ -379,270 +415,106 @@ export function getRunSummary(state)
 - `{ type: 'RESTART', seed?: number }`
 
 #### Canonical `SimEvent` Types
-- `'GAME_STARTED'`
-- `'SPEED_CHANGED'`
-- `'CAPEX_PURCHASED'`
-- `'OPEX_TOGGLED'`
-- `'OPEX_IDLE_WARNING'`
-- `'STAFF_HIRED'`
-- `'STAFF_DISPATCHED'`
-- `'STAFF_ARRIVED'`
-- `'INCIDENT_TRIGGERED'`
-- `'INCIDENT_OPTION_CHOSEN'`
-- `'BLUE_OPTION_USED'`
-- `'HAZARD_CLEARED'`
-- `'HAZARD_EXPIRED'`
-- `'INCIDENT_RESOLVED'`
-- `'MONTH_ADVANCED'`
-- `'QUARTERLY_REVIEW_STARTED'`
-- `'INITIATIVE_CHOSEN'`
-- `'BOARD_MEMO'`
-- `'OVERDRAFT_WARNING'`
-- `'VICTORY'`
-- `'DEFEAT'`
-- `'ACTION_REJECTED'`
+- `'GAME_STARTED'`, `'SPEED_CHANGED'`
+- `'TECH_QUEUED'`, `'TECH_PAUSED'`, `'TECH_COMPLETED'`, `'CAPEX_PURCHASED'` (emitted on completion for compat)
+- `'OPEX_TOGGLED'`, `'OPEX_IDLE_WARNING'`
+- `'CANDIDATE_HIRED'`, `'CANDIDATES_REFRESHED'`, `'STAFF_HIRED'`
+- `'AGENT_DEPLOYED'`, `'AGENT_DECOMMISSIONED'`, `'AGENT_DRIFTED'`
+- `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`
+- `'INCIDENT_TRIGGERED'`, `'INCIDENT_OPTION_CHOSEN'`, `'BLUE_OPTION_USED'`, `'HAZARD_CLEARED'`, `'HAZARD_EXPIRED'`, `'INCIDENT_RESOLVED'`
+- `'MONTH_ADVANCED'`, `'QUARTERLY_REVIEW_STARTED'`, `'INITIATIVE_CHOSEN'`, `'BOARD_MEMO'`
+- `'OVERDRAFT_WARNING'`, `'VICTORY'`, `'DEFEAT'`, `'ACTION_REJECTED'`
 
 #### `PreviewResult` Shapes (`getPreview`)
-- For `BUY_CAPEX`: `{ valid, reason, cashDelta, newCash, monthlyBurnDelta, newNetMonthlyCashFlow, unlocksBlueOptionLabel }`
-- For `TOGGLE_OPEX`: `{ valid, reason, nextActive, monthlyBurnDelta, newNetMonthlyCashFlow }`
-- For `HIRE_STAFF`: `{ valid, reason, cashDelta, newCash, monthlyBurnDelta, newNetMonthlyCashFlow, role, targetRoom }`
-- For `SELECT_STAFF`: `{ valid, staffId, role, rooms: { dev, sec, infra, cx } }` where each room entry is `{ multiplier, label, transitSec, isHome, hasHazard, burnoutFactor, effectiveRate }`.
+- `BUY_TECH` / `BUY_CAPEX`: `{ valid, reason, cashDelta, newCash, monthlyBurnDelta, newNetMonthlyCashFlow, deploySeconds, willPauseForHuman, missingPrereqs, unlocksBlueOptionLabel }`
+- `TOGGLE_OPEX`: `{ valid, reason, nextActive, monthlyBurnDelta, newNetMonthlyCashFlow }`
+- `HIRE_CANDIDATE`: `{ valid, reason, cashDelta, newCash, monthlyBurnDelta, newNetMonthlyCashFlow, targetRoom, candidateName, skills }`
+- `DEPLOY_AGENT`: `{ valid, reason, cashDelta, newCash, monthlyBurnDelta, newNetMonthlyCashFlow, aiRiskPerMonth, targetRoom, modelName }`
+- `SELECT_STAFF`: `{ valid, staffId, kind, role, rooms: { dev, sec, infra, cx } }` where each room entry is `{ multiplier, label, transitSec, isHome, hasHazard, burnoutFactor, effectiveRate, unlocksDeploySlot }`.
 
 ---
 
-### 4.2 Leaderboard Service — `public/src/services/leaderboard.js`
-Implements an async `LeaderboardAdapter` interface so a future conference HTTP/SQLite endpoint can drop in without modifying engine or UI code.
-
-```js
-/**
- * @interface LeaderboardAdapter
- * - async submitRun(summary: RunSummary): Promise<{ entries: RunSummary[], rank: number, isPersonalBest: boolean }>
- * - async listTop(limit?: number): Promise<RunSummary[]>
- * - async clear(): Promise<void>
- */
-export class LocalLeaderboardStore {
-  constructor({ storageKey = 'machine_speed_leaderboard_v1', maxEntries = 20, storage = undefined } = {}) {}
-  async submitRun(summary) {}
-  async listTop(limit = 10) {}
-  async clear() {}
-}
-```
-- Must tolerate missing `localStorage` (Node / private browsing) and corrupted JSON gracefully by falling back to an in-memory array.
-- Ranks runs by `finalValuation` descending, breaking ties by `monthsSurvived` descending then `endingCash` descending.
-
----
-
-### 4.3 Audio Service — `public/src/services/audio.js`
-Zero-asset Web Audio API chime synthesizer with clean mute persistence and future SFX-pack hook.
-
-```js
-export const AUDIO_EVENTS = [
-  'select', 'dispatch', 'buy', 'toggle', 'alert',
-  'blue_option', 'cleared', 'quarter', 'victory', 'defeat'
-];
-
-export class AudioEngine {
-  constructor({ storageKey = 'machine_speed_muted_v1', storage = undefined } = {}) {}
-  playChime(eventType) {}
-  setMuted(muted) {}
-  isMuted() {}
-  registerPack(customHandlers) {} // optional hook for future SFX/music packs
-}
-```
-- Lazily constructs/resumes `AudioContext` on first user gesture.
-- No-ops cleanly in Node or environments without `AudioContext`.
+### 4.2 Services (Unchanged Adapters)
+- **`public/src/services/leaderboard.js`**: `LocalLeaderboardStore` implementing async `LeaderboardAdapter` (`submitRun(summary)`, `listTop(limit)`, `clear()`).
+- **`public/src/services/audio.js`**: `AudioEngine` implementing `playChime(eventType)`, `setMuted(bool)`, `isMuted()`, `registerPack(handlers)`.
 
 ---
 
 ## 5. Data Pack JSON Schemas (`public/src/data/*.json`)
 
 ### 5.1 `fiscalCalendar.json`
+12 months (`1..12`), 4 quarters (`1..4`) with `targetProfit` matching sum of constituent months, `seasonalMultiplier`, `surgeActive`, `surgeDepartments`, `milestoneIcon`, `milestoneLabel`, `boardNote`.
+
+### 5.2 `upgrades.json` (Branching 5-Node Tech Trees + 4 Elastic OpEx)
+- `capex`: **20 Tech Tree nodes** (5 per operating department in a clean `T1(col 0), T1(col 1) → T2(col 0), T2(col 1) → T3(col 0)` diamond DAG). Each node has:
+  `id`, `department`, `tier` (`1|2|3`), `col` (`0|1`), `requires` (`string[]`), `name`, `shortName`, `capexCost`, `monthlyUpkeep`, `deploySeconds`, `summary`, `description`, `effects`, `unlocksBlueOptionLabel` (`string | null`).
+  - Note: All 8 flagship Blue Option IDs referenced by `incidents.json` live inside `capex`.
+- `elasticOpex`: **4 Elastic OpEx burst services** (1 per operating department).
+- `staffArchetypes`: **5 Archetypes** (fallback metadata & compatibility).
+- `starterStaff`: **3 Starter Humans** (`Alice`/`sec`, `Marcus`/`infra`, `Priya`/`cx`, each with `kind: 'human'`, `portraitId`, `title`, `bio`, `skills: { dev, sec, infra, cx }`).
+- `staffNamePool`: Fallback name array.
+
+### 5.3 `agents.json` (AI Lab Agent Foundry)
 ```json
 {
   "version": 1,
-  "fiscalYear": "FY26",
-  "baseMonthlyRevenue": 100000,
-  "monthDurationSec": 78,
-  "months": [
+  "driftRangeNote": "Each active AI agent drifts randomly once per quarter (Q2, Q3, Q4).",
+  "models": [
     {
-      "month": 1,
-      "quarter": 1,
-      "label": "Jan",
-      "seasonalMultiplier": 0.78,
-      "targetProfit": 14000,
-      "surgeActive": false,
-      "surgeDepartments": [],
-      "milestoneIcon": "",
-      "milestoneLabel": "Post-Holiday Reset",
-      "boardNote": "Q1 churn dip — build runway before spring."
-    }
-  ],
-  "quarters": [
-    {
-      "quarter": 1,
-      "months": [1, 2, 3],
-      "targetProfit": 55000,
-      "headline": "Q1 Board Check-In"
+      "id": "agent_intern_bot",
+      "name": "FetchBot Lite",
+      "shortName": "FetchBot",
+      "tier": 1,
+      "color": "#0EA5E9",
+      "setupCost": 25000,
+      "monthlyCompute": 5500,
+      "baseSkill": 0.75,
+      "aiRiskPerMonth": 2.0,
+      "driftMin": -0.25,
+      "driftMax": 0.25,
+      "sprintSpeed": 1.25,
+      "description": "Cheap cheerful helper. Great for ticket floods; loves bad dog puns."
     }
   ]
 }
 ```
 
-### 5.2 `upgrades.json`
+### 5.4 `candidates.json` (HR Office Hiring Desk Pool)
 ```json
 {
   "version": 1,
-  "capex": [
+  "poolSize": 3,
+  "refreshFee": 10000,
+  "humanGrowth": { "perMonthWorked": 0.05, "maxSkill": 2.0 },
+  "skillBounds": { "min": 0.5, "max": 2.0 },
+  "portraits": ["portrait_1", "portrait_2", "portrait_3", "portrait_4", "portrait_5", "portrait_6"],
+  "names": ["Maya", "Devon", "..."],
+  "archetypes": [
     {
-      "id": "capex_dev_eval_harness",
-      "department": "dev",
-      "name": "AI Eval & Guardrail Harness",
-      "shortName": "Eval Harness",
-      "capexCost": 135000,
-      "monthlyUpkeep": 3000,
-      "description": "...",
-      "effects": {
-        "aiExposureMonthlyDelta": -3,
-        "devRevenueMultiplierDelta": 0.08,
-        "securityPostureMonthlyDelta": 0,
-        "systemUptimeMonthlyDelta": 0,
-        "customerTrustMonthlyDelta": 0
-      },
-      "unlocksBlueOptionLabel": "Deterministic Guardrail Rollback"
-    }
-  ],
-  "elasticOpex": [
-    {
-      "id": "opex_infra_burst_gpu",
-      "department": "infra",
-      "name": "Burst Cloud GPU Pool",
-      "shortName": "Burst GPUs",
-      "monthlyBurn": 24000,
-      "effects": {
-        "systemUptimeMonthlyDelta": 4,
-        "hazardWorkMultiplier": 1.65,
-        "aiExposureMonthlyDelta": 0,
-        "securityPostureMonthlyDelta": 0,
-        "customerTrustMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0
-      },
-      "idleHint": "Idle · -$24k/mo — Tap to pause"
-    }
-  ],
-  "staffArchetypes": [
-    {
-      "role": "dev",
-      "label": "Product Engineer",
-      "shortLabel": "Dev",
-      "glyph": "dev",
-      "hireFee": 30000,
-      "monthlySalary": 14000,
-      "homeMultiplier": 1.5,
-      "awayMultiplier": 0.8,
-      "sprintSpeed": 1.0,
-      "homeRoom": "dev",
-      "description": "..."
-    }
-  ],
-  "starterStaff": [
-    { "id": "st_1", "name": "Alice", "initials": "AL", "role": "sec", "room": "sec" }
-  ],
-  "staffNamePool": ["Devon", "Sora", "Elena", "Kenji"]
-}
-```
-
-### 5.3 `incidents.json`
-```json
-{
-  "version": 1,
-  "incidents": [
-    {
-      "id": "inc_phish_onboarding",
-      "title": "VIP Groomer Invoice Spoof",
-      "category": "phishing_fraud",
-      "severity": 1,
-      "isOnboarding": true,
-      "minMonth": 2,
-      "maxMonth": 2,
-      "summary": "...",
-      "options": [
-        {
-          "id": "opt_a",
-          "label": "...",
-          "description": "...",
-          "cashDelta": -12000,
-          "kpiDeltas": { "securityPosture": -4 },
-          "hazards": [
-            {
-              "room": "sec",
-              "title": "...",
-              "description": "...",
-              "durationSec": 45,
-              "workRequired": 22,
-              "isPrimary": true,
-              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": -0.1, "systemUptime": 0, "customerTrust": 0 },
-              "cascadeOnExpire": { "type": "cash_hit", "label": "...", "cashDelta": -25000, "kpiDeltas": { "securityPosture": -8 } }
-            }
-          ],
-          "resolutionMemo": "..."
-        }
-      ],
-      "blueOption": {
-        "id": "opt_blue",
-        "requiredUpgradeId": "capex_sec_phish_keys",
-        "label": "...",
-        "description": "...",
-        "cashDelta": 0,
-        "kpiDeltas": { "securityPosture": 4 },
-        "hazards": [ /* shorter / lighter single-room cleanup */ ],
-        "resolutionMemo": "..."
-      }
+      "id": "arch_sec_hawk",
+      "primaryRole": "sec",
+      "title": "Former SOC Night-Shift Lead",
+      "bio": "Spots rogue cron jobs before their first cup of coffee cools.",
+      "hireFeeRange": [28000, 38000],
+      "salaryRange": [13500, 16000],
+      "primarySkillRange": [1.30, 1.55],
+      "otherSkillRange": [0.70, 1.05]
     }
   ]
 }
 ```
-- **Referential Integrity Invariant** (checked by `tests/test_contracts.py`):
-  - Every `blueOption.requiredUpgradeId` MUST match an exact `id` in `upgrades.json -> capex`.
-  - Every `hazards[].room` MUST be in `['dev', 'sec', 'infra', 'cx']`.
-  - Every `category` MUST be in `['ransomware', 'rogue_ai', 'viral_ddos', 'phishing_fraud', 'supply_chain', 'compliance']`.
 
-### 5.4 `initiatives.json`
-```json
-{
-  "version": 1,
-  "quarters": {
-    "1": [
-      {
-        "id": "init_q1_voice_chat",
-        "quarter": 1,
-        "title": "AI Pet Voice Chat Beta",
-        "tagline": "Ship talking puppies before Q2 TikTok wave.",
-        "costLabel": "$0 upfront · +20 AI Exposure",
-        "benefitLabel": "+30% Revenue Multiplier",
-        "cashDelta": 0,
-        "kpiDeltas": { "aiExposure": 20, "securityPosture": 0, "systemUptime": 0, "customerTrust": 4 },
-        "modifierDeltas": {
-          "devRevenueMultiplier": 0.30,
-          "aiExposureGrowthBonus": 1,
-          "securityDrainBonus": 0,
-          "infraCapacityBonus": 0,
-          "cxTrustBufferBonus": 0,
-          "elasticOpexDiscount": 0,
-          "threatSeverityBonus": 0.1
-        }
-      }
-    ],
-    "2": [ /* 3 cards */ ],
-    "3": [ /* 3 cards */ ]
-  }
-}
-```
+### 5.5 `incidents.json`
+12 crafted incidents (2 per category across `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`), including Month-2 `isOnboarding: true`. Every `blueOption.requiredUpgradeId` MUST exist in `upgrades.json -> capex`, and every `hazards[].room` MUST be an operating department (`dev|sec|infra|cx`).
+
+### 5.6 `initiatives.json`
+9 Quarterly Strategic Initiative cards (3 each for Q1, Q2, Q3).
 
 ---
 
 ## 6. Key Architectural Decisions
 
-- **2026-12-18 — Zero-Dependency Static Architecture**: Native ES modules + vanilla CSS + inline SVG keeps conference-booth loads instant offline, eliminates build-chain rot, and prevents idle WebGL context loss on iPads.
-- **2026-12-18 — Four Strictly Orthogonal Rooms, No Bottom Bar**: Embedding each room's 1-to-1 KPI and 3-band controls inside its floorplan card eliminates screen-swapping and fits `1280×800` with zero page scroll.
-- **2026-12-18 — Anti-Exploit Valuation Formula**: `EndingCash + AnnualizedMonth12Profit * HealthMultiplier` (`0.5×–1.8×`) prevents strip-mining Security/Uptime/Trust in Q4.
-- **2026-12-18 — Adapter Interfaces for Leaderboard & Audio**: `LocalLeaderboardStore` and `AudioEngine` keep MVP 100% static/offline while allowing a conference SQLite leaderboard or SFX pack to plug in cleanly later.
+- **2026-12-18 — 7-Room Fauxel-Art Office + Side Quarterly Report**: Moves telemetry into a crisp executive Quarterly Report sidebar so the office itself becomes the playful star of the screen—readable in under 3 minutes by non-technical executives.
+- **2026-12-18 — Humans vs. AI Agents Asymmetry**: Only humans unlock Tech Tree deployment slots and grow skills over time (`+0.05/mo`); AI agents deliver fast scalable throughput with zero burnout, **raise Cyber Risk continuously**, and **drift randomly up or down once per quarter** — making hybrid staffing an authentic executive gamble.
+- **2026-12-18 — Uniform 2-2-1 Branching Tech Trees**: All 4 operating departments share an identical 5-node diamond DAG (`T1 × 2 → T2 × 2 → T3 × 1`) with human-gated concurrent deployment timers.
+- **2026-12-18 — Zero-Dependency Static Architecture & Strict CSP**: Native ES modules, inline SVG, local fauxel PNGs, and Python/browser tests keep offline conference demos rock solid.

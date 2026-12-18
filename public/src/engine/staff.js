@@ -1,74 +1,94 @@
 /**
- * Staff Specialty Output, Corridor Transit, and Burnout / Recovery
- * Pure zero-DOM ES module matching docs/CONTRACTS.md.
+ * Staff & AI Agent Output, Corridor Transit, Human Skill Growth, and Burnout
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (7-Room Fauxel Pivot).
  */
 
-import { BURNOUT_WARNING_THRESHOLD, DEPARTMENTS, STANDARD_TRANSIT_SEC, clamp } from './state.js';
+import {
+  BURNOUT_WARNING_THRESHOLD,
+  DEPARTMENTS,
+  HUMAN_SKILL_GROWTH_PER_MONTH,
+  MONTH_DURATION_SEC,
+  SKILL_MAX,
+  SKILL_MIN,
+  STANDARD_TRANSIT_SEC,
+  clamp,
+  round2,
+} from './state.js';
 
-export function getRoomMultiplier(member, targetRoom, data) {
-  const arch = data?.archetypeByRole?.get(member.role);
-  if (member.role === 'generalist') {
+export function getRoomMultiplier(unit, targetRoom, data) {
+  if (unit.kind === 'agent') {
+    return clamp(unit.skill ?? 1.0, SKILL_MIN, SKILL_MAX);
+  }
+  if (unit.skills && typeof unit.skills[targetRoom] === 'number') {
+    return clamp(unit.skills[targetRoom], SKILL_MIN, SKILL_MAX);
+  }
+  const arch = data?.archetypeByRole?.get(unit.role);
+  if (unit.role === 'generalist') {
     return arch?.homeMultiplier ?? 1.0;
   }
-  const homeRoom = arch?.homeRoom ?? member.role;
+  const homeRoom = arch?.homeRoom ?? unit.role;
   if (targetRoom === homeRoom) {
     return arch?.homeMultiplier ?? 1.5;
   }
   return arch?.awayMultiplier ?? 0.8;
 }
 
-export function getTransitDuration(member, data) {
-  const arch = data?.archetypeByRole?.get(member.role);
-  const sprintSpeed = arch?.sprintSpeed ?? (member.role === 'generalist' ? 1.35 : 1.0);
-  return Number((STANDARD_TRANSIT_SEC / Math.max(0.5, sprintSpeed)).toFixed(2));
+export function getTransitDuration(unit, data) {
+  if (unit.kind === 'agent') {
+    const model = data?.agentById?.get(unit.modelId);
+    const sprintSpeed = model?.sprintSpeed ?? 1.35;
+    return round2(STANDARD_TRANSIT_SEC / Math.max(0.5, sprintSpeed));
+  }
+  const arch = data?.archetypeByRole?.get(unit.role);
+  const sprintSpeed = arch?.sprintSpeed ?? (unit.role === 'generalist' ? 1.35 : 1.0);
+  return round2(STANDARD_TRANSIT_SEC / Math.max(0.5, sprintSpeed));
 }
 
 /**
- * Output tapers smoothly once burnout exceeds BURNOUT_WARNING_THRESHOLD (50%).
- * At burnout <= 50: 1.0x
- * At burnout = 100: 0.6x
+ * Output tapers smoothly once human burnout exceeds BURNOUT_WARNING_THRESHOLD (50%).
+ * AI Agents never suffer burnout (always 1.0).
  */
-export function getBurnoutFactor(burnout) {
+export function getBurnoutFactor(burnout, kind = 'human') {
+  if (kind === 'agent') return 1.0;
   const b = clamp(burnout, 0, 100);
   if (b <= BURNOUT_WARNING_THRESHOLD) return 1.0;
   const excess = (b - BURNOUT_WARNING_THRESHOLD) / (100 - BURNOUT_WARNING_THRESHOLD);
-  return Number(clamp(1.0 - excess * 0.4, 0.6, 1.0).toFixed(2));
+  return round2(clamp(1.0 - excess * 0.4, 0.6, 1.0));
 }
 
-export function getEffectiveRoomOutput(state, member, roomId, data) {
-  const mult = getRoomMultiplier(member, roomId, data);
-  const burnoutFactor = getBurnoutFactor(member.burnout);
+export function getEffectiveRoomOutput(state, unit, roomId, data) {
+  const mult = getRoomMultiplier(unit, roomId, data);
+  const burnoutFactor = getBurnoutFactor(unit.burnout, unit.kind);
   return mult * burnoutFactor;
 }
 
 /**
- * Build Selection-IS-Preview room breakdown for a staff member.
+ * Build Selection-IS-Preview room breakdown for a Human or AI Agent.
  */
 export function previewStaffSelection(state, staffId, data) {
-  const member = state.staff.find((m) => m.id === staffId);
-  if (!member) {
-    return { valid: false, reason: 'Staff member not found', staffId, role: null, rooms: null };
+  const unit = state.staff.find((m) => m.id === staffId);
+  if (!unit) {
+    return { valid: false, reason: 'Unit not found', staffId, kind: null, role: null, rooms: null };
   }
 
-  const transitSec = getTransitDuration(member, data);
-  const burnoutFactor = getBurnoutFactor(member.burnout);
+  const isAgent = unit.kind === 'agent';
+  const transitSec = getTransitDuration(unit, data);
+  const burnoutFactor = getBurnoutFactor(unit.burnout, unit.kind);
   const rooms = {};
 
   for (const deptId of DEPARTMENTS) {
-    const mult = getRoomMultiplier(member, deptId, data);
-    const isHome = member.role === deptId;
-    const isCurrent = !member.targetRoom && member.room === deptId;
+    const mult = round2(getRoomMultiplier(unit, deptId, data));
+    const isHome = !isAgent && (unit.role === deptId || mult >= 1.25);
+    const isCurrent = !unit.targetRoom && unit.room === deptId;
     const hasHazard = Boolean(
       state.departments[deptId].activeHazard &&
         !state.departments[deptId].activeHazard.cleared &&
         !state.departments[deptId].activeHazard.expired
     );
-    const label =
-      member.role === 'generalist'
-        ? `● 1.0× Flex · ${isCurrent ? 'Here' : `${transitSec.toFixed(1)}s`}`
-        : isHome
-          ? `✓ 1.5× Specialist · ${isCurrent ? 'Here' : `${transitSec.toFixed(1)}s`}`
-          : `▲ 0.8× Cross-Trained · ${isCurrent ? 'Here' : `${transitSec.toFixed(1)}s`}`;
+    const slotTag = isAgent ? 'AI' : '+Slot';
+    const timeTag = isCurrent ? 'Here' : `${transitSec.toFixed(1)}s`;
+    const prefix = isAgent ? '🤖' : mult >= 1.25 ? '✓' : mult >= 1.0 ? '●' : '▲';
+    const label = `${prefix} ${mult.toFixed(2)}× · ${slotTag} · ${timeTag}`;
 
     rooms[deptId] = {
       multiplier: mult,
@@ -77,104 +97,123 @@ export function previewStaffSelection(state, staffId, data) {
       isHome,
       hasHazard,
       burnoutFactor,
-      effectiveRate: Number((mult * burnoutFactor).toFixed(2)),
+      effectiveRate: round2(mult * burnoutFactor),
+      unlocksDeploySlot: !isAgent,
     };
   }
 
   return {
     valid: true,
-    staffId: member.id,
-    role: member.role,
-    burnout: member.burnout,
-    burnoutWarning: member.burnout > BURNOUT_WARNING_THRESHOLD,
+    staffId: unit.id,
+    kind: unit.kind,
+    role: unit.role || 'agent',
+    burnout: unit.burnout || 0,
+    burnoutWarning: !isAgent && unit.burnout > BURNOUT_WARNING_THRESHOLD,
     rooms,
   };
 }
 
 /**
- * Initiate a corridor transit move.
+ * Initiate a corridor transit move (works for both Humans and AI Agents).
  */
 export function dispatchStaffMove(state, staffId, targetRoom, data) {
   if (!DEPARTMENTS.includes(targetRoom)) {
     return { ok: false, code: 'INVALID_ROOM', reason: `Unknown room: ${targetRoom}` };
   }
-  const member = state.staff.find((m) => m.id === staffId);
-  if (!member) {
-    return { ok: false, code: 'STAFF_NOT_FOUND', reason: `Unknown staff member: ${staffId}` };
+  const unit = state.staff.find((m) => m.id === staffId);
+  if (!unit) {
+    return { ok: false, code: 'STAFF_NOT_FOUND', reason: `Unknown unit: ${staffId}` };
   }
-  if (!member.targetRoom && member.room === targetRoom) {
-    return { ok: false, code: 'ALREADY_IN_ROOM', reason: `${member.name} is already in ${targetRoom}` };
+  if (!unit.targetRoom && unit.room === targetRoom) {
+    return { ok: false, code: 'ALREADY_IN_ROOM', reason: `${unit.name} is already in ${targetRoom}` };
   }
-  if (member.targetRoom === targetRoom) {
-    return { ok: false, code: 'ALREADY_EN_ROUTE', reason: `${member.name} is already en route to ${targetRoom}` };
+  if (unit.targetRoom === targetRoom) {
+    return { ok: false, code: 'ALREADY_EN_ROUTE', reason: `${unit.name} is already en route to ${targetRoom}` };
   }
 
-  const origin = member.targetRoom ? member.originRoom || member.room : member.room;
-  member.originRoom = origin;
-  member.targetRoom = targetRoom;
-  member.transitProgress = 0;
-  member.transitDurationSec = getTransitDuration(member, data);
+  const origin = unit.targetRoom ? unit.originRoom || unit.room : unit.room;
+  unit.originRoom = origin;
+  unit.targetRoom = targetRoom;
+  unit.transitProgress = 0;
+  unit.transitDurationSec = getTransitDuration(unit, data);
 
   return {
     ok: true,
     event: {
       type: 'STAFF_DISPATCHED',
-      staffId: member.id,
-      name: member.name,
+      staffId: unit.id,
+      kind: unit.kind,
+      name: unit.name,
       fromRoom: origin,
       targetRoom,
-      transitSec: member.transitDurationSec,
+      transitSec: unit.transitDurationSec,
     },
   };
 }
 
 /**
- * Advance staff corridor transits and burnout/recovery on a fixed tick.
+ * Advance unit corridor transits, gradual human skill growth (+0.05/mo),
+ * and human burnout/recovery (AI Agents never burn out).
  */
-export function tickStaff(state, dt) {
+export function tickStaff(state, dt, data) {
   const events = [];
+  const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
+  const growthPerMonth = data?.candidates?.humanGrowth?.perMonthWorked ?? HUMAN_SKILL_GROWTH_PER_MONTH;
+  const maxSkill = data?.candidates?.humanGrowth?.maxSkill ?? SKILL_MAX;
+  const growthTick = (growthPerMonth * dt) / monthDurationSec;
 
-  for (const member of state.staff) {
-    if (member.targetRoom) {
-      const dur = Math.max(0.2, member.transitDurationSec || STANDARD_TRANSIT_SEC);
-      member.transitProgress = clamp(member.transitProgress + dt / dur, 0, 1);
-      // Light fatigue during sprint
-      member.burnout = clamp(member.burnout + 1.2 * dt, 0, 100);
-      if (member.transitProgress >= 1) {
-        const arrivedRoom = member.targetRoom;
-        member.room = arrivedRoom;
-        member.originRoom = null;
-        member.targetRoom = null;
-        member.transitProgress = 0;
+  for (const unit of state.staff) {
+    if (unit.targetRoom) {
+      const dur = Math.max(0.2, unit.transitDurationSec || STANDARD_TRANSIT_SEC);
+      unit.transitProgress = clamp(unit.transitProgress + dt / dur, 0, 1);
+      if (unit.kind === 'human') {
+        unit.burnout = clamp(unit.burnout + 1.2 * dt, 0, 100);
+      }
+      if (unit.transitProgress >= 1) {
+        const arrivedRoom = unit.targetRoom;
+        unit.room = arrivedRoom;
+        unit.originRoom = null;
+        unit.targetRoom = null;
+        unit.transitProgress = 0;
         events.push({
           type: 'STAFF_ARRIVED',
-          staffId: member.id,
-          name: member.name,
+          staffId: unit.id,
+          kind: unit.kind,
+          name: unit.name,
           room: arrivedRoom,
         });
       }
       continue;
     }
 
-    // Check if fighting an active crisis in current room
-    const hazard = state.departments[member.room]?.activeHazard;
+    if (unit.kind === 'agent') {
+      unit.burnout = 0;
+      continue;
+    }
+
+    // Gradual human skill improvement in active operating department
+    if (DEPARTMENTS.includes(unit.room)) {
+      if (!unit.skills) {
+        unit.skills = { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8 };
+      }
+      const curr = clamp(unit.skills[unit.room] ?? 1.0, SKILL_MIN, maxSkill);
+      unit.skills[unit.room] = Math.min(maxSkill, curr + growthTick);
+    }
+
+    // Human burnout during crises & recovery in calm rooms
+    const hazard = state.departments[unit.room]?.activeHazard;
     if (hazard && !hazard.cleared && !hazard.expired) {
-      // Accumulate burnout visibly during overtime crisis triage
-      member.burnout = clamp(member.burnout + 2.6 * dt, 0, 100);
+      unit.burnout = clamp(unit.burnout + 2.6 * dt, 0, 100);
     } else {
-      // Recover gradually in calm rooms
-      member.burnout = clamp(member.burnout - 2.0 * dt, 0, 100);
+      unit.burnout = clamp(unit.burnout - 2.0 * dt, 0, 100);
     }
   }
 
   return events;
 }
 
-/**
- * Pick the next unique name from upgrades.staffNamePool.
- */
 export function pickNextStaffName(state, data) {
-  const pool = data?.upgrades?.staffNamePool || ['Devon', 'Sora', 'Elena', 'Kenji'];
+  const pool = data?.candidates?.names || data?.upgrades?.staffNamePool || ['Devon', 'Sora', 'Elena', 'Kenji'];
   const used = new Set(state.staff.map((m) => m.name));
   for (const candidate of pool) {
     if (!used.has(candidate)) return candidate;

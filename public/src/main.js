@@ -1,15 +1,15 @@
 /**
- * Machine Speed — Application Bootstrap & Loop (main.js)
- * Connects the pure simulation engine (`engine/sim.js`) to the zero-dependency UI.
- * Handles RAF loop, keyboard shortcuts, audio chimes, local leaderboard persistence,
- * Screen Wake Lock, theme/reduce-motion persistence, and 3-min idle attract reset.
+ * Machine Speed — 7-Room Fauxel-Art Office Bootstrap & Loop (main.js)
+ * Loads all 6 JSON data packs, connects pure simulation engine to the Living Office
+ * and Side Quarterly Report Clipboard, handles audio chimes, local leaderboard,
+ * Wake Lock, theme/reduce-motion toggles, and 3-min idle attract reset.
  */
 
 import { createGame, step, dispatch, getPreview, getRunSummary } from './engine/sim.js';
 import { LocalLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
-import { createTopStrip, formatMoney } from './ui/topStrip.js';
-import { createFloorplan } from './ui/floorplan.js';
+import { createQuarterlyReport } from './ui/topStrip.js';
+import { createOfficeFloorplan } from './ui/floorplan.js';
 import { createOverlays } from './ui/overlays.js';
 import { resolveActiveCue } from './ui/onboarding.js';
 
@@ -18,9 +18,13 @@ const MOTION_KEY = 'machine_speed_reduce_motion_v1';
 const IDLE_RESET_MS = 3 * 60 * 1000;
 
 const EVENT_TO_AUDIO = {
-  CAPEX_PURCHASED: 'buy',
+  TECH_QUEUED: 'buy',
+  TECH_COMPLETED: 'cleared',
+  CANDIDATE_HIRED: 'buy',
+  AGENT_DEPLOYED: 'toggle',
+  AGENT_DECOMMISSIONED: 'toggle',
+  AGENT_DRIFTED: 'quarter',
   OPEX_TOGGLED: 'toggle',
-  STAFF_HIRED: 'buy',
   STAFF_DISPATCHED: 'dispatch',
   INCIDENT_TRIGGERED: 'alert',
   BLUE_OPTION_USED: 'blue_option',
@@ -31,7 +35,7 @@ const EVENT_TO_AUDIO = {
 };
 
 async function loadDataPacks() {
-  const names = ['fiscalCalendar', 'upgrades', 'incidents', 'initiatives'];
+  const names = ['fiscalCalendar', 'upgrades', 'incidents', 'initiatives', 'agents', 'candidates'];
   const entries = await Promise.all(
     names.map(async (name) => {
       const res = await fetch(`./src/data/${name}.json`);
@@ -45,11 +49,9 @@ async function loadDataPacks() {
 function safeStorageGet(key) {
   try { return window.localStorage.getItem(key); } catch { return null; }
 }
-
 function safeStorageSet(key, val) {
   try { window.localStorage.setItem(key, val); } catch { /* ignore */ }
 }
-
 function nextSeed() {
   return Math.floor(Date.now() % 100000000) ^ Math.floor(Math.random() * 0x7fffffff);
 }
@@ -62,11 +64,10 @@ async function boot() {
   let leaderboardEntries = await leaderboard.listTop(10);
   let state = createGame(data, { seed: 20260401 });
 
-  // UI-only ephemeral interaction state
   const ui = {
     selectedStaffId: null,
-    armedCapexId: null,
-    armedHireRoom: null,
+    activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
+    techTreeRoom: null,
     menuOpen: false,
     showScoresModal: false,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
@@ -79,9 +80,12 @@ async function boot() {
   let lastActivityMs = performance.now();
   let submittedRunId = null;
 
-  const stripEl = document.getElementById('top-strip');
+  const sidebarEl = document.getElementById('quarterly-sidebar');
   const menuEl = document.getElementById('menu-popover');
-  const floorplanEl = document.getElementById('floorplan');
+  const officeGridEl = document.getElementById('office-grid');
+  const supportRowEl = document.getElementById('support-row');
+  const opsTopEl = document.getElementById('ops-row-top');
+  const opsBottomEl = document.getElementById('ops-row-bottom');
   const transitSvgEl = document.getElementById('transit-layer');
   const overlayEl = document.getElementById('overlay-layer');
   const tacticalEl = document.getElementById('tactical-banner');
@@ -93,10 +97,10 @@ async function boot() {
   }
   applyPreferences();
 
-  function clearArmed() {
-    ui.selectedStaffId = null;
-    ui.armedCapexId = null;
-    ui.armedHireRoom = null;
+  function closeModals() {
+    ui.activeModal = 'none';
+    ui.techTreeRoom = null;
+    ui.showScoresModal = false;
   }
 
   function showToast(text) {
@@ -104,9 +108,7 @@ async function boot() {
     memoToastEl.textContent = text;
     memoToastEl.classList.remove('hidden');
     if (memoTimer) clearTimeout(memoTimer);
-    memoTimer = setTimeout(() => {
-      memoToastEl.classList.add('hidden');
-    }, 4600);
+    memoTimer = setTimeout(() => memoToastEl.classList.add('hidden'), 4400);
   }
 
   function handleEvents(events) {
@@ -115,14 +117,15 @@ async function boot() {
       const sound = EVENT_TO_AUDIO[ev.type];
       if (sound) audio.playChime(sound);
 
-      if (ev.type === 'BOARD_MEMO' && ev.text) {
-        showToast(`Board Memo: ${ev.text}`);
-      }
-      if (ev.type === 'HAZARD_EXPIRED' && ev.cascadeLabel) {
-        showToast(`Cascade: ${ev.cascadeLabel}`);
-      }
-      if (ev.type === 'INCIDENT_TRIGGERED') {
-        clearArmed();
+      if (ev.type === 'BOARD_MEMO' && ev.text) showToast(ev.text);
+      else if (ev.type === 'HAZARD_EXPIRED' && ev.cascadeLabel) showToast(`Cascade: ${ev.cascadeLabel}`);
+      else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Tech'} is now live!`);
+      else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Tech'} paused — send a Human to resume!`);
+      else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
+
+      if (ev.type === 'INCIDENT_TRIGGERED' || ev.type === 'QUARTERLY_REVIEW_STARTED') {
+        ui.selectedStaffId = null;
+        closeModals();
       }
       if ((ev.type === 'VICTORY' || ev.type === 'DEFEAT') && state.summary) {
         submitCompletedRun();
@@ -138,7 +141,7 @@ async function boot() {
       const res = await leaderboard.submitRun(summary);
       leaderboardEntries = res.entries;
       renderAll();
-    } catch { /* ignore storage errors */ }
+    } catch { /* ignore */ }
   }
 
   function sendAction(action) {
@@ -150,8 +153,8 @@ async function boot() {
     return res;
   }
 
-  const topStrip = createTopStrip({
-    stripEl,
+  const report = createQuarterlyReport({
+    sidebarEl,
     menuEl,
     fiscalCalendar: data.fiscalCalendar,
     callbacks: {
@@ -204,23 +207,49 @@ async function boot() {
       },
       onRestart() {
         ui.menuOpen = false;
-        ui.showScoresModal = false;
-        clearArmed();
+        closeModals();
+        ui.selectedStaffId = null;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
       }
     }
   });
 
-  const floorplan = createFloorplan({
-    containerEl: floorplanEl,
+  const floorplan = createOfficeFloorplan({
+    officeGridEl,
+    supportRowEl,
+    opsTopEl,
+    opsBottomEl,
     transitSvgEl,
     data,
     callbacks: {
+      onSupportRoomClick(roomId) {
+        lastActivityMs = performance.now();
+        ui.selectedStaffId = null;
+        if (roomId === 'hr') {
+          ui.activeModal = 'hr';
+          audio.playChime('select');
+          renderAll();
+        } else if (roomId === 'ai_lab') {
+          ui.activeModal = 'ai_lab';
+          audio.playChime('select');
+          renderAll();
+        } else if (roomId === 'conference') {
+          showToast(state.phase === 'quarterly_review'
+            ? 'Board Review in progress!'
+            : `Conference Room · Next Board Vote at end of Q${Math.min(3, state.quarter)}`);
+        }
+      },
+      onOpenTechTree(deptId) {
+        lastActivityMs = performance.now();
+        ui.selectedStaffId = null;
+        ui.activeModal = 'tech_tree';
+        ui.techTreeRoom = deptId;
+        audio.playChime('select');
+        renderAll();
+      },
       onSelectStaff(staffId, opts = {}) {
         lastActivityMs = performance.now();
-        ui.armedCapexId = null;
-        ui.armedHireRoom = null;
         if (!opts.fromDrag && ui.selectedStaffId === staffId) {
           ui.selectedStaffId = null;
         } else {
@@ -229,69 +258,34 @@ async function boot() {
         }
         renderAll();
       },
-      onRoomClick(roomId) {
+      onRoomClick(deptId) {
         lastActivityMs = performance.now();
         if (ui.selectedStaffId) {
           const staffId = ui.selectedStaffId;
           ui.selectedStaffId = null;
-          sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: roomId });
-          return;
-        }
-        // Tapping empty room cancels any armed 2-tap confirm
-        if (ui.armedCapexId || ui.armedHireRoom) {
-          clearArmed();
-          renderAll();
+          sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
         }
       },
-      onDropStaff(staffId, roomId) {
+      onDropStaff(staffId, deptId) {
         lastActivityMs = performance.now();
         ui.selectedStaffId = null;
-        sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: roomId });
+        sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
       },
-      onHazardClick(roomId) {
+      onHazardClick(deptId) {
         lastActivityMs = performance.now();
-        ui.armedCapexId = null;
-        ui.armedHireRoom = null;
-        // Auto-select the best available specialist (matching role first, lowest burnout)
-        const candidates = state.staff.filter((s) => s.room !== roomId || s.targetRoom);
-        const matching = candidates.filter((s) => s.role === roomId).sort((a, b) => a.burnout - b.burnout);
-        const generalists = candidates.filter((s) => s.role === 'generalist').sort((a, b) => a.burnout - b.burnout);
-        const pick = matching[0] || generalists[0] || candidates[0];
+        const others = state.staff.filter((u) => u.room !== deptId || u.targetRoom);
+        const pick = others.sort((a, b) => {
+          const sa = a.kind === 'agent' ? a.skill : (a.skills?.[deptId] ?? 0.8);
+          const sb = b.kind === 'agent' ? b.skill : (b.skills?.[deptId] ?? 0.8);
+          return sb - sa;
+        })[0];
         if (pick) {
           ui.selectedStaffId = pick.id;
           audio.playChime('select');
           renderAll();
         }
       },
-      onCapexClick(upgradeId) {
-        lastActivityMs = performance.now();
-        ui.selectedStaffId = null;
-        ui.armedHireRoom = null;
-        if (ui.armedCapexId === upgradeId) {
-          ui.armedCapexId = null;
-          sendAction({ type: 'BUY_CAPEX', upgradeId });
-        } else {
-          ui.armedCapexId = upgradeId;
-          audio.playChime('select');
-          renderAll();
-        }
-      },
-      onHireClick(role, deptId) {
-        lastActivityMs = performance.now();
-        ui.selectedStaffId = null;
-        ui.armedCapexId = null;
-        if (ui.armedHireRoom === deptId) {
-          ui.armedHireRoom = null;
-          sendAction({ type: 'HIRE_STAFF', role, departmentId: deptId });
-        } else {
-          ui.armedHireRoom = deptId;
-          audio.playChime('select');
-          renderAll();
-        }
-      },
       onToggleOpex(deptId) {
-        lastActivityMs = performance.now();
-        clearArmed();
         sendAction({ type: 'TOGGLE_OPEX', departmentId: deptId });
       }
     }
@@ -300,11 +294,42 @@ async function boot() {
   const overlays = createOverlays({
     overlayEl,
     tacticalEl,
+    data,
     callbacks: {
       onStartGame() {
         audio.playChime('select');
         requestWakeLock();
         sendAction({ type: 'START_GAME' });
+      },
+      onCloseModal() {
+        closeModals();
+        renderAll();
+      },
+      onHireCandidate(candidateId, targetRoom) {
+        const res = sendAction({ type: 'HIRE_CANDIDATE', candidateId, targetRoom });
+        if (!res.events.some((e) => e.type === 'ACTION_REJECTED')) {
+          closeModals();
+          renderAll();
+        }
+      },
+      onRefreshCandidates() {
+        sendAction({ type: 'REFRESH_CANDIDATES' });
+      },
+      onDeployAgent(modelId, targetRoom) {
+        const res = sendAction({ type: 'DEPLOY_AGENT', modelId, targetRoom });
+        if (!res.events.some((e) => e.type === 'ACTION_REJECTED')) {
+          closeModals();
+          renderAll();
+        }
+      },
+      onDecommissionAgent(agentId) {
+        sendAction({ type: 'DECOMMISSION_AGENT', agentId });
+      },
+      onBuyTech(nodeId) {
+        sendAction({ type: 'BUY_TECH', nodeId });
+      },
+      onToggleOpex(deptId) {
+        sendAction({ type: 'TOGGLE_OPEX', departmentId: deptId });
       },
       onChooseIncidentOption(optionId) {
         sendAction({ type: 'CHOOSE_INCIDENT_OPTION', optionId });
@@ -325,8 +350,8 @@ async function boot() {
         renderAll();
       },
       onRestart() {
-        ui.showScoresModal = false;
-        clearArmed();
+        closeModals();
+        ui.selectedStaffId = null;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
       }
@@ -334,7 +359,7 @@ async function boot() {
   });
 
   function renderMenu() {
-    topStrip.renderMenu({
+    report.renderMenu({
       open: ui.menuOpen,
       darkTheme: ui.darkTheme,
       muted: audio.isMuted(),
@@ -344,29 +369,13 @@ async function boot() {
   }
 
   function buildPreviewInfo() {
-    if (ui.armedCapexId) {
-      const p = getPreview(state, { type: 'BUY_CAPEX', upgradeId: ui.armedCapexId });
-      return {
-        valid: p.valid,
-        label: p.valid
-          ? `CapEx Preview: ${formatMoney(p.cashDelta, { signed: true })} Cash · ${formatMoney(p.monthlyBurnDelta, { signed: true })}/mo`
-          : (p.reason || 'Insufficient cash')
-      };
-    }
-    if (ui.armedHireRoom) {
-      const p = getPreview(state, { type: 'HIRE_STAFF', role: ui.armedHireRoom, departmentId: ui.armedHireRoom });
-      return {
-        valid: p.valid,
-        label: p.valid
-          ? `Hire Preview: ${formatMoney(p.cashDelta, { signed: true })} Cash · ${formatMoney(p.monthlyBurnDelta, { signed: true })}/mo`
-          : (p.reason || 'Insufficient cash')
-      };
-    }
     if (ui.selectedStaffId) {
-      const st = state.staff.find((s) => s.id === ui.selectedStaffId);
+      const u = state.staff.find((s) => s.id === ui.selectedStaffId);
+      if (!u) return null;
+      const roleNote = u.kind === 'agent' ? 'Bot (no Tech slots)' : 'Human (+Tech slot)';
       return {
         valid: true,
-        label: st ? `Moving ${st.name} · tap room` : ''
+        label: `Moving ${u.name} · ${roleNote}`
       };
     }
     return null;
@@ -378,46 +387,39 @@ async function boot() {
       : null;
     const activeCue = resolveActiveCue(state);
 
-    topStrip.update(state, buildPreviewInfo());
+    report.update(state, buildPreviewInfo());
     renderMenu();
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
       selectedPreview,
-      armedCapexId: ui.armedCapexId,
-      armedHireRoom: ui.armedHireRoom,
       activeCue,
       darkTheme: ui.darkTheme,
       reduceMotion: ui.reduceMotion
     });
     overlays.render({
       state,
+      activeModal: ui.activeModal,
+      techTreeRoom: ui.techTreeRoom,
       showScoresModal: ui.showScoresModal,
       leaderboardEntries,
       personalBest: leaderboardEntries[0] || null
     });
   }
 
-  // Global tap outside cancels menu / armed confirmations
   document.addEventListener('click', (e) => {
     lastActivityMs = performance.now();
     if (ui.menuOpen && !e.target.closest('#menu-popover') && !e.target.closest('.menu-btn')) {
       ui.menuOpen = false;
       renderMenu();
     }
-    if ((ui.armedCapexId || ui.armedHireRoom) && !e.target.closest('.capex-btn') && !e.target.closest('.hire-chip')) {
-      ui.armedCapexId = null;
-      ui.armedHireRoom = null;
-      renderAll();
-    }
   });
 
-  // Keyboard shortcuts (Space = Pause/Resume, 1/2 = Speed, Esc = Cancel/Close)
   document.addEventListener('keydown', (e) => {
     lastActivityMs = performance.now();
     if (e.key === 'Escape') {
       ui.menuOpen = false;
-      ui.showScoresModal = false;
-      clearArmed();
+      closeModals();
+      ui.selectedStaffId = null;
       renderAll();
       return;
     }
@@ -434,7 +436,6 @@ async function boot() {
     if (e.key === '2' && state.phase === 'running') sendAction({ type: 'SET_SPEED', speed: 2 });
   });
 
-  // Graceful Screen Wake Lock API for standing conference iPads
   async function requestWakeLock() {
     try {
       if ('wakeLock' in navigator && typeof navigator.wakeLock.request === 'function') {
@@ -443,7 +444,6 @@ async function boot() {
     } catch { /* silent fallback */ }
   }
 
-  // Main fixed-timestep simulation loop
   function frame(nowMs) {
     const dt = Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
@@ -453,11 +453,11 @@ async function boot() {
       state = res.state;
       handleEvents(res.events);
       renderAll();
-    } else if ((state.phase === 'title' || state.phase === 'victory' || state.phase === 'defeat') && !ui.showScoresModal) {
-      // Kiosk 3-minute idle attract reset ONLY on Title or finished Report Card
-      if (state.phase !== 'title' && nowMs - lastActivityMs > IDLE_RESET_MS) {
+    } else if ((state.phase === 'victory' || state.phase === 'defeat') && !ui.showScoresModal) {
+      if (nowMs - lastActivityMs > IDLE_RESET_MS) {
         lastActivityMs = nowMs;
-        clearArmed();
+        closeModals();
+        ui.selectedStaffId = null;
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });
         renderAll();
@@ -467,10 +467,8 @@ async function boot() {
     requestAnimationFrame(frame);
   }
 
-  // Re-render on resize so transit SVG coordinates stay crisp
   window.addEventListener('resize', () => renderAll());
 
-  // Expose tiny read-only test handle (no mutation cheats) for automated smoke checks
   window.__MACHINE_SPEED__ = {
     getState: () => state
   };

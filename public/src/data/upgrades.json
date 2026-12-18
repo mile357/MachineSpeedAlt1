@@ -2,132 +2,392 @@
   "version": 1,
   "capex": [
     {
-      "id": "capex_dev_eval_harness",
+      "id": "dev_auto_tests",
       "department": "dev",
-      "name": "AI Eval & Guardrail Harness",
-      "shortName": "Eval Harness",
-      "capexCost": 135000,
-      "monthlyUpkeep": 3000,
-      "description": "Automated red-prompt checks keep virtual pets from going rogue on release day.",
+      "tier": 1,
+      "col": 0,
+      "requires": [],
+      "name": "Automated Pet Tests",
+      "shortName": "Auto Tests",
+      "capexCost": 55000,
+      "monthlyUpkeep": 1500,
+      "deploySeconds": 12,
+      "summary": "Catches buggy pet animations before launch.",
+      "description": "Fast smoke checks keep viral releases from crashing customer apps.",
       "effects": {
-        "aiExposureMonthlyDelta": -3,
-        "devRevenueMultiplierDelta": 0.08,
+        "aiExposureMonthlyDelta": -1.0,
+        "devRevenueMultiplierDelta": 0.05,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 0.5,
+        "customerTrustMonthlyDelta": 0.5
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "dev_prompt_templates",
+      "department": "dev",
+      "tier": 1,
+      "col": 1,
+      "requires": [],
+      "name": "Safe Prompt Library",
+      "shortName": "Safe Prompts",
+      "capexCost": 65000,
+      "monthlyUpkeep": 2000,
+      "deploySeconds": 14,
+      "summary": "Keeps virtual pets polite and on-topic.",
+      "description": "Pre-vetted system prompts trim embarrassing hallucination drift.",
+      "effects": {
+        "aiExposureMonthlyDelta": -2.0,
+        "devRevenueMultiplierDelta": 0.03,
         "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 0,
-        "customerTrustMonthlyDelta": 1
+        "customerTrustMonthlyDelta": 0.5
       },
-      "unlocksBlueOptionLabel": "Deterministic Guardrail Rollback"
+      "unlocksBlueOptionLabel": null
     },
     {
       "id": "capex_dev_sbom_signing",
       "department": "dev",
+      "tier": 2,
+      "col": 0,
+      "requires": ["dev_auto_tests"],
       "name": "Signed CI/CD & SBOM Pipeline",
       "shortName": "Signed CI/CD",
-      "capexCost": 170000,
+      "capexCost": 160000,
       "monthlyUpkeep": 3500,
-      "description": "Cryptographic build provenance blocks poisoned third-party pet SDKs.",
+      "deploySeconds": 22,
+      "summary": "Blocks poisoned third-party pet packages.",
+      "description": "Cryptographic build provenance stops tampered SDKs from reaching prod.",
       "effects": {
         "aiExposureMonthlyDelta": -2.5,
         "devRevenueMultiplierDelta": 0.05,
-        "securityPostureMonthlyDelta": 2,
+        "securityPostureMonthlyDelta": 2.0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 0
       },
       "unlocksBlueOptionLabel": "Verify Signatures & Block Poisoned Build"
     },
     {
-      "id": "capex_sec_zero_trust",
-      "department": "sec",
-      "name": "Zero-Trust Microsegmentation",
-      "shortName": "Zero Trust",
+      "id": "capex_dev_eval_harness",
+      "department": "dev",
+      "tier": 2,
+      "col": 1,
+      "requires": ["dev_prompt_templates"],
+      "name": "AI Eval & Guardrail Harness",
+      "shortName": "Eval Harness",
+      "capexCost": 135000,
+      "monthlyUpkeep": 3000,
+      "deploySeconds": 20,
+      "summary": "Auto-tests pets for rogue behavior.",
+      "description": "Automated red-prompt checks keep virtual pets from going rogue on release day.",
+      "effects": {
+        "aiExposureMonthlyDelta": -3.0,
+        "devRevenueMultiplierDelta": 0.08,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 1.0
+      },
+      "unlocksBlueOptionLabel": "Deterministic Guardrail Rollback"
+    },
+    {
+      "id": "dev_model_distill",
+      "department": "dev",
+      "tier": 3,
+      "col": 0,
+      "requires": ["capex_dev_sbom_signing", "capex_dev_eval_harness"],
+      "name": "In-House Tiny Pet Model",
+      "shortName": "Tiny Pet LLM",
       "capexCost": 210000,
       "monthlyUpkeep": 4000,
-      "description": "Locks staging away from production so intrusions stay trapped in one room.",
+      "deploySeconds": 26,
+      "summary": "Faster, safer, and boosts profit margin.",
+      "description": "Your own compact fine-tune cuts jailbreak risk while delighting fans.",
       "effects": {
-        "aiExposureMonthlyDelta": -2,
+        "aiExposureMonthlyDelta": -4.0,
+        "devRevenueMultiplierDelta": 0.16,
+        "securityPostureMonthlyDelta": 1.0,
+        "systemUptimeMonthlyDelta": 1.0,
+        "customerTrustMonthlyDelta": 1.5
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "sec_sso_mfa",
+      "department": "sec",
+      "tier": 1,
+      "col": 0,
+      "requires": [],
+      "name": "Company SSO & App MFA",
+      "shortName": "SSO & MFA",
+      "capexCost": 50000,
+      "monthlyUpkeep": 1500,
+      "deploySeconds": 12,
+      "summary": "Ends shared passwords across the team.",
+      "description": "Central sign-on locks down admin dashboards and slashes simple breaches.",
+      "effects": {
+        "aiExposureMonthlyDelta": -1.0,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 4,
+        "securityPostureMonthlyDelta": 2.0,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 0.5
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "sec_edr_alerts",
+      "department": "sec",
+      "tier": 1,
+      "col": 1,
+      "requires": [],
+      "name": "24/7 Endpoint Alerts",
+      "shortName": "EDR Alerts",
+      "capexCost": 70000,
+      "monthlyUpkeep": 2000,
+      "deploySeconds": 14,
+      "summary": "Spots sketchy scripts on laptops fast.",
+      "description": "Real-time laptop telemetry catches attackers before they move sideways.",
+      "effects": {
+        "aiExposureMonthlyDelta": -1.5,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 2.5,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "capex_sec_phish_keys",
+      "department": "sec",
+      "tier": 2,
+      "col": 0,
+      "requires": ["sec_sso_mfa"],
+      "name": "Hardware FIDO2 Keys",
+      "shortName": "FIDO2 Keys",
+      "capexCost": 140000,
+      "monthlyUpkeep": 2500,
+      "deploySeconds": 18,
+      "summary": "Blocks spoofed CFO wires & OAuth lures.",
+      "description": "Phishing-resistant keys make fake login portals harmless.",
+      "effects": {
+        "aiExposureMonthlyDelta": -1.0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 3.0,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 1.0
+      },
+      "unlocksBlueOptionLabel": "Block Spoofed Transfer & Trace Token"
+    },
+    {
+      "id": "capex_sec_zero_trust",
+      "department": "sec",
+      "tier": 2,
+      "col": 1,
+      "requires": ["sec_edr_alerts"],
+      "name": "Zero-Trust Network Locks",
+      "shortName": "Zero Trust",
+      "capexCost": 200000,
+      "monthlyUpkeep": 4000,
+      "deploySeconds": 24,
+      "summary": "Traps breaches inside a single room.",
+      "description": "Microsegmentation walls staging off from production billing.",
+      "effects": {
+        "aiExposureMonthlyDelta": -2.0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 4.0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 0
       },
       "unlocksBlueOptionLabel": "Isolate Blast Radius to One Room"
     },
     {
-      "id": "capex_sec_phish_keys",
+      "id": "sec_auto_playbook",
       "department": "sec",
-      "name": "Hardware FIDO2 & Treasury Approvals",
-      "shortName": "FIDO2 Keys",
-      "capexCost": 145000,
-      "monthlyUpkeep": 2500,
-      "description": "Phishing-resistant keys stop spoofed CFO approvals and OAuth consent traps.",
+      "tier": 3,
+      "col": 0,
+      "requires": ["capex_sec_phish_keys", "capex_sec_zero_trust"],
+      "name": "Auto-Containment Playbooks",
+      "shortName": "Auto Playbooks",
+      "capexCost": 220000,
+      "monthlyUpkeep": 4500,
+      "deploySeconds": 28,
+      "summary": "Auto-freezes rogue logins in seconds.",
+      "description": "Automated SOAR rules crush lateral spread while you sip espresso.",
       "effects": {
-        "aiExposureMonthlyDelta": -1,
+        "aiExposureMonthlyDelta": -3.5,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 3,
-        "systemUptimeMonthlyDelta": 0,
-        "customerTrustMonthlyDelta": 1
+        "securityPostureMonthlyDelta": 5.5,
+        "systemUptimeMonthlyDelta": 0.5,
+        "customerTrustMonthlyDelta": 1.0
       },
-      "unlocksBlueOptionLabel": "Block Spoofed Transfer & Trace Token"
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "infra_autoscale",
+      "department": "infra",
+      "tier": 1,
+      "col": 0,
+      "requires": [],
+      "name": "Smart Auto-Scaling",
+      "shortName": "Auto-Scale",
+      "capexCost": 65000,
+      "monthlyUpkeep": 2000,
+      "deploySeconds": 14,
+      "summary": "Adds puppy servers automatically on spikes.",
+      "description": "Keeps viral signups flowing without manual midnight restarts.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.04,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 2.0,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "infra_monitoring",
+      "department": "infra",
+      "tier": 1,
+      "col": 1,
+      "requires": [],
+      "name": "Live Uptime Radars",
+      "shortName": "Uptime Radars",
+      "capexCost": 55000,
+      "monthlyUpkeep": 1500,
+      "deploySeconds": 12,
+      "summary": "Spots slow servers before users notice.",
+      "description": "Unified alerts catch memory leaks long before a 503 outage hits.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 1.0,
+        "systemUptimeMonthlyDelta": 2.0,
+        "customerTrustMonthlyDelta": 0.5
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "capex_infra_edge_waf",
+      "department": "infra",
+      "tier": 2,
+      "col": 0,
+      "requires": ["infra_autoscale"],
+      "name": "Global DDoS Edge Shield",
+      "shortName": "Anycast WAF",
+      "capexCost": 175000,
+      "monthlyUpkeep": 4000,
+      "deploySeconds": 20,
+      "summary": "Drops botnet traffic before your GPUs.",
+      "description": "Global anycast scrubbing stops scrapers and extortion floods cold.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 1.5,
+        "systemUptimeMonthlyDelta": 3.0,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": "Absorb Botnet Surge at the Edge"
     },
     {
       "id": "capex_infra_immutable_backups",
       "department": "infra",
-      "name": "Air-Gapped Immutable Backups",
+      "tier": 2,
+      "col": 1,
+      "requires": ["infra_monitoring"],
+      "name": "Locked Immutable Backups",
       "shortName": "Immutable Vault",
-      "capexCost": 220000,
+      "capexCost": 210000,
       "monthlyUpkeep": 4500,
-      "description": "Read-only snapshots let you tell ransomware gangs to kick rocks.",
+      "deploySeconds": 24,
+      "summary": "Tell ransomware gangs to kick rocks.",
+      "description": "Air-gapped read-only snapshots let you recover cleanly for $0.",
       "effects": {
         "aiExposureMonthlyDelta": 0,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 2,
+        "securityPostureMonthlyDelta": 2.0,
         "systemUptimeMonthlyDelta": 2.5,
         "customerTrustMonthlyDelta": 0
       },
       "unlocksBlueOptionLabel": "Refuse Ransom & Instant-Failover"
     },
     {
-      "id": "capex_infra_edge_waf",
+      "id": "infra_multi_region",
       "department": "infra",
-      "name": "Global Anycast WAF & DDoS Shield",
-      "shortName": "Anycast WAF",
-      "capexCost": 185000,
-      "monthlyUpkeep": 4000,
-      "description": "Scrubs copycat scrapers and botnet spikes before they touch your GPU fleet.",
+      "tier": 3,
+      "col": 0,
+      "requires": ["capex_infra_edge_waf", "capex_infra_immutable_backups"],
+      "name": "Multi-Region Failover",
+      "shortName": "Multi-Region",
+      "capexCost": 230000,
+      "monthlyUpkeep": 5000,
+      "deploySeconds": 28,
+      "summary": "Survives an entire cloud-zone outage.",
+      "description": "Live-live failover keeps holiday adoption checkout humming at 99.99%.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.06,
+        "securityPostureMonthlyDelta": 1.5,
+        "systemUptimeMonthlyDelta": 5.0,
+        "customerTrustMonthlyDelta": 1.5
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "cx_help_docs",
+      "department": "cx",
+      "tier": 1,
+      "col": 0,
+      "requires": [],
+      "name": "Self-Serve Pet Guides",
+      "shortName": "Pet Guides",
+      "capexCost": 45000,
+      "monthlyUpkeep": 1000,
+      "deploySeconds": 12,
+      "summary": "Answers common pet questions automatically.",
+      "description": "Friendly interactive guides deflect routine ticket volume every day.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.02,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 2.0
+      },
+      "unlocksBlueOptionLabel": null
+    },
+    {
+      "id": "cx_sla_macros",
+      "department": "cx",
+      "tier": 1,
+      "col": 1,
+      "requires": [],
+      "name": "Fast Refund & Triage Macros",
+      "shortName": "Triage Macros",
+      "capexCost": 60000,
+      "monthlyUpkeep": 1500,
+      "deploySeconds": 14,
+      "summary": "Cuts angry-owner reply times in half.",
+      "description": "One-tap resolution kits turn grumpy customers into loyal advocates.",
       "effects": {
         "aiExposureMonthlyDelta": 0,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 1.5,
-        "systemUptimeMonthlyDelta": 3,
-        "customerTrustMonthlyDelta": 0
-      },
-      "unlocksBlueOptionLabel": "Absorb Botnet Surge at the Edge"
-    },
-    {
-      "id": "capex_cx_soc2_trust_center",
-      "department": "cx",
-      "name": "Automated Trust Center & Audit Vault",
-      "shortName": "Trust Center",
-      "capexCost": 155000,
-      "monthlyUpkeep": 3000,
-      "description": "Continuous compliance evidence calms regulators, parents, and board members.",
-      "effects": {
-        "aiExposureMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0.04,
-        "securityPostureMonthlyDelta": 1.5,
+        "securityPostureMonthlyDelta": 0.5,
         "systemUptimeMonthlyDelta": 0,
-        "customerTrustMonthlyDelta": 3
+        "customerTrustMonthlyDelta": 2.5
       },
-      "unlocksBlueOptionLabel": "Instant Evidence Pack & Board Waiver"
+      "unlocksBlueOptionLabel": null
     },
     {
       "id": "capex_cx_status_ai",
       "department": "cx",
-      "name": "Proactive Status Hub & Triage Bot",
+      "tier": 2,
+      "col": 0,
+      "requires": ["cx_help_docs"],
+      "name": "Live Status Hub",
       "shortName": "Status Hub",
       "capexCost": 125000,
       "monthlyUpkeep": 2500,
-      "description": "Transparent outage comms keep angry pet owners from canceling mid-incident.",
+      "deploySeconds": 18,
+      "summary": "Transparent updates keep customers calm.",
+      "description": "Instant outage status pages prevent panic cancellations mid-crisis.",
       "effects": {
         "aiExposureMonthlyDelta": 0,
         "devRevenueMultiplierDelta": 0,
@@ -136,6 +396,50 @@
         "customerTrustMonthlyDelta": 3.5
       },
       "unlocksBlueOptionLabel": "One-Click Transparent Pet-Owner Update"
+    },
+    {
+      "id": "capex_cx_soc2_trust_center",
+      "department": "cx",
+      "tier": 2,
+      "col": 1,
+      "requires": ["cx_sla_macros"],
+      "name": "Automated Trust Center",
+      "shortName": "Trust Center",
+      "capexCost": 155000,
+      "monthlyUpkeep": 3000,
+      "deploySeconds": 20,
+      "summary": "Instant proof for regulators & parents.",
+      "description": "Continuous compliance evidence calms board audits in one click.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.04,
+        "securityPostureMonthlyDelta": 1.5,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 3.0
+      },
+      "unlocksBlueOptionLabel": "Instant Evidence Pack & Board Waiver"
+    },
+    {
+      "id": "cx_vip_concierge",
+      "department": "cx",
+      "tier": 3,
+      "col": 0,
+      "requires": ["capex_cx_status_ai", "capex_cx_soc2_trust_center"],
+      "name": "24/7 Pet VIP Concierge",
+      "shortName": "VIP Concierge",
+      "capexCost": 195000,
+      "monthlyUpkeep": 3500,
+      "deploySeconds": 24,
+      "summary": "Turns hiccups into 5-star fan mail.",
+      "description": "White-glove support boosts retention and protects pricing power.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.08,
+        "securityPostureMonthlyDelta": 0.5,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 5.5
+      },
+      "unlocksBlueOptionLabel": null
     }
   ],
   "elasticOpex": [
@@ -216,7 +520,7 @@
       "awayMultiplier": 0.8,
       "sprintSpeed": 1.0,
       "homeRoom": "dev",
-      "description": "Ships pet features (+Revenue, +Exposure). 1.5x output in Product/Dev."
+      "description": "Ships pet features (+Revenue, +Cyber Risk). Unlocks Dev tech slots."
     },
     {
       "role": "sec",
@@ -229,7 +533,7 @@
       "awayMultiplier": 0.8,
       "sprintSpeed": 1.0,
       "homeRoom": "sec",
-      "description": "Drains AI Exposure & clears breaches. 1.5x output in Security."
+      "description": "Cuts Cyber Risk & crushes breaches. Unlocks Security tech slots."
     },
     {
       "role": "infra",
@@ -242,7 +546,7 @@
       "awayMultiplier": 0.8,
       "sprintSpeed": 1.0,
       "homeRoom": "infra",
-      "description": "Defends Uptime & GPU clusters. 1.5x output in Platform/Infra."
+      "description": "Protects Server Uptime & cloud clusters. Unlocks Infra tech slots."
     },
     {
       "role": "cx",
@@ -255,7 +559,7 @@
       "awayMultiplier": 0.8,
       "sprintSpeed": 1.0,
       "homeRoom": "cx",
-      "description": "Protects Customer Trust & clears ticket floods. 1.5x output in Help Desk."
+      "description": "Keeps customers happy & clears floods. Unlocks Support tech slots."
     },
     {
       "role": "generalist",
@@ -268,13 +572,49 @@
       "awayMultiplier": 1.0,
       "sprintSpeed": 1.35,
       "homeRoom": null,
-      "description": "1.0x everywhere with 1.35x faster corridor sprint across all rooms."
+      "description": "Balanced everywhere + 1.35x faster hallway sprint. Unlocks any tech slot."
     }
   ],
   "starterStaff": [
-    { "id": "st_1", "name": "Alice", "initials": "AL", "role": "sec", "room": "sec", "monthlySalary": 15000 },
-    { "id": "st_2", "name": "Marcus", "initials": "MA", "role": "infra", "room": "infra", "monthlySalary": 14500 },
-    { "id": "st_3", "name": "Priya", "initials": "PR", "role": "cx", "room": "cx", "monthlySalary": 12000 }
+    {
+      "id": "st_1",
+      "kind": "human",
+      "name": "Alice",
+      "initials": "AL",
+      "title": "SOC Night-Shift Lead",
+      "bio": "Loves packet captures and fresh Park City powder.",
+      "portraitId": "portrait_1",
+      "role": "sec",
+      "room": "sec",
+      "monthlySalary": 15000,
+      "skills": { "dev": 0.8, "sec": 1.5, "infra": 0.85, "cx": 0.8 }
+    },
+    {
+      "id": "st_2",
+      "kind": "human",
+      "name": "Marcus",
+      "initials": "MA",
+      "title": "Cloud Firefighter",
+      "bio": "Keeps the GPU cluster purring at 99.9% during TikTok storms.",
+      "portraitId": "portrait_2",
+      "role": "infra",
+      "room": "infra",
+      "monthlySalary": 14500,
+      "skills": { "dev": 0.85, "sec": 0.8, "infra": 1.5, "cx": 0.8 }
+    },
+    {
+      "id": "st_3",
+      "kind": "human",
+      "name": "Priya",
+      "initials": "PR",
+      "title": "Customer Calm Specialist",
+      "bio": "Can talk a furious pug owner back into a 5-star review.",
+      "portraitId": "portrait_3",
+      "role": "cx",
+      "room": "cx",
+      "monthlySalary": 12000,
+      "skills": { "dev": 0.8, "sec": 0.8, "infra": 0.8, "cx": 1.5 }
+    }
   ],
   "staffNamePool": [
     "Devon", "Sora", "Elena", "Kenji", "Maya", "Tariq",

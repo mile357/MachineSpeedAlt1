@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" shape-rendering="crispEdges">
+  <!-- Warm cream outer backdrop matching Nano Banana cutaway rooms -->
+  <rect width="640" height="420" fill="#FBF7EC"/>
+
+  <!-- Outer dark slate cutaway wall rim -->
+  <polygon points="88,28 552,28 594,230 594,394 46,394 46,230" fill="#334155" stroke="#1E293B" stroke-width="4"/>
+  <!-- Back wall -->
+  <rect x="98" y="38" width="444" height="170" fill="#F8F3E6" stroke="#1E293B" stroke-width="3"/>
+  <!-- Left & right angled cutaway walls -->
+  <polygon points="56,230 98,38 98,208 56,386" fill="#EDE6D3" stroke="#1E293B" stroke-width="3"/>
+  <polygon points="584,230 542,38 542,208 584,386" fill="#E6DEC8" stroke="#1E293B" stroke-width="3"/>
+  <!-- Baseboard trim -->
+  <rect x="98" y="196" width="444" height="12" fill="#94A3B8" stroke="#1E293B" stroke-width="2"/>
+
+  <!-- Clean lab floor with subtle tile grid -->
+  <polygon points="98,208 542,208 584,386 56,386" fill="#E2E8F0" stroke="#1E293B" stroke-width="3"/>
+  <line x1="88" y1="248" x2="552" y2="248" stroke="#CBD5E1" stroke-width="2"/>
+  <line x1="78" y1="292" x2="562" y2="292" stroke="#CBD5E1" stroke-width="2"/>
+  <line x1="66" y1="338" x2="574" y2="338" stroke="#CBD5E1" stroke-width="2"/>
+  <line x1="186" y1="208" x2="152" y2="386" stroke="#CBD5E1" stroke-width="2"/>
+  <line x1="274" y1="208" x2="262" y2="386" stroke="#CBD5E1" stroke-width="2"/>
+  <line x1="366" y1="208" x2="378" y2="386" stroke="#CBD5E1" stroke-width="2"/>
+  <line x1="454" y1="208" x2="488" y2="386" stroke="#CBD5E1" stroke-width="2"/>
+
+  <!-- Cyan lab accent rug under workbench -->
+  <polygon points="200,260 440,260 460,342 180,342" fill="#CFFAFE" stroke="#0891B2" stroke-width="2"/>
+
+  <!-- Big wall monitor: Cute Puppy & Kitten AI training feed -->
+  <rect x="220" y="62" width="200" height="104" rx="4" fill="#1E293B" stroke="#0F172A" stroke-width="3"/>
+  <rect x="230" y="72" width="180" height="84" fill="#E0F2FE"/>
+  <!-- Cute pixel puppy on screen -->
+  <rect x="256" y="102" width="10" height="12" fill="#B45309"/>
+  <rect x="292" y="102" width="10" height="12" fill="#B45309"/>
+  <rect x="262" y="104" width="34" height="30" fill="#F59E0B" stroke="#78350F" stroke-width="2"/>
+  <rect x="270" y="114" width="5" height="5" fill="#1E293B"/>
+  <rect x="283" y="114" width="5" height="5" fill="#1E293B"/>
+  <rect x="276" y="121" width="6" height="4" fill="#78350F"/>
+  <rect x="272" y="127" width="14" height="3" fill="#78350F"/>
+  <!-- Cute pixel kitten on screen -->
+  <polygon points="334,106 342,90 350,106" fill="#1D4ED8"/>
+  <polygon points="362,106 370,90 378,106" fill="#1D4ED8"/>
+  <rect x="338" y="106" width="36" height="28" fill="#93C5FD" stroke="#1E3A8A" stroke-width="2"/>
+  <rect x="347" y="115" width="5" height="5" fill="#1E293B"/>
+  <rect x="360" y="115" width="5" height="5" fill="#1E293B"/>
+  <rect x="352" y="124" width="8" height="3" fill="#1E3A8A"/>
+  <!-- Tiny neural waveform line -->
+  <polyline points="240,86 265,86 272,78 280,92 288,86 330,86 338,80 346,90 354,86 400,86" fill="none" stroke="#0284C7" stroke-width="2.5"/>
+
+  <!-- Left: Cyan AI Agent Charging Pod 1 -->
+  <g transform="translate(118, 128)">
+    <rect x="0" y="0" width="68" height="106" rx="8" fill="#E0F2FE" stroke="#1E293B" stroke-width="3"/>
+    <rect x="8" y="14" width="52" height="74" rx="4" fill="#22D3EE" stroke="#0E7490" stroke-width="2"/>
+    <rect x="16" y="24" width="36" height="54" rx="3" fill="#A5F3FC"/>
+    <!-- Sleeping mini bot silhouette inside pod -->
+    <rect x="24" y="42" width="20" height="18" fill="#1E293B"/>
+    <rect x="27" y="46" width="5" height="4" fill="#22D3EE"/>
+    <rect x="36" y="46" width="5" height="4" fill="#22D3EE"/>
+    <rect x="32" y="34" width="4" height="8" fill="#0E7490"/>
+    <circle cx="34" cy="32" r="4" fill="#06B6D4"/>
+    <rect x="10" y="92" width="48" height="8" fill="#334155"/>
+    <rect x="16" y="94" width="8" height="4" fill="#34D399"/>
+    <rect x="28" y="94" width="8" height="4" fill="#38BDF8"/>
+  </g>
+
+  <!-- Right: Cyan AI Agent Charging Pod 2 -->
+  <g transform="translate(454, 128)">
+    <rect x="0" y="0" width="68" height="106" rx="8" fill="#E0F2FE" stroke="#1E293B" stroke-width="3"/>
+    <rect x="8" y="14" width="52" height="74" rx="4" fill="#22D3EE" stroke="#0E7490" stroke-width="2"/>
+    <rect x="16" y="24" width="36" height="54" rx="3" fill="#CFFAFE"/>
+    <!-- Glowing bot core inside pod -->
+    <rect x="23" y="44" width="22" height="20" fill="#4338CA" stroke="#1E293B" stroke-width="2"/>
+    <rect x="27" y="49" width="5" height="4" fill="#A5F3FC"/>
+    <rect x="36" y="49" width="5" height="4" fill="#A5F3FC"/>
+    <rect x="32" y="36" width="4" height="8" fill="#4338CA"/>
+    <circle cx="34" cy="34" r="4" fill="#FBBF24"/>
+    <rect x="10" y="92" width="48" height="8" fill="#334155"/>
+    <rect x="16" y="94" width="8" height="4" fill="#34D399"/>
+    <rect x="28" y="94" width="8" height="4" fill="#FBBF24"/>
+  </g>
+
+  <!-- Center Lab Workbench -->
+  <g transform="translate(226, 250)">
+    <rect x="0" y="14" width="188" height="18" fill="#F8FAFC" stroke="#1E293B" stroke-width="3"/>
+    <rect x="10" y="32" width="12" height="36" fill="#475569" stroke="#1E293B" stroke-width="2"/>
+    <rect x="166" y="32" width="12" height="36" fill="#475569" stroke="#1E293B" stroke-width="2"/>
+    <!-- Tiny monitor + keyboard + wrench + chip box -->
+    <rect x="24" y="-18" width="44" height="28" fill="#334155" stroke="#1E293B" stroke-width="2"/>
+    <rect x="28" y="-14" width="36" height="20" fill="#38BDF8"/>
+    <rect x="42" y="10" width="8" height="6" fill="#475569"/>
+    <!-- Cute glowing cube core -->
+    <rect x="92" y="-10" width="24" height="24" fill="#6366F1" stroke="#1E293B" stroke-width="2"/>
+    <rect x="98" y="-4" width="12" height="12" fill="#A5F3FC"/>
+    <!-- Stack of pet GPU chips -->
+    <rect x="136" y="-2" width="32" height="8" fill="#10B981" stroke="#1E293B" stroke-width="2"/>
+    <rect x="138" y="6" width="28" height="8" fill="#059669" stroke="#1E293B" stroke-width="2"/>
+  </g>
+
+  <!-- Potted voxel plant (left foreground) -->
+  <g transform="translate(96, 286)">
+    <rect x="8" y="32" width="30" height="24" fill="#C2410C" stroke="#1E293B" stroke-width="2.5"/>
+    <rect x="4" y="26" width="38" height="8" fill="#EA580C" stroke="#1E293B" stroke-width="2.5"/>
+    <rect x="12" y="4" width="22" height="22" fill="#16A34A" stroke="#1E293B" stroke-width="2.5"/>
+    <rect x="4" y="12" width="12" height="12" fill="#22C55E" stroke="#1E293B" stroke-width="2"/>
+    <rect x="28" y="10" width="14" height="14" fill="#15803D" stroke="#1E293B" stroke-width="2"/>
+  </g>
+
+  <!-- Lab status LED strip on right wall -->
+  <rect x="556" y="140" width="16" height="58" fill="#1E293B" stroke="#0F172A" stroke-width="2"/>
+  <rect x="560" y="146" width="8" height="8" fill="#22D3EE"/>
+  <rect x="560" y="158" width="8" height="8" fill="#34D399"/>
+  <rect x="560" y="170" width="8" height="8" fill="#FBBF24"/>
+  <rect x="560" y="182" width="8" height="8" fill="#38BDF8"/>
+</svg>

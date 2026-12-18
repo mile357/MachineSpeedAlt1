@@ -1,29 +1,39 @@
 /**
  * Machine Speed — Fixed-Timestep Simulation Orchestrator
- * Pure zero-DOM ES module implementing docs/CONTRACTS.md §4.1.
+ * Pure zero-DOM ES module implementing docs/CONTRACTS.md (7-Room Fauxel Pivot).
  */
 
 import {
   DEPARTMENTS,
+  HR_REFRESH_FEE,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
+  QUARTERLY_DRIFT_MONTHS,
   QUARTERLY_REVIEW_MONTHS,
   STAFF_ROLES,
   TICK_DT,
   applyKpiDeltas,
   clamp,
   cloneState,
+  countStationedHumans,
   createInitialState,
+  fillHrCandidates,
+  generateCandidate,
   getData,
   getMonthConfig,
   getQuarterConfig,
   hasOwnedUpgrade,
   indexData,
+  isDeployingUpgrade,
+  pushMemo,
+  round2,
   roundMoney,
+  syncHumanDeploySlots,
 } from './state.js';
 import {
   applyEconomicTick,
   applyPassiveRoomDynamics,
+  applyQuarterlyAgentDrift,
   classifyCioArchetype,
   computeFinalValuation,
   computeMonthlyTotals,
@@ -33,6 +43,7 @@ import {
 import {
   dispatchStaffMove,
   getEffectiveRoomOutput,
+  getTransitDuration,
   pickNextStaffName,
   previewStaffSelection,
   tickStaff,
@@ -47,14 +58,18 @@ export { TICK_DT, MONTH_DURATION_SEC, OVERDRAFT_LIMIT };
 
 /**
  * Build RunSummary payload suitable for Board Report Card and LeaderboardAdapter.submitRun.
- * @param {object} state
- * @returns {object}
  */
 export function getRunSummary(state) {
   const outcome = state.phase === 'defeat' ? 'defeat' : 'victory';
   const valuationInfo = computeFinalValuation(state, outcome);
   const archetype = classifyCioArchetype(state, valuationInfo);
   const blueOptionsUsed = state.incidentHistory.filter((h) => h.usedBlueOption).length;
+  const humanCount = state.staff.filter((u) => u.kind !== 'agent').length;
+  const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
+  const techsCompleted = DEPARTMENTS.reduce(
+    (sum, d) => sum + state.departments[d].capexOwned.length,
+    0
+  );
 
   return {
     id: `run_${state.seed}_${state.simTick}_${state.month}`,
@@ -77,20 +92,24 @@ export function getRunSummary(state) {
       capex: roundMoney(state.treasury.cumulativeSpend.capex),
       elasticOpex: roundMoney(state.treasury.cumulativeSpend.elasticOpex),
       payroll: roundMoney(state.treasury.cumulativeSpend.payroll),
+      agentCompute: roundMoney(state.treasury.cumulativeSpend.agentCompute || 0),
       incidentLoss: roundMoney(state.treasury.cumulativeSpend.incidentLoss),
       initiativeCost: roundMoney(state.treasury.cumulativeSpend.initiativeCost),
+      hrFees: roundMoney(state.treasury.cumulativeSpend.hrFees || 0),
     },
+    humanCount,
+    agentCount,
+    techsCompleted,
     incidentsResolved: state.incidentHistory.length,
     blueOptionsUsed,
-    missedBlueOption: state.missedBlueOptions.length > 0 ? { ...state.missedBlueOptions[0] } : null,
+    missedBlueOption:
+      state.missedBlueOptions.length > 0 ? { ...state.missedBlueOptions[0] } : null,
     completedAt: new Date().toISOString(),
   };
 }
 
 /**
  * Create a new canonical GameState from loaded data packs.
- * @param {{ fiscalCalendar, upgrades, incidents, initiatives }} data
- * @param {{ seed?: number, autoResumeIncidents?: boolean, skipTitle?: boolean }} [options]
  */
 export function createGame(data, options = {}) {
   const indexed = indexData(data);
@@ -138,6 +157,66 @@ function checkImmediateDefeatConditions(state) {
   return [];
 }
 
+/**
+ * Advance human-gated Tech Tree deployments in all 4 operating departments.
+ */
+function tickDeployments(state, data, dt) {
+  const events = [];
+  events.push(...syncHumanDeploySlots(state));
+
+  for (const deptId of DEPARTMENTS) {
+    const dept = state.departments[deptId];
+    const remaining = [];
+
+    for (const dep of dept.deployments) {
+      if (dep.status !== 'deploying') {
+        remaining.push(dep);
+        continue;
+      }
+
+      dep.progressSec = Math.min(dep.totalSec, Number((dep.progressSec + dt).toFixed(2)));
+      if (dep.progressSec >= dep.totalSec) {
+        const up = data.capexById.get(dep.nodeId);
+        if (!dept.capexOwned.includes(dep.nodeId)) {
+          dept.capexOwned.push(dep.nodeId);
+        }
+        if (up?.effects?.devRevenueMultiplierDelta) {
+          state.modifiers.devRevenueMultiplier = clamp(
+            state.modifiers.devRevenueMultiplier + up.effects.devRevenueMultiplierDelta,
+            0.5,
+            3.5
+          );
+        }
+        const memo = `${dep.shortName} deployed in ${deptId.toUpperCase()}!`;
+        pushMemo(state, memo, 'good');
+        events.push({
+          type: 'TECH_COMPLETED',
+          nodeId: dep.nodeId,
+          departmentId: deptId,
+          name: up?.name || dep.name,
+          shortName: dep.shortName,
+          unlocksBlueOptionLabel: up?.unlocksBlueOptionLabel || null,
+        });
+        events.push({
+          type: 'CAPEX_PURCHASED',
+          upgradeId: dep.nodeId,
+          departmentId: deptId,
+          cost: up?.capexCost || 0,
+          name: up?.name || dep.name,
+        });
+      } else {
+        remaining.push(dep);
+      }
+    }
+
+    dept.deployments = remaining;
+  }
+
+  // Re-sync slots so queued deployments immediately start when one finishes
+  events.push(...syncHumanDeploySlots(state));
+  return events;
+}
+
 function completeMonth(state, data) {
   const events = [];
   const monthCfg = getMonthConfig(data, state.month);
@@ -155,7 +234,6 @@ function completeMonth(state, data) {
 
   state.treasury.monthActualProfit = 0;
 
-  // Quarter close check (Months 3, 6, 9, 12)
   if (state.month % 3 === 0) {
     const q = state.quarter;
     const qCfg = getQuarterConfig(data, q);
@@ -187,7 +265,6 @@ function completeMonth(state, data) {
       return events;
     }
 
-    // Trigger Q1/Q2/Q3 Strategic Initiative Draft
     if (QUARTERLY_REVIEW_MONTHS.includes(state.month)) {
       const choices = data.initiatives[String(q)] || [];
       if (choices.length > 0) {
@@ -210,7 +287,6 @@ function completeMonth(state, data) {
     }
   }
 
-  // Advance calendar month
   if (state.month < 12) {
     state.month += 1;
     state.quarter = Math.ceil(state.month / 3);
@@ -223,6 +299,11 @@ function completeMonth(state, data) {
       label: nextCfg?.label || `M${state.month}`,
       milestoneLabel: nextCfg?.milestoneLabel || '',
     });
+
+    // Quarterly AI Agent random skill drift (start of Q2, Q3, Q4: months 4, 7, 10)
+    if (QUARTERLY_DRIFT_MONTHS.includes(state.month)) {
+      events.push(...applyQuarterlyAgentDrift(state));
+    }
   }
 
   return events;
@@ -230,9 +311,6 @@ function completeMonth(state, data) {
 
 /**
  * Advance simulation using fixed 0.1s ticks when phase === 'running' and speed > 0.
- * @param {object} state
- * @param {number} dtSeconds
- * @returns {{ state: object, events: object[] }}
  */
 export function step(state, dtSeconds) {
   const data = getData(state);
@@ -251,12 +329,10 @@ export function step(state, dtSeconds) {
   const events = [];
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
 
-  // Cap single frame dt to prevent huge spiral-of-death jumps if tab was backgrounded
   const clampedDt = Math.min(dtSeconds, 600);
   next.tickAccumulator += clampedDt * next.speed;
 
   while (next.tickAccumulator >= TICK_DT - 1e-9 && next.phase === 'running' && next.speed > 0) {
-    // 0. Check pre-tick defeat invariants (e.g., cash < overdraft or trust already <= 0)
     const preDefeat = checkImmediateDefeatConditions(next);
     if (preDefeat.length > 0) {
       events.push(...preDefeat);
@@ -268,7 +344,6 @@ export function step(state, dtSeconds) {
     next.elapsedSec = Number((next.elapsedSec + TICK_DT).toFixed(2));
     next.monthProgress = clamp(next.monthProgress + TICK_DT / monthDurationSec, 0, 1);
 
-    // Decay transient board memo
     if (next.lastBoardMemo) {
       next.lastBoardMemo.timeRemainingSec = Math.max(0, next.lastBoardMemo.timeRemainingSec - TICK_DT);
       if (next.lastBoardMemo.timeRemainingSec <= 0) {
@@ -276,39 +351,42 @@ export function step(state, dtSeconds) {
       }
     }
 
-    // 1. Staff movement & burnout
-    events.push(...tickStaff(next, TICK_DT));
+    // 1. Staff movement, human skill growth, and burnout
+    events.push(...tickStaff(next, TICK_DT, data));
 
-    // 2. Passive room dynamics (KPIs & organic Dev multiplier)
+    // 2. Human-gated concurrent Tech Tree deployments
+    events.push(...tickDeployments(next, data, TICK_DT));
+
+    // 3. Passive room dynamics (KPIs, dev growth, AI agent continuous cyber risk)
     applyPassiveRoomDynamics(next, data, TICK_DT, getEffectiveRoomOutput);
 
-    // 3. Economics & treasury tick
+    // 4. Economics & treasury tick
     const econTick = applyEconomicTick(next, data, TICK_DT);
     if (econTick.enteredOverdraft) {
       events.push({ type: 'OVERDRAFT_WARNING', cash: roundMoney(next.treasury.cash) });
     }
 
-    // 4. Elastic OpEx idle tracking
+    // 5. Elastic OpEx idle tracking
     events.push(...tickElasticOpexIdle(next, data, TICK_DT));
 
-    // 5. Active hazard drains, containment, and cascades
+    // 6. Active hazard drains, containment, and cascades
     events.push(...tickHazards(next, data, TICK_DT));
 
-    // 6. Immediate defeat checks
+    // 7. Immediate defeat checks
     const defeatEvents = checkImmediateDefeatConditions(next);
     if (defeatEvents.length > 0) {
       events.push(...defeatEvents);
       break;
     }
 
-    // 7. Scheduled incidents (may transition to 'incident_call' and auto-pause)
+    // 8. Scheduled incidents
     const incEvents = checkScheduledIncidents(next, data);
     if (incEvents.length > 0) {
       events.push(...incEvents);
       break;
     }
 
-    // 8. Month rollover & quarterly checks
+    // 9. Month rollover, quarterly review, and quarterly AI agent drift
     if (next.monthProgress >= 1 - 1e-6) {
       events.push(...completeMonth(next, data));
       if (next.phase !== 'running') break;
@@ -320,9 +398,7 @@ export function step(state, dtSeconds) {
 }
 
 /**
- * Pure Selection-IS-Preview helper for Top Strip & Room Floor highlighting.
- * @param {object} state
- * @param {object} action
+ * Pure Selection-IS-Preview helper for Top/Side Report & Room highlighting.
  */
 export function getPreview(state, action) {
   const data = getData(state);
@@ -336,41 +412,95 @@ export function getPreview(state, action) {
     return previewStaffSelection(state, action.staffId, data);
   }
 
-  if (action.type === 'BUY_CAPEX') {
-    const up = data.capexById.get(action.upgradeId);
+  if (action.type === 'BUY_TECH' || action.type === 'BUY_CAPEX') {
+    const nodeId = action.nodeId ?? action.upgradeId;
+    const up = data.capexById.get(nodeId);
     if (!up) {
-      return { valid: false, reason: 'Unknown CapEx upgrade', cashDelta: 0, newCash: roundMoney(state.treasury.cash), monthlyBurnDelta: 0, newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow, unlocksBlueOptionLabel: '' };
+      return {
+        valid: false,
+        reason: 'Unknown tech node',
+        cashDelta: 0,
+        newCash: roundMoney(state.treasury.cash),
+        monthlyBurnDelta: 0,
+        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
+        deploySeconds: 0,
+        willPauseForHuman: false,
+        missingPrereqs: [],
+        unlocksBlueOptionLabel: null,
+      };
     }
     const owned = hasOwnedUpgrade(state, up.id);
-    if (owned) {
-      return { valid: false, reason: 'Already owned', cashDelta: 0, newCash: roundMoney(state.treasury.cash), monthlyBurnDelta: 0, newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow, unlocksBlueOptionLabel: up.unlocksBlueOptionLabel };
-    }
+    const deploying = isDeployingUpgrade(state, up.id);
+    const missingPrereqs = (up.requires || []).filter((reqId) => !hasOwnedUpgrade(state, reqId));
+    const humansInRoom = countStationedHumans(state, up.department);
+    const activeSlotsUsed = (state.departments[up.department]?.deployments || []).length;
+    const willPauseForHuman = humansInRoom === 0 || activeSlotsUsed >= humansInRoom;
     const affordable = state.treasury.cash >= up.capexCost;
     const burnDelta = -(up.monthlyUpkeep || 0);
+
+    let valid = true;
+    let reason = willPauseForHuman
+      ? humansInRoom === 0
+        ? 'Will pause (needs a Human in room)'
+        : 'Queues behind active deployment'
+      : `Deploys in ${up.deploySeconds || 15}s`;
+
+    if (owned) {
+      valid = false;
+      reason = 'Already deployed';
+    } else if (deploying) {
+      valid = false;
+      reason = 'Already deploying';
+    } else if (missingPrereqs.length > 0) {
+      valid = false;
+      reason = 'Prerequisite required';
+    } else if (!affordable) {
+      valid = false;
+      reason = `Short $${(up.capexCost - roundMoney(state.treasury.cash)).toLocaleString()}`;
+    }
+
     return {
-      valid: affordable,
-      reason: affordable ? 'Ready to build' : `Short $${(up.capexCost - roundMoney(state.treasury.cash)).toLocaleString()}`,
-      cashDelta: -up.capexCost,
-      newCash: roundMoney(state.treasury.cash - up.capexCost),
-      monthlyBurnDelta: burnDelta,
-      newNetMonthlyCashFlow: roundMoney(currentTotals.netMonthlyCashFlow + burnDelta),
-      unlocksBlueOptionLabel: up.unlocksBlueOptionLabel || '',
+      valid,
+      reason,
+      cashDelta: owned || deploying ? 0 : -up.capexCost,
+      newCash: roundMoney(state.treasury.cash + (owned || deploying ? 0 : -up.capexCost)),
+      monthlyBurnDelta: owned || deploying ? 0 : burnDelta,
+      newNetMonthlyCashFlow: roundMoney(
+        currentTotals.netMonthlyCashFlow + (owned || deploying ? 0 : burnDelta)
+      ),
+      deploySeconds: up.deploySeconds || 15,
+      willPauseForHuman,
+      missingPrereqs,
+      unlocksBlueOptionLabel: up.unlocksBlueOptionLabel || null,
     };
   }
 
   if (action.type === 'TOGGLE_OPEX') {
     const dept = state.departments[action.departmentId];
     if (!dept) {
-      return { valid: false, reason: 'Unknown department', nextActive: false, monthlyBurnDelta: 0, newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow };
+      return {
+        valid: false,
+        reason: 'Unknown department',
+        nextActive: false,
+        monthlyBurnDelta: 0,
+        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
+      };
     }
     const opex = data.opexById.get(dept.elasticOpexId);
     if (!opex) {
-      return { valid: false, reason: 'No Elastic OpEx configured', nextActive: false, monthlyBurnDelta: 0, newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow };
+      return {
+        valid: false,
+        reason: 'No Elastic OpEx configured',
+        nextActive: false,
+        monthlyBurnDelta: 0,
+        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
+      };
     }
     const nextActive = typeof action.active === 'boolean' ? action.active : !dept.elasticOpexActive;
     const discount = clamp(state.modifiers.elasticOpexDiscount || 0, 0, 0.5);
     const effectiveBurn = roundMoney(opex.monthlyBurn * (1 - discount));
-    const monthlyBurnDelta = nextActive === dept.elasticOpexActive ? 0 : nextActive ? -effectiveBurn : effectiveBurn;
+    const monthlyBurnDelta =
+      nextActive === dept.elasticOpexActive ? 0 : nextActive ? -effectiveBurn : effectiveBurn;
     return {
       valid: true,
       reason: nextActive ? `Enable ${opex.shortName}` : `Pause ${opex.shortName}`,
@@ -380,20 +510,96 @@ export function getPreview(state, action) {
     };
   }
 
+  if (action.type === 'HIRE_CANDIDATE') {
+    const cand = (state.hr?.candidates || []).find((c) => c.id === action.candidateId);
+    if (!cand) {
+      return {
+        valid: false,
+        reason: 'Candidate not found',
+        cashDelta: 0,
+        newCash: roundMoney(state.treasury.cash),
+        monthlyBurnDelta: 0,
+        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
+        targetRoom: action.targetRoom || null,
+        candidateName: '',
+        skills: null,
+      };
+    }
+    const targetRoom = DEPARTMENTS.includes(action.targetRoom) ? action.targetRoom : 'dev';
+    const affordable = state.treasury.cash >= cand.hireFee;
+    const burnDelta = -cand.monthlySalary;
+    return {
+      valid: affordable,
+      reason: affordable
+        ? `Hire ${cand.name} → ${targetRoom.toUpperCase()}`
+        : `Short $${(cand.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
+      cashDelta: -cand.hireFee,
+      newCash: roundMoney(state.treasury.cash - cand.hireFee),
+      monthlyBurnDelta: burnDelta,
+      newNetMonthlyCashFlow: roundMoney(currentTotals.netMonthlyCashFlow + burnDelta),
+      targetRoom,
+      candidateName: cand.name,
+      skills: { ...cand.skills },
+    };
+  }
+
+  if (action.type === 'DEPLOY_AGENT') {
+    const model = data.agentById.get(action.modelId);
+    if (!model) {
+      return {
+        valid: false,
+        reason: 'Unknown AI Agent model',
+        cashDelta: 0,
+        newCash: roundMoney(state.treasury.cash),
+        monthlyBurnDelta: 0,
+        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
+        aiRiskPerMonth: 0,
+        targetRoom: action.targetRoom || null,
+        modelName: '',
+      };
+    }
+    const targetRoom = DEPARTMENTS.includes(action.targetRoom) ? action.targetRoom : 'dev';
+    const affordable = state.treasury.cash >= model.setupCost;
+    const burnDelta = -model.monthlyCompute;
+    return {
+      valid: affordable,
+      reason: affordable
+        ? `Deploy ${model.shortName} → ${targetRoom.toUpperCase()}`
+        : `Short $${(model.setupCost - roundMoney(state.treasury.cash)).toLocaleString()}`,
+      cashDelta: -model.setupCost,
+      newCash: roundMoney(state.treasury.cash - model.setupCost),
+      monthlyBurnDelta: burnDelta,
+      newNetMonthlyCashFlow: roundMoney(currentTotals.netMonthlyCashFlow + burnDelta),
+      aiRiskPerMonth: model.aiRiskPerMonth,
+      targetRoom,
+      modelName: model.name,
+    };
+  }
+
   if (action.type === 'HIRE_STAFF') {
     const arch = data.archetypeByRole.get(action.role);
     if (!arch) {
-      return { valid: false, reason: 'Unknown staff role', cashDelta: 0, newCash: roundMoney(state.treasury.cash), monthlyBurnDelta: 0, newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow, role: action.role, targetRoom: null };
+      return {
+        valid: false,
+        reason: 'Unknown staff role',
+        cashDelta: 0,
+        newCash: roundMoney(state.treasury.cash),
+        monthlyBurnDelta: 0,
+        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
+        role: action.role,
+        targetRoom: null,
+      };
     }
-    const targetRoom =
-      DEPARTMENTS.includes(action.departmentId)
-        ? action.departmentId
-        : arch.homeRoom || 'dev';
+    const targetRoom = DEPARTMENTS.includes(action.departmentId)
+      ? action.departmentId
+      : arch.homeRoom || 'dev';
     const affordable = state.treasury.cash >= arch.hireFee;
     const burnDelta = -arch.monthlySalary;
     return {
       valid: affordable,
-      reason: affordable ? `Hire ${arch.shortLabel}` : `Short $${(arch.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
+      reason: affordable
+        ? `Hire ${arch.shortLabel}`
+        : `Short $${(arch.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
       cashDelta: -arch.hireFee,
       newCash: roundMoney(state.treasury.cash - arch.hireFee),
       monthlyBurnDelta: burnDelta,
@@ -408,9 +614,6 @@ export function getPreview(state, action) {
 
 /**
  * Apply an executive/player intent action.
- * @param {object} state
- * @param {object} action
- * @returns {{ state: object, events: object[] }}
  */
 export function dispatch(state, action) {
   const data = getData(state);
@@ -461,7 +664,13 @@ export function dispatch(state, action) {
       if (targetSpeed === null) {
         return reject('INVALID_SPEED', 'Speed must be 0, 1, or 2');
       }
-      if (next.phase === 'incident_call' || next.phase === 'quarterly_review' || next.phase === 'victory' || next.phase === 'defeat' || next.phase === 'title') {
+      if (
+        next.phase === 'incident_call' ||
+        next.phase === 'quarterly_review' ||
+        next.phase === 'victory' ||
+        next.phase === 'defeat' ||
+        next.phase === 'title'
+      ) {
         return reject('PHASE_LOCKED', `Cannot change speed during ${next.phase}`);
       }
       if (next.phase === 'tactical_pause' && targetSpeed > 0) {
@@ -472,16 +681,25 @@ export function dispatch(state, action) {
       break;
     }
 
+    case 'BUY_TECH':
     case 'BUY_CAPEX': {
       if (next.phase === 'victory' || next.phase === 'defeat') {
         return reject('GAME_OVER', 'Game has ended');
       }
-      const up = data.capexById.get(action.upgradeId);
+      const nodeId = action.nodeId ?? action.upgradeId;
+      const up = data.capexById.get(nodeId);
       if (!up) {
-        return reject('UNKNOWN_UPGRADE', `Unknown upgrade: ${action.upgradeId}`);
+        return reject('UNKNOWN_UPGRADE', `Unknown tech node: ${nodeId}`);
       }
       if (hasOwnedUpgrade(next, up.id)) {
-        return reject('ALREADY_OWNED', `${up.shortName} is already built`);
+        return reject('ALREADY_OWNED', `${up.shortName} is already deployed`);
+      }
+      if (isDeployingUpgrade(next, up.id)) {
+        return reject('ALREADY_DEPLOYING', `${up.shortName} is already deploying`);
+      }
+      const missingPrereqs = (up.requires || []).filter((reqId) => !hasOwnedUpgrade(next, reqId));
+      if (missingPrereqs.length > 0) {
+        return reject('MISSING_PREREQ', `Complete prerequisite tech first: ${missingPrereqs.join(', ')}`);
       }
       if (next.treasury.cash < up.capexCost) {
         return reject('INSUFFICIENT_CASH', `Need $${up.capexCost.toLocaleString()} for ${up.shortName}`);
@@ -489,22 +707,46 @@ export function dispatch(state, action) {
 
       next.treasury.cash -= up.capexCost;
       next.treasury.cumulativeSpend.capex += up.capexCost;
-      next.departments[up.department].capexOwned.push(up.id);
-      if (up.effects?.devRevenueMultiplierDelta) {
-        next.modifiers.devRevenueMultiplier = clamp(
-          next.modifiers.devRevenueMultiplier + up.effects.devRevenueMultiplierDelta,
-          0.5,
-          3.5
-        );
-      }
+      const totalSec = Math.max(2, Number(up.deploySeconds || 15));
+      const dept = next.departments[up.department];
+      dept.deployments.push({
+        nodeId: up.id,
+        name: up.name,
+        shortName: up.shortName,
+        progressSec: 0,
+        totalSec,
+        status: 'queued',
+        pausedReason: null,
+      });
+
+      const slotEvents = syncHumanDeploySlots(next);
+      const depEntry = dept.deployments.find((d) => d.nodeId === up.id);
       next.onboardingFlags.firstSpend = true;
+
+      if (depEntry.status === 'paused') {
+        pushMemo(next, `${up.shortName} paused — assign a Human to ${up.department.toUpperCase()}!`, 'warn');
+        events.push({
+          type: 'TECH_PAUSED',
+          departmentId: up.department,
+          nodeId: up.id,
+          shortName: up.shortName,
+          reason: 'needs_human',
+        });
+      } else {
+        pushMemo(next, `Deploying ${up.shortName} in ${up.department.toUpperCase()} (${totalSec}s).`, 'info');
+      }
+
       events.push({
-        type: 'CAPEX_PURCHASED',
-        upgradeId: up.id,
+        type: 'TECH_QUEUED',
+        nodeId: up.id,
         departmentId: up.department,
         cost: up.capexCost,
+        totalSec,
+        status: depEntry.status,
+        pausedReason: depEntry.pausedReason,
         name: up.name,
       });
+      events.push(...slotEvents);
       break;
     }
 
@@ -536,6 +778,190 @@ export function dispatch(state, action) {
       break;
     }
 
+    case 'HIRE_CANDIDATE': {
+      if (next.phase === 'victory' || next.phase === 'defeat') {
+        return reject('GAME_OVER', 'Game has ended');
+      }
+      if (!DEPARTMENTS.includes(action.targetRoom)) {
+        return reject('INVALID_ROOM', `Invalid department: ${action.targetRoom}`);
+      }
+      const idx = next.hr.candidates.findIndex((c) => c.id === action.candidateId);
+      if (idx === -1) {
+        return reject('CANDIDATE_NOT_FOUND', `Candidate not found: ${action.candidateId}`);
+      }
+      const cand = next.hr.candidates[idx];
+      if (next.treasury.cash < cand.hireFee) {
+        return reject('INSUFFICIENT_CASH', `Need $${cand.hireFee.toLocaleString()} to hire ${cand.name}`);
+      }
+
+      const unit = {
+        id: `st_${next.nextStaffSeq}`,
+        kind: 'human',
+        name: cand.name,
+        initials: cand.initials,
+        title: cand.title,
+        bio: cand.bio,
+        portraitId: cand.portraitId,
+        role: cand.primaryRole,
+        room: 'hr',
+        originRoom: 'hr',
+        targetRoom: action.targetRoom,
+        transitProgress: 0,
+        transitDurationSec: getTransitDuration({ kind: 'human', role: cand.primaryRole }, data),
+        skills: { ...cand.skills },
+        burnout: 0,
+        monthlySalary: cand.monthlySalary,
+        hiredMonth: next.month,
+      };
+
+      next.nextStaffSeq += 1;
+      next.treasury.cash -= cand.hireFee;
+      next.treasury.cumulativeSpend.hrFees += cand.hireFee;
+      next.staff.push(unit);
+      next.onboardingFlags.firstSpend = true;
+
+      // Replace hired candidate slot with a fresh generated candidate
+      next.hr.candidates.splice(idx, 1, generateCandidate(next, data));
+      fillHrCandidates(next, data);
+
+      pushMemo(next, `Hired ${unit.name} (${unit.title}) → walking to ${action.targetRoom.toUpperCase()}!`, 'good');
+      events.push({
+        type: 'CANDIDATE_HIRED',
+        staffId: unit.id,
+        candidateId: cand.id,
+        name: unit.name,
+        targetRoom: action.targetRoom,
+        hireFee: cand.hireFee,
+      });
+      events.push({
+        type: 'STAFF_HIRED',
+        staffId: unit.id,
+        name: unit.name,
+        role: unit.role,
+        room: action.targetRoom,
+        hireFee: cand.hireFee,
+      });
+      events.push({
+        type: 'STAFF_DISPATCHED',
+        staffId: unit.id,
+        kind: 'human',
+        name: unit.name,
+        fromRoom: 'hr',
+        targetRoom: action.targetRoom,
+        transitSec: unit.transitDurationSec,
+      });
+      break;
+    }
+
+    case 'REFRESH_CANDIDATES': {
+      if (next.phase === 'victory' || next.phase === 'defeat') {
+        return reject('GAME_OVER', 'Game has ended');
+      }
+      const fee = next.hr.refreshFee ?? HR_REFRESH_FEE;
+      if (next.treasury.cash < fee) {
+        return reject('INSUFFICIENT_CASH', `Need $${fee.toLocaleString()} to refresh HR candidates`);
+      }
+      next.treasury.cash -= fee;
+      next.treasury.cumulativeSpend.hrFees += fee;
+      next.hr.candidates = [];
+      fillHrCandidates(next, data);
+      pushMemo(next, `HR refreshed the desk with 3 new candidates (-$${Math.round(fee / 1000)}k).`, 'info');
+      events.push({ type: 'CANDIDATES_REFRESHED', fee, count: next.hr.candidates.length });
+      break;
+    }
+
+    case 'DEPLOY_AGENT': {
+      if (next.phase === 'victory' || next.phase === 'defeat') {
+        return reject('GAME_OVER', 'Game has ended');
+      }
+      if (!DEPARTMENTS.includes(action.targetRoom)) {
+        return reject('INVALID_ROOM', `Invalid department: ${action.targetRoom}`);
+      }
+      const model = data.agentById.get(action.modelId);
+      if (!model) {
+        return reject('UNKNOWN_AGENT', `Unknown AI agent model: ${action.modelId}`);
+      }
+      if (next.treasury.cash < model.setupCost) {
+        return reject('INSUFFICIENT_CASH', `Need $${model.setupCost.toLocaleString()} for ${model.shortName}`);
+      }
+
+      const existingSame = next.staff.filter((u) => u.kind === 'agent' && u.modelId === model.id).length;
+      const agentName = `${model.shortName} #${existingSame + 1}`;
+      const transitSec = round2(2.0 / Math.max(0.5, model.sprintSpeed || 1.35));
+      const unit = {
+        id: `ag_${next.nextStaffSeq}`,
+        kind: 'agent',
+        modelId: model.id,
+        name: agentName,
+        initials: 'AI',
+        title: model.name,
+        color: model.color || '#6366F1',
+        tier: model.tier || 1,
+        room: 'ai_lab',
+        originRoom: 'ai_lab',
+        targetRoom: action.targetRoom,
+        transitProgress: 0,
+        transitDurationSec: transitSec,
+        skill: round2(model.baseSkill),
+        aiRiskPerMonth: model.aiRiskPerMonth,
+        driftMin: model.driftMin,
+        driftMax: model.driftMax,
+        lastDriftDelta: 0,
+        burnout: 0,
+        monthlySalary: model.monthlyCompute,
+        monthlyCompute: model.monthlyCompute,
+        hiredMonth: next.month,
+      };
+
+      next.nextStaffSeq += 1;
+      next.treasury.cash -= model.setupCost;
+      next.treasury.cumulativeSpend.agentCompute += model.setupCost;
+      next.staff.push(unit);
+      next.onboardingFlags.firstSpend = true;
+
+      pushMemo(
+        next,
+        `Rolled out ${agentName} (${unit.skill.toFixed(2)}×) → ${action.targetRoom.toUpperCase()} (+${model.aiRiskPerMonth} Risk/mo)`,
+        'info'
+      );
+      events.push({
+        type: 'AGENT_DEPLOYED',
+        agentId: unit.id,
+        modelId: model.id,
+        name: unit.name,
+        targetRoom: action.targetRoom,
+        setupCost: model.setupCost,
+      });
+      events.push({
+        type: 'STAFF_DISPATCHED',
+        staffId: unit.id,
+        kind: 'agent',
+        name: unit.name,
+        fromRoom: 'ai_lab',
+        targetRoom: action.targetRoom,
+        transitSec,
+      });
+      break;
+    }
+
+    case 'DECOMMISSION_AGENT': {
+      if (next.phase === 'victory' || next.phase === 'defeat') {
+        return reject('GAME_OVER', 'Game has ended');
+      }
+      const idx = next.staff.findIndex((u) => u.id === action.agentId && u.kind === 'agent');
+      if (idx === -1) {
+        return reject('AGENT_NOT_FOUND', `AI Agent not found: ${action.agentId}`);
+      }
+      const [removed] = next.staff.splice(idx, 1);
+      pushMemo(next, `Decommissioned ${removed.name} (saved compute & cyber risk).`, 'info');
+      events.push({
+        type: 'AGENT_DECOMMISSIONED',
+        agentId: removed.id,
+        name: removed.name,
+      });
+      break;
+    }
+
     case 'HIRE_STAFF': {
       if (next.phase === 'victory' || next.phase === 'defeat') {
         return reject('GAME_OVER', 'Game has ended');
@@ -555,16 +981,26 @@ export function dispatch(state, action) {
         ? action.departmentId
         : arch.homeRoom || 'dev';
       const name = pickNextStaffName(next, data);
+      const skills =
+        arch.role === 'generalist'
+          ? { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }
+          : { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8, [arch.role]: 1.5 };
+
       const staffMember = {
         id: `st_${next.nextStaffSeq}`,
+        kind: 'human',
         name,
         initials: name.slice(0, 2).toUpperCase(),
+        title: arch.label,
+        bio: arch.description || '',
+        portraitId: `portrait_${(next.nextStaffSeq % 6) + 1}`,
         role: arch.role,
         room: targetRoom,
         originRoom: null,
         targetRoom: null,
         transitProgress: 0,
-        transitDurationSec: Number((2.0 / Math.max(0.5, arch.sprintSpeed || 1.0)).toFixed(2)),
+        transitDurationSec: round2(2.0 / Math.max(0.5, arch.sprintSpeed || 1.0)),
+        skills,
         burnout: 0,
         monthlySalary: arch.monthlySalary,
         hiredMonth: next.month,
@@ -572,10 +1008,10 @@ export function dispatch(state, action) {
 
       next.nextStaffSeq += 1;
       next.treasury.cash -= arch.hireFee;
-      next.treasury.cumulativeSpend.capex += 0;
-      next.treasury.cumulativeSpend.payroll += arch.hireFee;
+      next.treasury.cumulativeSpend.hrFees += arch.hireFee;
       next.staff.push(staffMember);
       next.onboardingFlags.firstSpend = true;
+      syncHumanDeploySlots(next);
 
       events.push({
         type: 'STAFF_HIRED',
@@ -598,6 +1034,7 @@ export function dispatch(state, action) {
       }
       next.onboardingFlags.firstMove = true;
       events.push(res.event);
+      events.push(...syncHumanDeploySlots(next));
       break;
     }
 
@@ -648,11 +1085,7 @@ export function dispatch(state, action) {
       }
       next.activeInitiatives.push(card.id);
       next.pendingInitiativeChoices = [];
-      next.lastBoardMemo = {
-        text: `Board approved: ${card.title}`,
-        tone: 'blue',
-        timeRemainingSec: 7,
-      };
+      pushMemo(next, `Board approved: ${card.title}`, 'info');
       next.phase = 'running';
       next.speed = 1;
       events.push({

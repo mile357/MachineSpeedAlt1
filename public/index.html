@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
-  <meta name="description" content="Machine Speed — Executive cyber & AI crisis simulation for Après Cyber, Park City.">
+  <meta name="description" content="Machine Speed — Playful 7-room executive cyber & AI simulation for Après Cyber, Park City.">
   <title>Machine Speed — AI Pets Co. (FY26)</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./styles/tokens.css">
@@ -12,31 +12,41 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Top Executive Strip (72px fixed — ALWAYS visible even during overlays) -->
-    <header id="top-strip" class="top-strip" aria-label="Executive Treasury and Board Trajectory"></header>
-
-    <!-- Center Stage: 2×2 Architectural Office Floorplan + Central Corridor Cross -->
-    <main id="stage" class="stage" aria-label="AI Pets Co. Operations Floorplan">
-      <div id="floorplan" class="floorplan-wrap">
-        <div class="corridor-h" aria-hidden="true">
-          <span class="corridor-label">CENTRAL CORRIDOR</span>
+    <!-- Left: 7-Room Fauxel-Art Living Office -->
+    <main id="office-stage" class="office-stage" aria-label="AI Pets Co. 7-Room Office">
+      <div class="office-header-bar">
+        <div class="office-brand">
+          <span>AI Pets Co.</span>
+          <span class="office-brand-tag">Park City HQ</span>
         </div>
-        <div class="corridor-v" aria-hidden="true"></div>
-        <div class="corridor-hub" aria-hidden="true"></div>
+        <div class="office-tip">Click HR, AI Lab, or Tech Tree to grow · Click any person or bot to move</div>
+      </div>
+
+      <div id="office-grid" class="office-grid">
+        <div id="support-row" class="support-row" aria-label="Support Wing"></div>
+        <div class="hallway-band" aria-hidden="true">
+          <span class="hallway-label">Main Hallway · Humans &amp; Bots</span>
+          <span class="hallway-label">FY26 Operations</span>
+        </div>
+        <div id="ops-row-top" class="ops-row-top" aria-label="Product and Security"></div>
+        <div id="ops-row-bottom" class="ops-row-bottom" aria-label="Servers and Support"></div>
         <svg id="transit-layer" class="transit-layer" aria-hidden="true"></svg>
       </div>
     </main>
 
-    <!-- Tactical Auto-Pause Floating Action Banner (leaves floorplan live & clickable) -->
+    <!-- Right: Quarterly Board Report Executive Dashboard -->
+    <aside id="quarterly-sidebar" class="report-sidebar" aria-label="Quarterly Board Report"></aside>
+
+    <!-- Tactical Auto-Pause Floating Action Banner (keeps office live & clickable) -->
     <div id="tactical-banner" class="tactical-banner hidden" role="status" aria-live="polite"></div>
 
     <!-- Transient Board Memo Toast -->
     <div id="board-memo-toast" class="board-memo-toast hidden" role="status" aria-live="polite"></div>
 
-    <!-- Overlays anchored BELOW the 72px Top Strip -->
+    <!-- Overlays anchored OVER the Office Stage (Quarterly Report remains visible!) -->
     <div id="overlay-layer" class="overlay-backdrop hidden" role="dialog" aria-modal="true"></div>
 
-    <!-- ••• Menu Popover -->
+    <!-- ••• Settings Popover -->
     <div id="menu-popover" class="menu-popover hidden" role="menu" aria-label="Executive Settings"></div>
   </div>
 
