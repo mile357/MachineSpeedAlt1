@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "capex": [
+    {
+      "id": "capex_dev_eval_harness",
+      "department": "dev",
+      "name": "AI Eval & Guardrail Harness",
+      "shortName": "Eval Harness",
+      "capexCost": 135000,
+      "monthlyUpkeep": 3000,
+      "description": "Automated red-prompt checks keep virtual pets from going rogue on release day.",
+      "effects": {
+        "aiExposureMonthlyDelta": -3,
+        "devRevenueMultiplierDelta": 0.08,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 1
+      },
+      "unlocksBlueOptionLabel": "Deterministic Guardrail Rollback"
+    },
+    {
+      "id": "capex_dev_sbom_signing",
+      "department": "dev",
+      "name": "Signed CI/CD & SBOM Pipeline",
+      "shortName": "Signed CI/CD",
+      "capexCost": 170000,
+      "monthlyUpkeep": 3500,
+      "description": "Cryptographic build provenance blocks poisoned third-party pet SDKs.",
+      "effects": {
+        "aiExposureMonthlyDelta": -2.5,
+        "devRevenueMultiplierDelta": 0.05,
+        "securityPostureMonthlyDelta": 2,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": "Verify Signatures & Block Poisoned Build"
+    },
+    {
+      "id": "capex_sec_zero_trust",
+      "department": "sec",
+      "name": "Zero-Trust Microsegmentation",
+      "shortName": "Zero Trust",
+      "capexCost": 210000,
+      "monthlyUpkeep": 4000,
+      "description": "Locks staging away from production so intrusions stay trapped in one room.",
+      "effects": {
+        "aiExposureMonthlyDelta": -2,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 4,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": "Isolate Blast Radius to One Room"
+    },
+    {
+      "id": "capex_sec_phish_keys",
+      "department": "sec",
+      "name": "Hardware FIDO2 & Treasury Approvals",
+      "shortName": "FIDO2 Keys",
+      "capexCost": 145000,
+      "monthlyUpkeep": 2500,
+      "description": "Phishing-resistant keys stop spoofed CFO approvals and OAuth consent traps.",
+      "effects": {
+        "aiExposureMonthlyDelta": -1,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 3,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 1
+      },
+      "unlocksBlueOptionLabel": "Block Spoofed Transfer & Trace Token"
+    },
+    {
+      "id": "capex_infra_immutable_backups",
+      "department": "infra",
+      "name": "Air-Gapped Immutable Backups",
+      "shortName": "Immutable Vault",
+      "capexCost": 220000,
+      "monthlyUpkeep": 4500,
+      "description": "Read-only snapshots let you tell ransomware gangs to kick rocks.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 2,
+        "systemUptimeMonthlyDelta": 2.5,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": "Refuse Ransom & Instant-Failover"
+    },
+    {
+      "id": "capex_infra_edge_waf",
+      "department": "infra",
+      "name": "Global Anycast WAF & DDoS Shield",
+      "shortName": "Anycast WAF",
+      "capexCost": 185000,
+      "monthlyUpkeep": 4000,
+      "description": "Scrubs copycat scrapers and botnet spikes before they touch your GPU fleet.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 1.5,
+        "systemUptimeMonthlyDelta": 3,
+        "customerTrustMonthlyDelta": 0
+      },
+      "unlocksBlueOptionLabel": "Absorb Botnet Surge at the Edge"
+    },
+    {
+      "id": "capex_cx_soc2_trust_center",
+      "department": "cx",
+      "name": "Automated Trust Center & Audit Vault",
+      "shortName": "Trust Center",
+      "capexCost": 155000,
+      "monthlyUpkeep": 3000,
+      "description": "Continuous compliance evidence calms regulators, parents, and board members.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.04,
+        "securityPostureMonthlyDelta": 1.5,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 3
+      },
+      "unlocksBlueOptionLabel": "Instant Evidence Pack & Board Waiver"
+    },
+    {
+      "id": "capex_cx_status_ai",
+      "department": "cx",
+      "name": "Proactive Status Hub & Triage Bot",
+      "shortName": "Status Hub",
+      "capexCost": 125000,
+      "monthlyUpkeep": 2500,
+      "description": "Transparent outage comms keep angry pet owners from canceling mid-incident.",
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 0.5,
+        "customerTrustMonthlyDelta": 3.5
+      },
+      "unlocksBlueOptionLabel": "One-Click Transparent Pet-Owner Update"
+    }
+  ],
+  "elasticOpex": [
+    {
+      "id": "opex_dev_redteam",
+      "department": "dev",
+      "name": "External AI Red-Team Audit",
+      "shortName": "Red-Team",
+      "monthlyBurn": 26000,
+      "effects": {
+        "aiExposureMonthlyDelta": -5,
+        "securityPostureMonthlyDelta": 1,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "hazardWorkMultiplier": 1.6
+      },
+      "idleHint": "Idle · -$26k/mo — Tap to pause"
+    },
+    {
+      "id": "opex_sec_ir_retainer",
+      "department": "sec",
+      "name": "Retained Incident Response Firm",
+      "shortName": "IR Retainer",
+      "monthlyBurn": 32000,
+      "effects": {
+        "aiExposureMonthlyDelta": -1,
+        "securityPostureMonthlyDelta": 5,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0,
+        "hazardWorkMultiplier": 2.0
+      },
+      "idleHint": "Idle · -$32k/mo — Tap to pause"
+    },
+    {
+      "id": "opex_infra_burst_gpu",
+      "department": "infra",
+      "name": "Burst Cloud GPU Pool",
+      "shortName": "Burst GPUs",
+      "monthlyBurn": 24000,
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 5,
+        "customerTrustMonthlyDelta": 0,
+        "devRevenueMultiplierDelta": 0.06,
+        "hazardWorkMultiplier": 1.7
+      },
+      "idleHint": "Idle · -$24k/mo — Tap to pause"
+    },
+    {
+      "id": "opex_cx_overflow_bpo",
+      "department": "cx",
+      "name": "Outsourced Overflow Support",
+      "shortName": "Overflow CX",
+      "monthlyBurn": 18000,
+      "effects": {
+        "aiExposureMonthlyDelta": 0,
+        "securityPostureMonthlyDelta": 0,
+        "systemUptimeMonthlyDelta": 0,
+        "customerTrustMonthlyDelta": 5,
+        "devRevenueMultiplierDelta": 0,
+        "hazardWorkMultiplier": 1.8
+      },
+      "idleHint": "Idle · -$18k/mo — Tap to pause"
+    }
+  ],
+  "staffArchetypes": [
+    {
+      "role": "dev",
+      "label": "Product Engineer",
+      "shortLabel": "Dev",
+      "glyph": "dev",
+      "hireFee": 30000,
+      "monthlySalary": 14000,
+      "homeMultiplier": 1.5,
+      "awayMultiplier": 0.8,
+      "sprintSpeed": 1.0,
+      "homeRoom": "dev",
+      "description": "Ships pet features (+Revenue, +Exposure). 1.5x output in Product/Dev."
+    },
+    {
+      "role": "sec",
+      "label": "Security Responder",
+      "shortLabel": "Sec",
+      "glyph": "sec",
+      "hireFee": 35000,
+      "monthlySalary": 15000,
+      "homeMultiplier": 1.5,
+      "awayMultiplier": 0.8,
+      "sprintSpeed": 1.0,
+      "homeRoom": "sec",
+      "description": "Drains AI Exposure & clears breaches. 1.5x output in Security."
+    },
+    {
+      "role": "infra",
+      "label": "Platform SRE",
+      "shortLabel": "Infra",
+      "glyph": "infra",
+      "hireFee": 32000,
+      "monthlySalary": 14500,
+      "homeMultiplier": 1.5,
+      "awayMultiplier": 0.8,
+      "sprintSpeed": 1.0,
+      "homeRoom": "infra",
+      "description": "Defends Uptime & GPU clusters. 1.5x output in Platform/Infra."
+    },
+    {
+      "role": "cx",
+      "label": "Support Lead",
+      "shortLabel": "CX",
+      "glyph": "cx",
+      "hireFee": 25000,
+      "monthlySalary": 12000,
+      "homeMultiplier": 1.5,
+      "awayMultiplier": 0.8,
+      "sprintSpeed": 1.0,
+      "homeRoom": "cx",
+      "description": "Protects Customer Trust & clears ticket floods. 1.5x output in Help Desk."
+    },
+    {
+      "role": "generalist",
+      "label": "Full-Stack Generalist",
+      "shortLabel": "Flex",
+      "glyph": "generalist",
+      "hireFee": 40000,
+      "monthlySalary": 16000,
+      "homeMultiplier": 1.0,
+      "awayMultiplier": 1.0,
+      "sprintSpeed": 1.35,
+      "homeRoom": null,
+      "description": "1.0x everywhere with 1.35x faster corridor sprint across all rooms."
+    }
+  ],
+  "starterStaff": [
+    { "id": "st_1", "name": "Alice", "initials": "AL", "role": "sec", "room": "sec", "monthlySalary": 15000 },
+    { "id": "st_2", "name": "Marcus", "initials": "MA", "role": "infra", "room": "infra", "monthlySalary": 14500 },
+    { "id": "st_3", "name": "Priya", "initials": "PR", "role": "cx", "room": "cx", "monthlySalary": 12000 }
+  ],
+  "staffNamePool": [
+    "Devon", "Sora", "Elena", "Kenji", "Maya", "Tariq",
+    "Chloe", "Nikhil", "Zoe", "Gabe", "Hana", "Leo",
+    "Rina", "Owen", "Nadia", "Samir"
+  ]
+}

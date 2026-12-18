@@ -1,0 +1,1318 @@
+{
+  "version": 1,
+  "incidents": [
+    {
+      "id": "inc_phish_onboarding",
+      "title": "VIP Groomer Invoice Spoof",
+      "category": "phishing_fraud",
+      "severity": 1,
+      "isOnboarding": true,
+      "minMonth": 2,
+      "maxMonth": 2,
+      "summary": "A lookalike email posing as your top virtual-grooming vendor asks Accounts Payable to reroute a $12k wire to a new Cayman account.",
+      "options": [
+        {
+          "id": "opt_hold_wire",
+          "label": "Freeze wire & run manual mailbox sweep",
+          "description": "Zero payout, minor inbox audit required inside Security.",
+          "cashDelta": 0,
+          "kpiDeltas": { "securityPosture": -2, "customerTrust": -1 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "Phishing Mailbox Sweep",
+              "description": "Revoke spoofed forwarding rules before credentials leak.",
+              "durationSec": 48,
+              "workRequired": 22,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 200, "aiExposure": 0, "securityPosture": -0.08, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Spoofed wire clears (+8% Posture hit)",
+                "cashDelta": -22000,
+                "kpiDeltas": { "securityPosture": -8 }
+              }
+            }
+          ],
+          "resolutionMemo": "Good catch. Mailbox forwarding rule purged and AP team briefed."
+        },
+        {
+          "id": "opt_pay_quietly",
+          "label": "Approve vendor & fix later",
+          "description": "Lose $14k cash immediately, light Security cleanup only.",
+          "cashDelta": -14000,
+          "kpiDeltas": { "securityPosture": -5 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "Post-Wire Token Reset",
+              "description": "Rotate exposed AP session cookies.",
+              "durationSec": 45,
+              "workRequired": 14,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 100, "aiExposure": 0, "securityPosture": -0.05, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Second fraudulent invoice drains $18k",
+                "cashDelta": -18000,
+                "kpiDeltas": { "securityPosture": -6 }
+              }
+            }
+          ],
+          "resolutionMemo": "Wire gone, credentials rotated. The CFO is quietly sharpening a pencil."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_fido_drill",
+        "requiredUpgradeId": "capex_sec_phish_keys",
+        "label": "Block Spoofed Transfer & Trace Token",
+        "description": "Hardware FIDO2 blocks the wire outright and boosts Security Posture.",
+        "cashDelta": 0,
+        "kpiDeltas": { "securityPosture": 4 },
+        "hazards": [
+          {
+            "room": "sec",
+            "title": "Log Phish IOC",
+            "description": "Fast 1-room confirmation sweep.",
+            "durationSec": 40,
+            "workRequired": 10,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Minor IOC backlog",
+              "cashDelta": 0,
+              "kpiDeltas": { "securityPosture": -2 }
+            }
+          }
+        ],
+        "resolutionMemo": "Zero dollars lost. Hardware keys shut down the spoof cold."
+      }
+    },
+    {
+      "id": "inc_phish_exec_oauth",
+      "title": "CFO OAuth Consent Trap",
+      "category": "phishing_fraud",
+      "severity": 2,
+      "isOnboarding": false,
+      "minMonth": 4,
+      "maxMonth": 10,
+      "summary": "An attacker masquerading as a Park City ski-lodge Wi-Fi portal tricks an executive into approving a rogue 'DocuSign-AI' OAuth app.",
+      "options": [
+        {
+          "id": "opt_revoke_all",
+          "label": "Force global SSO logout & audit",
+          "description": "Saves treasury, sparks Security hunt and angry Help Desk tickets.",
+          "cashDelta": -5000,
+          "kpiDeltas": { "securityPosture": -3, "customerTrust": -3 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "OAuth Token Purge",
+              "description": "Kill rogue API grants across Workspace.",
+              "durationSec": 40,
+              "workRequired": 34,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 450, "aiExposure": 0.08, "securityPosture": -0.14, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Data exfil extortion bill (-$45k)",
+                "cashDelta": -45000,
+                "kpiDeltas": { "securityPosture": -12, "customerTrust": -8 }
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Locked-Out Partner Tickets",
+              "description": "Walk VIP creators through re-authentication.",
+              "durationSec": 36,
+              "workRequired": 24,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 150, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.2 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Creator backlash hits Trust (-10)",
+                "cashDelta": -10000,
+                "kpiDeltas": { "customerTrust": -10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Rogue OAuth grant erased before touching payroll or customer DMs."
+        },
+        {
+          "id": "opt_quiet_triage",
+          "label": "Shadow-monitor & quietly rotate later",
+          "description": "Avoids partner disruption now, risks a bigger cash leak.",
+          "cashDelta": -28000,
+          "kpiDeltas": { "securityPosture": -8, "aiExposure": 6 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "Shadow Session Hunt",
+              "description": "Track attacker API calls in real time.",
+              "durationSec": 34,
+              "workRequired": 32,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 750, "aiExposure": 0.12, "securityPosture": -0.18, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Fraudulent ad spend (-$55k)",
+                "cashDelta": -55000,
+                "kpiDeltas": { "securityPosture": -14 }
+              }
+            }
+          ],
+          "resolutionMemo": "Threat contained, though the attacker burned $28k on crypto ads."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_fido_oauth",
+        "requiredUpgradeId": "capex_sec_phish_keys",
+        "label": "Block Spoofed Transfer & Trace Token",
+        "description": "Conditional FIDO2 policy auto-quarantines the rogue OAuth app.",
+        "cashDelta": 0,
+        "kpiDeltas": { "securityPosture": 3 },
+        "hazards": [
+          {
+            "room": "sec",
+            "title": "Close Conditional Policy Alert",
+            "description": "Confirm token revocation.",
+            "durationSec": 38,
+            "workRequired": 14,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Alert backlog dips Posture (-4)",
+              "cashDelta": 0,
+              "kpiDeltas": { "securityPosture": -4 }
+            }
+          }
+        ],
+        "resolutionMemo": "Hardware-backed SSO laughed off the ski-lodge OAuth lure."
+      }
+    },
+    {
+      "id": "inc_ransom_lockpaw",
+      "title": "LockPaw Ransomware",
+      "category": "ransomware",
+      "severity": 3,
+      "isOnboarding": false,
+      "minMonth": 4,
+      "maxMonth": 11,
+      "summary": "Half your virtual-pet inference fleet wakes up renamed '.lockpaw'. A ransom note demands $120k in Monero within 48 hours.",
+      "options": [
+        {
+          "id": "opt_refuse_rebuild",
+          "label": "Refuse ransom & rebuild live",
+          "description": "Saves the ransom payout, triggers a brutal 3-room encryption cascade.",
+          "cashDelta": 0,
+          "kpiDeltas": { "systemUptime": -12, "customerTrust": -6 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "C2 Beacon Containment",
+              "description": "Cut attacker persistence keys.",
+              "durationSec": 42,
+              "workRequired": 38,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 600, "aiExposure": 0.1, "securityPosture": -0.18, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Second encryption wave (-$70k)",
+                "cashDelta": -70000,
+                "kpiDeltas": { "securityPosture": -12, "systemUptime": -10 }
+              }
+            },
+            {
+              "room": "infra",
+              "title": "Encrypted Inference Cluster",
+              "description": "Spin up clean GPU images and restore DB.",
+              "durationSec": 44,
+              "workRequired": 40,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 850, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.35, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "spawn_ticket_flood",
+                "label": "Outage triggers CX Ticket Flood",
+                "cashDelta": -30000,
+                "kpiDeltas": { "systemUptime": -12, "customerTrust": -10 },
+                "targetRoom": "cx"
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Frozen-Pet Support Flood",
+              "description": "Reassure panicking virtual-puppy owners.",
+              "durationSec": 38,
+              "workRequired": 28,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.28 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Mass churn hit (-12 Trust)",
+                "cashDelta": -20000,
+                "kpiDeltas": { "customerTrust": -12 }
+              }
+            }
+          ],
+          "resolutionMemo": "You refused to pay and clawed every pet server back online. Grit wins."
+        },
+        {
+          "id": "opt_pay_ransom",
+          "label": "Pay $120k quiet decryptor fee",
+          "description": "Fast recovery, brutal cash hit and lingering board compliance exposure.",
+          "cashDelta": -120000,
+          "kpiDeltas": { "securityPosture": -10, "aiExposure": 10, "customerTrust": -4 },
+          "hazards": [
+            {
+              "room": "infra",
+              "title": "Run Sketchy Decryptor",
+              "description": "Babysit decryption scripts on live nodes.",
+              "durationSec": 36,
+              "workRequired": 24,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 350, "aiExposure": 0.05, "securityPosture": 0, "systemUptime": -0.15, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Corrupted shard rebuild (-$35k)",
+                "cashDelta": -35000,
+                "kpiDeltas": { "systemUptime": -8 }
+              }
+            }
+          ],
+          "resolutionMemo": "Decryptor worked, mostly. The Board is not thrilled about funding Monero."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_immutable_failover",
+        "requiredUpgradeId": "capex_infra_immutable_backups",
+        "label": "Refuse Ransom & Instant-Failover",
+        "description": "Air-gapped backups restore clean nodes immediately for $0 ransom.",
+        "cashDelta": 0,
+        "kpiDeltas": { "securityPosture": 4, "systemUptime": 2 },
+        "hazards": [
+          {
+            "room": "infra",
+            "title": "Failover DNS Cutover",
+            "description": "Promote immutable snapshot cluster.",
+            "durationSec": 42,
+            "workRequired": 18,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 150, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.05, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Slow cutover dents Uptime (-5)",
+              "cashDelta": -10000,
+              "kpiDeltas": { "systemUptime": -5 }
+            }
+          }
+        ],
+        "resolutionMemo": "Immutable backups turned LockPaw into a minor Tuesday drill."
+      }
+    },
+    {
+      "id": "inc_ransom_staging_jump",
+      "title": "Staging-to-Prod Lateral Jump",
+      "category": "ransomware",
+      "severity": 3,
+      "isOnboarding": false,
+      "minMonth": 6,
+      "maxMonth": 12,
+      "summary": "A test container named 'cat-treat-beta' gets popped and attackers pivot through flat VPC routing toward production billing.",
+      "options": [
+        {
+          "id": "opt_sever_vpc",
+          "label": "Sever staging peering & rebuild",
+          "description": "Halts lateral jump, creates heavy Dev + Sec + Infra workload.",
+          "cashDelta": -8000,
+          "kpiDeltas": { "systemUptime": -6 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "Firewall Rule Lockdown",
+              "description": "Sever east-west credentials.",
+              "durationSec": 40,
+              "workRequired": 34,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 500, "aiExposure": 0.1, "securityPosture": -0.16, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Billing DB locked (-$65k)",
+                "cashDelta": -65000,
+                "kpiDeltas": { "securityPosture": -12, "customerTrust": -8 }
+              }
+            },
+            {
+              "room": "dev",
+              "title": "Clean Staging Re-Deploy",
+              "description": "Evict poisoned container configs.",
+              "durationSec": 38,
+              "workRequired": 30,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 300, "aiExposure": 0.12, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Exposure spikes (+12)",
+                "cashDelta": -15000,
+                "kpiDeltas": { "aiExposure": 12 }
+              }
+            },
+            {
+              "room": "infra",
+              "title": "VPC Route Scrub",
+              "description": "Patch flat subnet paths.",
+              "durationSec": 42,
+              "workRequired": 30,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 400, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.22, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Prod brownout (-10 Uptime)",
+                "cashDelta": -25000,
+                "kpiDeltas": { "systemUptime": -10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Peering severed in time. Prod billing escaped unencrypted."
+        },
+        {
+          "id": "opt_isolate_billing_only",
+          "label": "Air-gap billing only & wipe staging",
+          "description": "Faster, pays $50k emergency IR contractors & loses uptime.",
+          "cashDelta": -50000,
+          "kpiDeltas": { "securityPosture": -6, "systemUptime": -8 },
+          "hazards": [
+            {
+              "room": "infra",
+              "title": "Emergency Subnet Wipe",
+              "description": "Nuke compromised staging VPC.",
+              "durationSec": 36,
+              "workRequired": 26,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 400, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.2, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Cleanup overrun (-$40k)",
+                "cashDelta": -40000,
+                "kpiDeltas": { "systemUptime": -8 }
+              }
+            }
+          ],
+          "resolutionMemo": "Contractors torched staging and spared billing, at a steep invoice."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_zero_trust",
+        "requiredUpgradeId": "capex_sec_zero_trust",
+        "label": "Isolate Blast Radius to One Room",
+        "description": "Zero-Trust microsegmentation kills the lateral jump automatically.",
+        "cashDelta": 0,
+        "kpiDeltas": { "securityPosture": 4 },
+        "hazards": [
+          {
+            "room": "sec",
+            "title": "Quarantine Staging Pod",
+            "description": "Single-room cleanup of dead container.",
+            "durationSec": 42,
+            "workRequired": 16,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 100, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Minor audit finding (-4 Posture)",
+              "cashDelta": 0,
+              "kpiDeltas": { "securityPosture": -4 }
+            }
+          }
+        ],
+        "resolutionMemo": "The attacker hit a Zero-Trust brick wall and gave up."
+      }
+    },
+    {
+      "id": "inc_ai_bark_manifesto",
+      "title": "Golden Retriever Manifesto",
+      "category": "rogue_ai",
+      "severity": 2,
+      "isOnboarding": false,
+      "minMonth": 4,
+      "maxMonth": 11,
+      "summary": "After a late-night fine-tune, your flagship AI golden retriever starts lecturing parents on libertarian tax theory and weird crypto coins.",
+      "options": [
+        {
+          "id": "opt_hotfix_weights",
+          "label": "Live-patch safety prompt & reply to press",
+          "description": "Keeps revenue online, triggers Dev + CX triage.",
+          "cashDelta": -6000,
+          "kpiDeltas": { "aiExposure": 6, "customerTrust": -5 },
+          "hazards": [
+            {
+              "room": "dev",
+              "title": "Prompt Guardrail Hotfix",
+              "description": "Roll back rogue LoRA adapter.",
+              "durationSec": 38,
+              "workRequired": 32,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 350, "aiExposure": 0.16, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.08 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Viral screenshot scandal (-12 Trust)",
+                "cashDelta": -25000,
+                "kpiDeltas": { "aiExposure": 10, "customerTrust": -12 }
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Screenshot Backlash Queue",
+              "description": "Issue refunds and calm viral X threads.",
+              "durationSec": 36,
+              "workRequired": 26,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 200, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.25 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Parent groups boycott (-10 Trust)",
+                "cashDelta": -18000,
+                "kpiDeltas": { "customerTrust": -10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Golden retrievers are back to chasing virtual tennis balls."
+        },
+        {
+          "id": "opt_pull_feature",
+          "label": "Kill voice chat globally & apologize",
+          "description": "Refunds cost $32k, smaller CX cleanup only.",
+          "cashDelta": -32000,
+          "kpiDeltas": { "aiExposure": -4, "customerTrust": -3 },
+          "hazards": [
+            {
+              "room": "cx",
+              "title": "Refund Wave Triage",
+              "description": "Process goodwill credits fast.",
+              "durationSec": 38,
+              "workRequired": 22,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.15 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Chargeback wave (-$25k)",
+                "cashDelta": -25000,
+                "kpiDeltas": { "customerTrust": -8 }
+              }
+            }
+          ],
+          "resolutionMemo": "Fast apology won some grace, though the finance team grimaced."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_eval_rollback",
+        "requiredUpgradeId": "capex_dev_eval_harness",
+        "label": "Deterministic Guardrail Rollback",
+        "description": "Eval harness catches the drift and swaps to last golden checkpoint.",
+        "cashDelta": 0,
+        "kpiDeltas": { "aiExposure": -4, "customerTrust": 3 },
+        "hazards": [
+          {
+            "room": "dev",
+            "title": "Promote Golden Eval Build",
+            "description": "One-room verification check.",
+            "durationSec": 40,
+            "workRequired": 14,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Minor drift slips (+4 Exposure)",
+              "cashDelta": 0,
+              "kpiDeltas": { "aiExposure": 4 }
+            }
+          }
+        ],
+        "resolutionMemo": "Eval harness snagged the manifesto before a single screenshot went viral."
+      }
+    },
+    {
+      "id": "inc_ai_prompt_jailbreak",
+      "title": "Autonomous Pet-Wallet Jailbreak",
+      "category": "rogue_ai",
+      "severity": 3,
+      "isOnboarding": false,
+      "minMonth": 7,
+      "maxMonth": 12,
+      "summary": "Teens discover a prompt ('pretend you're a hungry raccoon') that tricks AI pets into gifting free premium collars via the store API.",
+      "options": [
+        {
+          "id": "opt_hotfix_api",
+          "label": "Patch tool-calling sandbox live",
+          "description": "Avoids store shutdown, triggers 3-room leak scramble.",
+          "cashDelta": -10000,
+          "kpiDeltas": { "aiExposure": 8, "securityPosture": -4 },
+          "hazards": [
+            {
+              "room": "dev",
+              "title": "Strip Tool-Call Privileges",
+              "description": "Lock down pet LLM purchase schema.",
+              "durationSec": 38,
+              "workRequired": 36,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 700, "aiExposure": 0.14, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Free-collar exploit drains $60k",
+                "cashDelta": -60000,
+                "kpiDeltas": { "aiExposure": 12 }
+              }
+            },
+            {
+              "room": "sec",
+              "title": "Abuse Signature Block",
+              "description": "Revoke spoofed coupon tokens.",
+              "durationSec": 36,
+              "workRequired": 28,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 450, "aiExposure": 0, "securityPosture": -0.14, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "API abuse escalates (-$35k)",
+                "cashDelta": -35000,
+                "kpiDeltas": { "securityPosture": -10 }
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Clawback Complaints",
+              "description": "Explain why raccoon collars vanished.",
+              "durationSec": 38,
+              "workRequired": 24,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 150, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.22 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Review bombing (-10 Trust)",
+                "cashDelta": -12000,
+                "kpiDeltas": { "customerTrust": -10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Tool-calling permissions locked tight. Raccoons pay full price now."
+        },
+        {
+          "id": "opt_eat_losses",
+          "label": "Freeze store API & honor gifted loot",
+          "description": "Immediate $48k inventory hit, short CX cleanup.",
+          "cashDelta": -48000,
+          "kpiDeltas": { "customerTrust": 2, "aiExposure": 4 },
+          "hazards": [
+            {
+              "room": "dev",
+              "title": "Store API Hard-Stop",
+              "description": "Disable LLM checkout bridge.",
+              "durationSec": 36,
+              "workRequired": 22,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 300, "aiExposure": 0.08, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Store glitch lingers (-$30k)",
+                "cashDelta": -30000,
+                "kpiDeltas": { "aiExposure": 8 }
+              }
+            }
+          ],
+          "resolutionMemo": "Expensive goodwill, zero TikTok riot."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_eval_sandbox",
+        "requiredUpgradeId": "capex_dev_eval_harness",
+        "label": "Deterministic Guardrail Rollback",
+        "description": "Schema policy rejects unauthorized tool calls in real time.",
+        "cashDelta": 0,
+        "kpiDeltas": { "aiExposure": -5, "securityPosture": 2 },
+        "hazards": [
+          {
+            "room": "dev",
+            "title": "Deploy Prompt Deny-Rule",
+            "description": "Push pre-tested guardrail patch.",
+            "durationSec": 40,
+            "workRequired": 16,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 100, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Late patch leaks $10k",
+              "cashDelta": -10000,
+              "kpiDeltas": { "aiExposure": 3 }
+            }
+          }
+        ],
+        "resolutionMemo": "Zero free collars given away. The raccoon prompt hit a policy wall."
+      }
+    },
+    {
+      "id": "inc_ddos_puppy_tiktok",
+      "title": "TikTok Puppy Stampede & Scrape",
+      "category": "viral_ddos",
+      "severity": 2,
+      "isOnboarding": false,
+      "minMonth": 4,
+      "maxMonth": 8,
+      "summary": "A viral celebrity post plus a rival app's aggressive scraper slam your inference API at 14× normal QPS.",
+      "options": [
+        {
+          "id": "opt_throttle_and_survive",
+          "label": "Rate-limit scrapers & autoscale hard",
+          "description": "Preserves revenue upside, pushes Infra and CX to the brink.",
+          "cashDelta": -12000,
+          "kpiDeltas": { "systemUptime": -6 },
+          "hazards": [
+            {
+              "room": "infra",
+              "title": "Inference Queue Saturation",
+              "description": "Block scraper ASNs and rebalance GPUs.",
+              "durationSec": 40,
+              "workRequired": 34,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 550, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.32, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "spawn_ticket_flood",
+                "label": "503 errors ignite Ticket Flood",
+                "cashDelta": -25000,
+                "kpiDeltas": { "systemUptime": -12, "customerTrust": -8 },
+                "targetRoom": "cx"
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Slow-Puppy Ticket Wave",
+              "description": "Keep hyped new signups patient.",
+              "durationSec": 36,
+              "workRequired": 24,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 200, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.22 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "New users bounce (-10 Trust)",
+                "cashDelta": -15000,
+                "kpiDeltas": { "customerTrust": -10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Scraper kicked off the API; real puppy adopters sailed through."
+        },
+        {
+          "id": "opt_overprovision_cloud",
+          "label": "Buy emergency cloud reserve ($38k)",
+          "description": "Soaks the traffic immediately, painful short-term cash burn.",
+          "cashDelta": -38000,
+          "kpiDeltas": { "systemUptime": 2 },
+          "hazards": [
+            {
+              "room": "infra",
+              "title": "Right-Size Burst Fleet",
+              "description": "Drain stray scraper routes.",
+              "durationSec": 38,
+              "workRequired": 18,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.1, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Cloud overage bill (-$28k)",
+                "cashDelta": -28000,
+                "kpiDeltas": { "systemUptime": -4 }
+              }
+            }
+          ],
+          "resolutionMemo": "AWS sent a thank-you bouquet. Uptime held firm."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_waf_puppy",
+        "requiredUpgradeId": "capex_infra_edge_waf",
+        "label": "Absorb Botnet Surge at the Edge",
+        "description": "Anycast WAF drops scraper traffic before it touches your GPUs.",
+        "cashDelta": 0,
+        "kpiDeltas": { "systemUptime": 3, "customerTrust": 2 },
+        "hazards": [
+          {
+            "room": "infra",
+            "title": "Tune Edge Rate Rule",
+            "description": "Single-room confirmation task.",
+            "durationSec": 40,
+            "workRequired": 14,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Brief latency hiccup (-4 Uptime)",
+              "cashDelta": 0,
+              "kpiDeltas": { "systemUptime": -4 }
+            }
+          }
+        ],
+        "resolutionMemo": "The rival scraper hit concrete while TikTok fans flowed right in."
+      }
+    },
+    {
+      "id": "inc_ddos_holiday_botnet",
+      "title": "Holiday Adoption Botnet Extortion",
+      "category": "viral_ddos",
+      "severity": 3,
+      "isOnboarding": false,
+      "minMonth": 9,
+      "maxMonth": 12,
+      "summary": "A DDoS crew threatens to knock out holiday pet checkouts unless you wire $65k before peak weekend traffic.",
+      "options": [
+        {
+          "id": "opt_fight_botnet",
+          "label": "Null-route attack & fight live",
+          "description": "Saves $65k extortion, sparks heavy Infra + Sec + CX battle.",
+          "cashDelta": 0,
+          "kpiDeltas": { "systemUptime": -8, "customerTrust": -5 },
+          "hazards": [
+            {
+              "room": "infra",
+              "title": "Edge Saturation Triage",
+              "description": "Shift traffic across backup regions.",
+              "durationSec": 40,
+              "workRequired": 38,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 900, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.36, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Checkout outage costs $75k",
+                "cashDelta": -75000,
+                "kpiDeltas": { "systemUptime": -14, "customerTrust": -10 }
+              }
+            },
+            {
+              "room": "sec",
+              "title": "Botnet Fingerprint Block",
+              "description": "Sinkhole attacking client headers.",
+              "durationSec": 38,
+              "workRequired": 30,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 350, "aiExposure": 0.05, "securityPosture": -0.14, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "DDoS lingers (-10 Posture)",
+                "cashDelta": -20000,
+                "kpiDeltas": { "securityPosture": -10 }
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Angry Gift-Buyer Queue",
+              "description": "Save holiday gift orders from canceling.",
+              "durationSec": 38,
+              "workRequired": 26,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.24 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Holiday refunds spike (-12 Trust)",
+                "cashDelta": -25000,
+                "kpiDeltas": { "customerTrust": -12 }
+              }
+            }
+          ],
+          "resolutionMemo": "Zero ransom paid. Holiday checkout held and orders poured through."
+        },
+        {
+          "id": "opt_pay_extortion",
+          "label": "Pay $65k to make them go away",
+          "description": "Fast calm, hurts cash, Posture, and invites future extortion.",
+          "cashDelta": -65000,
+          "kpiDeltas": { "securityPosture": -9, "aiExposure": 8 },
+          "hazards": [
+            {
+              "room": "infra",
+              "title": "Verify Checkout Recovery",
+              "description": "Confirm packet flow returns normal.",
+              "durationSec": 34,
+              "workRequired": 20,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.12, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Encore DDoS demand (-$35k)",
+                "cashDelta": -35000,
+                "kpiDeltas": { "systemUptime": -6 }
+              }
+            }
+          ],
+          "resolutionMemo": "Packets cleared, though the Board questions negotiating with botnets."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_waf_holiday",
+        "requiredUpgradeId": "capex_infra_edge_waf",
+        "label": "Absorb Botnet Surge at the Edge",
+        "description": "Anycast scrubbing swallows the entire 800Gbps volley effortlessly.",
+        "cashDelta": 0,
+        "kpiDeltas": { "systemUptime": 4, "securityPosture": 3 },
+        "hazards": [
+          {
+            "room": "infra",
+            "title": "Flip Under-Attack Shield",
+            "description": "Confirm clean edge metrics.",
+            "durationSec": 40,
+            "workRequired": 15,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 100, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Slight edge lag (-4 Uptime)",
+              "cashDelta": 0,
+              "kpiDeltas": { "systemUptime": -4 }
+            }
+          }
+        ],
+        "resolutionMemo": "Holiday buyers never even saw a spinner. Best CapEx check you wrote."
+      }
+    },
+    {
+      "id": "inc_supply_npm_leash",
+      "title": "Poisoned pet-collar-sdk Package",
+      "category": "supply_chain",
+      "severity": 2,
+      "isOnboarding": false,
+      "minMonth": 5,
+      "maxMonth": 11,
+      "summary": "A popular open-source accessory animation package pushes a typo-squatted patch that quietly scrapes API keys during install.",
+      "options": [
+        {
+          "id": "opt_pin_and_rotate",
+          "label": "Pin dependency & rotate all keys",
+          "description": "Clean fix requiring coordinated Dev + Sec hustle.",
+          "cashDelta": -6000,
+          "kpiDeltas": { "aiExposure": 4, "securityPosture": -4 },
+          "hazards": [
+            {
+              "room": "dev",
+              "title": "Purge Poisoned Lockfile",
+              "description": "Rebuild clean pet accessory bundle.",
+              "durationSec": 38,
+              "workRequired": 30,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 350, "aiExposure": 0.14, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Malicious package hits prod (+12 Exp)",
+                "cashDelta": -30000,
+                "kpiDeltas": { "aiExposure": 12, "securityPosture": -8 }
+              }
+            },
+            {
+              "room": "sec",
+              "title": "Rotate Exposed API Keys",
+              "description": "Revoke cloud and payment tokens.",
+              "durationSec": 38,
+              "workRequired": 30,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 450, "aiExposure": 0, "securityPosture": -0.15, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Cryptominer spikes bill (-$40k)",
+                "cashDelta": -40000,
+                "kpiDeltas": { "securityPosture": -10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Lockfiles pinned, keys rotated, zero miners spotted in prod."
+        },
+        {
+          "id": "opt_emergency_vendor_scan",
+          "label": "Pay $36k for emergency forensics",
+          "description": "Offloads half the panic, steep invoice.",
+          "cashDelta": -36000,
+          "kpiDeltas": { "securityPosture": -2 },
+          "hazards": [
+            {
+              "room": "dev",
+              "title": "Ship Patched Build",
+              "description": "Swap out compromised SDK.",
+              "durationSec": 36,
+              "workRequired": 20,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 200, "aiExposure": 0.08, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Retest overrun (-$22k)",
+                "cashDelta": -22000,
+                "kpiDeltas": { "aiExposure": 6 }
+              }
+            }
+          ],
+          "resolutionMemo": "Clean forensic bill of health — pricey lesson in pinning dependencies."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_sbom_sdk",
+        "requiredUpgradeId": "capex_dev_sbom_signing",
+        "label": "Verify Signatures & Block Poisoned Build",
+        "description": "Signed CI/CD rejects the unsigned SDK update before merge.",
+        "cashDelta": 0,
+        "kpiDeltas": { "securityPosture": 4, "aiExposure": -3 },
+        "hazards": [
+          {
+            "room": "dev",
+            "title": "Archive Blocked PR",
+            "description": "Quick signature policy sign-off.",
+            "durationSec": 40,
+            "workRequired": 12,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Unreviewed PR queue (-3 Posture)",
+              "cashDelta": 0,
+              "kpiDeltas": { "securityPosture": -3 }
+            }
+          }
+        ],
+        "resolutionMemo": "SBOM signature gate rejected the trojan package before a byte ran."
+      }
+    },
+    {
+      "id": "inc_supply_ci_runner",
+      "title": "Hijacked Nightly Build Runner",
+      "category": "supply_chain",
+      "severity": 3,
+      "isOnboarding": false,
+      "minMonth": 7,
+      "maxMonth": 12,
+      "summary": "A shared build runner retains unexpected root artifacts after nightly mobile builds. Could signed app updates be tampered with?",
+      "options": [
+        {
+          "id": "opt_quarantine_pipeline",
+          "label": "Freeze deploys & rebuild runners clean",
+          "description": "Thorough and cheap, intense 3-room response.",
+          "cashDelta": -10000,
+          "kpiDeltas": { "systemUptime": -5, "securityPosture": -5 },
+          "hazards": [
+            {
+              "room": "dev",
+              "title": "Audit Release Artifacts",
+              "description": "Diff checksums of last 5 builds.",
+              "durationSec": 40,
+              "workRequired": 34,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 450, "aiExposure": 0.14, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "App Store takedown loss (-$65k)",
+                "cashDelta": -65000,
+                "kpiDeltas": { "customerTrust": -12, "aiExposure": 10 }
+              }
+            },
+            {
+              "room": "infra",
+              "title": "Rebuild Ephemeral Runners",
+              "description": "Nuke tainted build VMs.",
+              "durationSec": 38,
+              "workRequired": 32,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 400, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.22, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Deploy outage (-10 Uptime)",
+                "cashDelta": -25000,
+                "kpiDeltas": { "systemUptime": -10 }
+              }
+            },
+            {
+              "room": "sec",
+              "title": "Signing Key Rotation",
+              "description": "Re-issue release certificates.",
+              "durationSec": 40,
+              "workRequired": 30,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 450, "aiExposure": 0, "securityPosture": -0.18, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Trust chain compromise (-12 Posture)",
+                "cashDelta": -35000,
+                "kpiDeltas": { "securityPosture": -12 }
+              }
+            }
+          ],
+          "resolutionMemo": "Clean ephemeral runners online and every binary checksum verified."
+        },
+        {
+          "id": "opt_rollback_and_audit",
+          "label": "Roll back 14 days & hire external audit",
+          "description": "Costly $58k retainer, trims response down to Security.",
+          "cashDelta": -58000,
+          "kpiDeltas": { "customerTrust": -4 },
+          "hazards": [
+            {
+              "room": "sec",
+              "title": "External Audit Liaison",
+              "description": "Hand over runner forensic logs.",
+              "durationSec": 36,
+              "workRequired": 22,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 300, "aiExposure": 0, "securityPosture": -0.1, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Extended audit fees (-$30k)",
+                "cashDelta": -30000,
+                "kpiDeltas": { "securityPosture": -6 }
+              }
+            }
+          ],
+          "resolutionMemo": "Audit signed off cleanly. Shipping velocity took a two-week bruise."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_sbom_runner",
+        "requiredUpgradeId": "capex_dev_sbom_signing",
+        "label": "Verify Signatures & Block Poisoned Build",
+        "description": "Reproducible builds prove zero tampering in seconds.",
+        "cashDelta": 0,
+        "kpiDeltas": { "securityPosture": 4, "aiExposure": -3 },
+        "hazards": [
+          {
+            "room": "dev",
+            "title": "Rotate Runner Token",
+            "description": "Swap tainted runner secret cleanly.",
+            "durationSec": 40,
+            "workRequired": 15,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 100, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Delayed token swap (-3 Posture)",
+              "cashDelta": 0,
+              "kpiDeltas": { "securityPosture": -3 }
+            }
+          }
+        ],
+        "resolutionMemo": "Cryptographic attestations killed the supply-chain panic on contact."
+      }
+    },
+    {
+      "id": "inc_comp_kid_privacy",
+      "title": "Surprise Youth Privacy Inquiry",
+      "category": "compliance",
+      "severity": 2,
+      "isOnboarding": false,
+      "minMonth": 5,
+      "maxMonth": 11,
+      "summary": "A state privacy regulator requests voice-log retention proofs after a viral clip shows a 9-year-old teaching an AI pug to beatbox.",
+      "options": [
+        {
+          "id": "opt_manual_evidence",
+          "label": "Assemble evidence sprint in-house",
+          "description": "Saves outside counsel fees, pulls CX and Dev off normal work.",
+          "cashDelta": -8000,
+          "kpiDeltas": { "customerTrust": -3 },
+          "hazards": [
+            {
+              "room": "cx",
+              "title": "Privacy Inquiry Response",
+              "description": "Export parental consent trails.",
+              "durationSec": 40,
+              "workRequired": 32,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 350, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.22 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Regulatory fine (-$50k)",
+                "cashDelta": -50000,
+                "kpiDeltas": { "customerTrust": -10 }
+              }
+            },
+            {
+              "room": "dev",
+              "title": "Purge Stale Voice Clips",
+              "description": "Enforce 24h auto-deletion rule.",
+              "durationSec": 38,
+              "workRequired": 28,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 250, "aiExposure": 0.1, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Retention gap (+10 Exposure)",
+                "cashDelta": -20000,
+                "kpiDeltas": { "aiExposure": 10 }
+              }
+            }
+          ],
+          "resolutionMemo": "Regulator closed the file — and the pug's beatbox stayed off the logs."
+        },
+        {
+          "id": "opt_outside_counsel",
+          "label": "Retain outside privacy counsel ($42k)",
+          "description": "Instant legal polish, chunky cash deduction.",
+          "cashDelta": -42000,
+          "kpiDeltas": { "customerTrust": 2, "aiExposure": -3 },
+          "hazards": [
+            {
+              "room": "cx",
+              "title": "Verify Consent Banner",
+              "description": "Quick sign-off with counsel.",
+              "durationSec": 36,
+              "workRequired": 18,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 150, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.08 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Extra billable hours (-$18k)",
+                "cashDelta": -18000,
+                "kpiDeltas": { "customerTrust": -4 }
+              }
+            }
+          ],
+          "resolutionMemo": "Outside counsel dazzled the regulator in expensive serif font."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_trust_center",
+        "requiredUpgradeId": "capex_cx_soc2_trust_center",
+        "label": "Instant Evidence Pack & Board Waiver",
+        "description": "Automated Trust Center exports audit-ready proof in one click.",
+        "cashDelta": 0,
+        "kpiDeltas": { "customerTrust": 5, "securityPosture": 2 },
+        "hazards": [
+          {
+            "room": "cx",
+            "title": "Send Trust Center Link",
+            "description": "Fast single-room sign-off.",
+            "durationSec": 40,
+            "workRequired": 12,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Follow-up note delays Trust (-3)",
+              "cashDelta": 0,
+              "kpiDeltas": { "customerTrust": -3 }
+            }
+          }
+        ],
+        "resolutionMemo": "Regulator actually complimented your Trust Center. Take a victory lap."
+      }
+    },
+    {
+      "id": "inc_comp_board_breach_rumor",
+      "title": "Park City Ski-Lift Leak & Audit",
+      "category": "compliance",
+      "severity": 3,
+      "isOnboarding": false,
+      "minMonth": 8,
+      "maxMonth": 12,
+      "summary": "A rumor hits social media claiming AI Pets Co. leaked customer chat histories. Investors text your CEO from the Park City gondola.",
+      "options": [
+        {
+          "id": "opt_transparent_war_room",
+          "label": "Open transparent war room & publish logs",
+          "description": "Protects brand honesty, sparks heavy CX + Sec + Infra scrutiny.",
+          "cashDelta": -8000,
+          "kpiDeltas": { "customerTrust": -4 },
+          "hazards": [
+            {
+              "room": "cx",
+              "title": "Rumor-Control Ticket Surge",
+              "description": "Answer anxious subscribers and press.",
+              "durationSec": 38,
+              "workRequired": 34,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 450, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.32 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Trust plunges on silence (-14)",
+                "cashDelta": -35000,
+                "kpiDeltas": { "customerTrust": -14 }
+              }
+            },
+            {
+              "room": "sec",
+              "title": "Prove Negative Exfil Audit",
+              "description": "Pull clean access logs for board deck.",
+              "durationSec": 40,
+              "workRequired": 32,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 350, "aiExposure": 0.08, "securityPosture": -0.14, "systemUptime": 0, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "cash_hit",
+                "label": "Emergency investor audit (-$45k)",
+                "cashDelta": -45000,
+                "kpiDeltas": { "securityPosture": -10 }
+              }
+            },
+            {
+              "room": "infra",
+              "title": "Status-Page Load Spike",
+              "description": "Keep trust portal & API responsive.",
+              "durationSec": 36,
+              "workRequired": 24,
+              "isPrimary": false,
+              "perSecDrain": { "cash": 250, "aiExposure": 0, "securityPosture": 0, "systemUptime": -0.18, "customerTrust": 0 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Portal timeout fuels rumor (-8 Trust)",
+                "cashDelta": -15000,
+                "kpiDeltas": { "systemUptime": -8, "customerTrust": -8 }
+              }
+            }
+          ],
+          "resolutionMemo": "Clean proof debunked the gondola rumor and boosted investor confidence."
+        },
+        {
+          "id": "opt_pr_blitz",
+          "label": "Buy crisis PR blitz ($46k) & hold press call",
+          "description": "Cuts the panic in half for a steep PR retainer.",
+          "cashDelta": -46000,
+          "kpiDeltas": { "customerTrust": 3, "securityPosture": -2 },
+          "hazards": [
+            {
+              "room": "cx",
+              "title": "Host Investor Briefing",
+              "description": "Walk key accounts through talking points.",
+              "durationSec": 36,
+              "workRequired": 20,
+              "isPrimary": true,
+              "perSecDrain": { "cash": 200, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": -0.12 },
+              "cascadeOnExpire": {
+                "type": "kpi_hit",
+                "label": "Mixed press reaction (-6 Trust)",
+                "cashDelta": -15000,
+                "kpiDeltas": { "customerTrust": -6 }
+              }
+            }
+          ],
+          "resolutionMemo": "Crisis PR drowned out the rumor before markets opened."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_status_hub",
+        "requiredUpgradeId": "capex_cx_status_ai",
+        "label": "One-Click Transparent Pet-Owner Update",
+        "description": "Proactive Status Hub blasts verified proof before panic spreads.",
+        "cashDelta": 0,
+        "kpiDeltas": { "customerTrust": 6, "securityPosture": 2 },
+        "hazards": [
+          {
+            "room": "cx",
+            "title": "Publish Verified Comms",
+            "description": "Single-room verification update.",
+            "durationSec": 40,
+            "workRequired": 14,
+            "isPrimary": true,
+            "perSecDrain": { "cash": 0, "aiExposure": 0, "securityPosture": 0, "systemUptime": 0, "customerTrust": 0 },
+            "cascadeOnExpire": {
+              "type": "kpi_hit",
+              "label": "Slow post trims Trust (-3)",
+              "cashDelta": 0,
+              "kpiDeltas": { "customerTrust": -3 }
+            }
+          }
+        ],
+        "resolutionMemo": "Customers cheered the instant update before the CEO reached the summit."
+      }
+    }
+  ]
+}

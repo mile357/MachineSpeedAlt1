@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
+  <meta name="description" content="Machine Speed — Executive cyber & AI crisis simulation for Après Cyber, Park City.">
+  <title>Machine Speed — AI Pets Co. (FY26)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <link rel="stylesheet" href="./styles/layout.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Executive Strip (72px fixed — ALWAYS visible even during overlays) -->
+    <header id="top-strip" class="top-strip" aria-label="Executive Treasury and Board Trajectory"></header>
+
+    <!-- Center Stage: 2×2 Architectural Office Floorplan + Central Corridor Cross -->
+    <main id="stage" class="stage" aria-label="AI Pets Co. Operations Floorplan">
+      <div id="floorplan" class="floorplan-wrap">
+        <div class="corridor-h" aria-hidden="true">
+          <span class="corridor-label">CENTRAL CORRIDOR</span>
+        </div>
+        <div class="corridor-v" aria-hidden="true"></div>
+        <div class="corridor-hub" aria-hidden="true"></div>
+        <svg id="transit-layer" class="transit-layer" aria-hidden="true"></svg>
+      </div>
+    </main>
+
+    <!-- Tactical Auto-Pause Floating Action Banner (leaves floorplan live & clickable) -->
+    <div id="tactical-banner" class="tactical-banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- Transient Board Memo Toast -->
+    <div id="board-memo-toast" class="board-memo-toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Overlays anchored BELOW the 72px Top Strip -->
+    <div id="overlay-layer" class="overlay-backdrop hidden" role="dialog" aria-modal="true"></div>
+
+    <!-- ••• Menu Popover -->
+    <div id="menu-popover" class="menu-popover hidden" role="menu" aria-label="Executive Settings"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# Exclude SoftwarePrinter operating framework from MachineSpeedAlt1
+SoftwarePrinter/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Dependencies & caches
+node_modules/
+__pycache__/
+*.pyc
+.cache/
+
+# Environment & secrets
+.env
+.env.*
+
+# Logs & temporary test artifacts
+*.log
+npm-debug.log*
+coverage/
+tmp/
+.tmp/
+screenshots/
+*.png.tmp

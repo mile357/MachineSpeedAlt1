@@ -1,0 +1,138 @@
+/* Machine Speed — Design System Tokens
+ * Alpine Executive Daylight (default) + Dark Slate ([data-theme="dark"])
+ * All text/surface semantic pairs verified >= 4.8:1 WCAG AA contrast.
+ */
+
+:root {
+  /* Typography */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Radii & Spacing */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --top-strip-height: 72px;
+  --corridor-size: 24px;
+  --stage-pad: 12px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-med: 220ms;
+
+  /* Alpine Executive Daylight Palette */
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-alt: #F1F5F9;
+  --bg-corridor: #E2E8F0;
+  --corridor-line: #94A3B8;
+  --border-subtle: #E2E8F0;
+  --border-default: #CBD5E1;
+  --border-strong: #64748B;
+
+  --ink-primary: #0F172A;      /* 17.85:1 on #FFFFFF */
+  --ink-secondary: #334155;    /* 10.35:1 on #FFFFFF */
+  --ink-muted: #475569;        /*  7.58:1 on #FFFFFF */
+  --ink-inverse: #FFFFFF;
+
+  /* Invariant Semantic Colors (WCAG AA >= 4.8:1 + shape redundancy) */
+  --emerald: #047857;          /* 5.48:1 on #FFFFFF */
+  --emerald-bg: #ECFDF5;       /* #047857 on #ECFDF5 = 5.18:1 */
+  --emerald-border: #6EE7B7;
+
+  --amber: #B45309;            /* 5.02:1 on #FFFFFF */
+  --amber-text: #92400E;       /* 7.09:1 on #FEF3C7 / 6.79:1 on #FFFBEB */
+  --amber-bg: #FFFBEB;
+  --amber-border: #FCD34D;
+
+  --crimson: #B91C1C;          /* 6.47:1 on #FFFFFF */
+  --crimson-bg: #FEF2F2;       /* #B91C1C on #FEF2F2 = 5.88:1 */
+  --crimson-border: #FCA5A5;
+
+  --cobalt: #1D4ED8;           /* 6.70:1 on #FFFFFF */
+  --cobalt-bg: #EFF6FF;        /* #1D4ED8 on #EFF6FF = 6.08:1 */
+  --cobalt-border: #93C5FD;
+
+  /* Room Accents (neutral architectural tones that never collide with semantics) */
+  --room-floor: #F8FAFC;
+  --room-floor-dot: #CBD5E1;
+  --room-header-bg: #FFFFFF;
+  --room-dock-bg: #F8FAFC;
+
+  /* Shadows (quiet, architectural) */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-overlay: 0 18px 42px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
+  --scrim: rgba(15, 23, 42, 0.42);
+
+  /* Sparkline */
+  --spark-grid: #E2E8F0;
+  --spark-target: #475569;
+  --spark-actual: #047857;
+  --spark-actual-neg: #B91C1C;
+  --spark-playhead: #1D4ED8;
+
+  /* AI Pets Viewport */
+  --pets-sky: #EFF6FF;
+  --pets-ground: #DCFCE7;
+  --pets-border: #BFDBFE;
+  --pets-sky-alert: #FEF2F2;
+  --pets-ground-alert: #FEE2E2;
+  --pets-border-alert: #FCA5A5;
+}
+
+:root[data-theme="dark"] {
+  --bg-canvas: #0B1120;
+  --bg-surface: #111827;
+  --bg-surface-alt: #1E293B;
+  --bg-corridor: #0F172A;
+  --corridor-line: #475569;
+  --border-subtle: #1E293B;
+  --border-default: #334155;
+  --border-strong: #64748B;
+
+  --ink-primary: #F8FAFC;      /* 17.0:1 on #111827 */
+  --ink-secondary: #CBD5E1;    /* 11.7:1 on #111827 */
+  --ink-muted: #94A3B8;        /*  6.7:1 on #111827 */
+  --ink-inverse: #0F172A;
+
+  --emerald: #34D399;          /* 9.2:1 on #111827 */
+  --emerald-bg: #064E3B;       /* #34D399 on #064E3B = 5.9:1 */
+  --emerald-border: #059669;
+
+  --amber: #FBBF24;            /* 11.1:1 on #111827 */
+  --amber-text: #FCD34D;       /*  9.8:1 on #451A03 */
+  --amber-bg: #451A03;
+  --amber-border: #D97706;
+
+  --crimson: #F87171;          /* 6.6:1 on #111827 */
+  --crimson-bg: #450A0A;       /* #F87171 on #450A0A = 5.7:1 */
+  --crimson-border: #DC2626;
+
+  --cobalt: #60A5FA;           /* 7.0:1 on #111827 */
+  --cobalt-bg: #172554;        /* #60A5FA on #172554 = 5.5:1 */
+  --cobalt-border: #2563EB;
+
+  --room-floor: #0F172A;
+  --room-floor-dot: #334155;
+  --room-header-bg: #111827;
+  --room-dock-bg: #0F172A;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(148, 163, 184, 0.14);
+  --scrim: rgba(2, 6, 23, 0.68);
+
+  --spark-grid: #1E293B;
+  --spark-target: #94A3B8;
+  --spark-actual: #34D399;
+  --spark-actual-neg: #F87171;
+  --spark-playhead: #60A5FA;
+
+  --pets-sky: #172554;
+  --pets-ground: #064E3B;
+  --pets-border: #1E3A8A;
+  --pets-sky-alert: #450A0A;
+  --pets-ground-alert: #7F1D1D;
+  --pets-border-alert: #B91C1C;
+}

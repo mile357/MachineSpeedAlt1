@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "fiscalYear": "FY26",
+  "baseMonthlyRevenue": 100000,
+  "monthDurationSec": 78,
+  "months": [
+    {
+      "month": 1,
+      "quarter": 1,
+      "label": "Jan",
+      "seasonalMultiplier": 0.78,
+      "targetProfit": 16000,
+      "surgeActive": false,
+      "surgeDepartments": [],
+      "milestoneIcon": "",
+      "milestoneLabel": "Post-Holiday Reset",
+      "boardNote": "Q1 churn dip after December puppy returns. Keep burn lean."
+    },
+    {
+      "month": 2,
+      "quarter": 1,
+      "label": "Feb",
+      "seasonalMultiplier": 0.86,
+      "targetProfit": 22000,
+      "surgeActive": false,
+      "surgeDepartments": [],
+      "milestoneIcon": "",
+      "milestoneLabel": "Quiet Runway",
+      "boardNote": "Board expects your first security drill before spring traffic."
+    },
+    {
+      "month": 3,
+      "quarter": 1,
+      "label": "Mar",
+      "seasonalMultiplier": 0.96,
+      "targetProfit": 30000,
+      "surgeActive": false,
+      "surgeDepartments": [],
+      "milestoneIcon": "Q1",
+      "milestoneLabel": "Q1 Board Close",
+      "boardNote": "End-of-quarter profit check & Q1 Strategic Initiative draft."
+    },
+    {
+      "month": 4,
+      "quarter": 2,
+      "label": "Apr",
+      "seasonalMultiplier": 1.35,
+      "targetProfit": 54000,
+      "surgeActive": true,
+      "surgeDepartments": ["infra", "cx"],
+      "milestoneIcon": "🐶",
+      "milestoneLabel": "Viral Puppy Surge",
+      "boardNote": "A talking corgi reel just hit 40M views on TikTok. Hold uptime!"
+    },
+    {
+      "month": 5,
+      "quarter": 2,
+      "label": "May",
+      "seasonalMultiplier": 1.65,
+      "targetProfit": 76000,
+      "surgeActive": true,
+      "surgeDepartments": ["infra", "cx", "dev"],
+      "milestoneIcon": "🐶",
+      "milestoneLabel": "Peak Meme Wave",
+      "boardNote": "Influencers are livestreaming virtual Shiba weddings nonstop."
+    },
+    {
+      "month": 6,
+      "quarter": 2,
+      "label": "Jun",
+      "seasonalMultiplier": 1.48,
+      "targetProfit": 64000,
+      "surgeActive": false,
+      "surgeDepartments": [],
+      "milestoneIcon": "Q2",
+      "milestoneLabel": "Q2 Board Close",
+      "boardNote": "Surge cools slightly — remember to pause idle Elastic OpEx."
+    },
+    {
+      "month": 7,
+      "quarter": 3,
+      "label": "Jul",
+      "seasonalMultiplier": 1.32,
+      "targetProfit": 52000,
+      "surgeActive": false,
+      "surgeDepartments": [],
+      "milestoneIcon": "",
+      "milestoneLabel": "Summer Plateau",
+      "boardNote": "Steady subscribers; threat actors start eyeing your growth."
+    },
+    {
+      "month": 8,
+      "quarter": 3,
+      "label": "Aug",
+      "seasonalMultiplier": 1.38,
+      "targetProfit": 58000,
+      "surgeActive": true,
+      "surgeDepartments": ["sec"],
+      "milestoneIcon": "📋",
+      "milestoneLabel": "Board Offsite Scrutiny",
+      "boardNote": "Board member asked at a Park City chairlift if we're 'SOC2-ish.'"
+    },
+    {
+      "month": 9,
+      "quarter": 3,
+      "label": "Sep",
+      "seasonalMultiplier": 1.46,
+      "targetProfit": 66000,
+      "surgeActive": false,
+      "surgeDepartments": [],
+      "milestoneIcon": "Q3",
+      "milestoneLabel": "Q3 Board Close",
+      "boardNote": "Final strategic bet before the Q4 Holiday Adoption Frenzy."
+    },
+    {
+      "month": 10,
+      "quarter": 4,
+      "label": "Oct",
+      "seasonalMultiplier": 1.68,
+      "targetProfit": 82000,
+      "surgeActive": true,
+      "surgeDepartments": ["dev", "infra"],
+      "milestoneIcon": "",
+      "milestoneLabel": "Spooky Pet Drop",
+      "boardNote": "Pre-holiday ramp begins. New vampire kitten skins ship fast."
+    },
+    {
+      "month": 11,
+      "quarter": 4,
+      "label": "Nov",
+      "seasonalMultiplier": 2.02,
+      "targetProfit": 108000,
+      "surgeActive": true,
+      "surgeDepartments": ["infra", "cx", "sec"],
+      "milestoneIcon": "🛍",
+      "milestoneLabel": "Black Friday Drop",
+      "boardNote": "Checkout queues surge while botnets hunt gift-card keys."
+    },
+    {
+      "month": 12,
+      "quarter": 4,
+      "label": "Dec",
+      "seasonalMultiplier": 2.38,
+      "targetProfit": 132000,
+      "surgeActive": true,
+      "surgeDepartments": ["infra", "cx", "sec"],
+      "milestoneIcon": "🎄",
+      "milestoneLabel": "Holiday Frenzy",
+      "boardNote": "Finish strong and balanced — Q4 strip-mining tanks Valuation."
+    }
+  ],
+  "quarters": [
+    {
+      "quarter": 1,
+      "months": [1, 2, 3],
+      "targetProfit": 68000,
+      "headline": "Q1 Board Check-In: Post-Holiday Discipline"
+    },
+    {
+      "quarter": 2,
+      "months": [4, 5, 6],
+      "targetProfit": 194000,
+      "headline": "Q2 Board Check-In: Surviving the Puppy Surge"
+    },
+    {
+      "quarter": 3,
+      "months": [7, 8, 9],
+      "targetProfit": 176000,
+      "headline": "Q3 Board Check-In: Park City Audit Scrutiny"
+    },
+    {
+      "quarter": 4,
+      "months": [10, 11, 12],
+      "targetProfit": 322000,
+      "headline": "FY26 Final Valuation: Holiday Frenzy Verdict"
+    }
+  ]
+}
