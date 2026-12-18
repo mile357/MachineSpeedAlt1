@@ -178,6 +178,12 @@ button:focus-visible,
   height: 100%;
   display: block;
   user-select: none;
+  image-rendering: pixelated;
+}
+
+.building-bitmap {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 /* Clickable SVG Elements */
@@ -263,11 +269,41 @@ button:focus-visible,
   :root:not([data-reduce-motion="true"]) .anim-radar {
     animation: radarPulse 2.2s ease-in-out infinite;
   }
+  :root:not([data-reduce-motion="true"]) .anim-radar-sweep {
+    animation: radarSweep 3.2s linear infinite;
+  }
   :root:not([data-reduce-motion="true"]) .anim-wrench {
     animation: wrenchTilt 1.2s ease-in-out infinite;
     transform-box: fill-box;
     transform-origin: center;
   }
+  :root:not([data-reduce-motion="true"]) .anim-stride-a {
+    animation: strideA 0.36s steps(2, start) infinite;
+  }
+  :root:not([data-reduce-motion="true"]) .anim-stride-b {
+    animation: strideB 0.36s steps(2, start) infinite;
+  }
+  :root:not([data-reduce-motion="true"]) .anim-flame {
+    animation: flameFlicker 0.45s steps(2, start) infinite;
+  }
+}
+
+@keyframes radarSweep {
+  0% { transform: translateX(0); opacity: 0.9; }
+  85% { transform: translateX(160px); opacity: 0.9; }
+  100% { transform: translateX(160px); opacity: 0; }
+}
+@keyframes strideA {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes strideB {
+  0% { transform: translateY(-2px); }
+  50% { transform: translateY(0); }
+}
+@keyframes flameFlicker {
+  0% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 
 @keyframes ledBlink {

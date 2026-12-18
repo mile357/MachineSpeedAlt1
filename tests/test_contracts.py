@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import struct
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -37,6 +38,8 @@ VALID_CATEGORIES = {
 }
 
 EXPECTED_ASSETS = [
+    "building_daylight.png",
+    "building_dark.png",
     "room_hr.jpg",
     "room_conference.jpg",
     "room_dev.jpg",
@@ -51,6 +54,11 @@ EXPECTED_ASSETS = [
     "portrait_5.jpg",
     "portrait_6.jpg",
 ]
+
+EXPECTED_BUILDING_PNGS = {
+    "building_daylight.png": (920, 760),
+    "building_dark.png": (920, 760),
+}
 
 
 def load_json(name: str) -> dict:
@@ -249,6 +257,22 @@ class TestDataContracts(unittest.TestCase):
             self.assertGreater(path.stat().st_size, 0, f"Empty fauxel asset: {path}")
         if missing_svgs:
             self.skipTest(f"Pending @ui SVG assets: {', '.join(missing_svgs)}")
+
+    def test_building_png_headers_and_dimensions(self) -> None:
+        png_sig = b"\x89PNG\r\n\x1a\n"
+        for fname, (exp_w, exp_h) in EXPECTED_BUILDING_PNGS.items():
+            path = ASSETS_DIR / fname
+            self.assertTrue(path.exists(), f"Missing building PNG: {path}")
+            data = path.read_bytes()
+            self.assertGreater(len(data), 24, f"Truncated PNG: {path}")
+            self.assertEqual(data[:8], png_sig, f"Invalid PNG signature: {fname}")
+            self.assertEqual(data[12:16], b"IHDR", f"Missing IHDR chunk: {fname}")
+            width, height = struct.unpack(">II", data[16:24])
+            self.assertEqual(
+                (width, height),
+                (exp_w, exp_h),
+                f"{fname} dimensions {width}x{height} != {exp_w}x{exp_h}",
+            )
 
 
 class TestEnginePurity(unittest.TestCase):

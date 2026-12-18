@@ -30,11 +30,15 @@
     - Cobalt `#1D4ED8` (`✦`) — Tech Tree Blue Option unlock / AI Agent highlight
 
 ### 1.1 Office Rendering & Fauxel-Art Asset Paths
-- **Unified Architectural Floorplan**: The 7-room office (`hr`, `conference`, `ai_lab`, `dev`, `sec`, `infra`, `cx`) is rendered as **ONE continuous close-to-top-down fauxel architectural SVG building** with shared walls, open doorways, a continuous Main Hallway (horizontal corridor + vertical center spine), and station-interacting characters (`seated_desk`, `standing_whiteboard`, `standing_server`, `standing_radar`, etc.). There is NO redundant bottom person/agent chip bar — each character appears once inside the office and is directly clickable (`>= 48×48px` hit target).
+- **Unified Shaded Fauxel Pixel-Art Building**: The 7-room office (`hr`, `conference`, `ai_lab`, `dev`, `sec`, `infra`, `cx`) renders over **ONE continuous close-to-top-down pixel-art building PNG** inside the `920×760` SVG (`image-rendering: pixelated;`, `230×190` virtual grid upscaled `4×` nearest-neighbor):
+  - `public/assets/building_daylight.png` (Alpine Executive Daylight)
+  - `public/assets/building_dark.png` (Dark Slate evening office with warm desk/pod/monitor glows)
+  - Regenerated deterministically via `python3 scripts/generate_building_art.py` (pure Python 3 stdlib `zlib`+`struct`, zero pip deps).
+  - Shared walls, open doorways onto a continuous T-shaped Main Hallway, and station-interacting 3-tone SVG pixel sprites (`shape-rendering="crispEdges"`), ambient animations (steam, server LEDs, radar sweep, pod eyes, hazard flames), and **zero redundant bottom person/agent chip bars** (`>= 48×48px` unit hit targets).
 - **HR Candidate Portraits** (`public/assets/`, relative paths, zero CDN):
   - Logical IDs `portrait_1`..`portrait_6` resolve to `portrait_1.jpg`, `portrait_5.jpg`, `portrait_6.jpg` (Nano Banana `.jpg`) and `portrait_2.svg`, `portrait_3.svg`, `portrait_4.svg` (crisp fauxel `.svg`).
   - `candidates.json -> portraitPools` pairs female portraits (`portrait_1`, `portrait_3`, `portrait_6`) and male portraits (`portrait_2`, `portrait_4`, `portrait_5`) with matching name lists.
-- **Legacy Room Backdrop Assets** (`public/assets/room_*.{jpg,svg}`): Retained on disk as optional/reference fauxel assets (`room_hr.jpg`, `room_conference.jpg`, `room_dev.jpg`, `room_sec.jpg`, `room_infra.jpg`, `room_cx.jpg`, `room_ailab.svg`).
+- **Legacy Room Backdrop Assets** (`public/assets/room_*.{jpg,svg}`): Retained on disk as reference fauxel assets (`room_hr.jpg`, `room_conference.jpg`, `room_dev.jpg`, `room_sec.jpg`, `room_infra.jpg`, `room_cx.jpg`, `room_ailab.svg`).
 
 ---
 
