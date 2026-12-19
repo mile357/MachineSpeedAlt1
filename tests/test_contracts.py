@@ -2,7 +2,7 @@
 
 Zero dependencies (Python stdlib unittest only).
 Validates:
-- All 6 public/src/data/*.json packs (fiscalCalendar, upgrades, agents, candidates, incidents, initiatives)
+- All 7 public/src/data/*.json packs (fiscalCalendar, upgrades, agents, candidates, incidents, initiatives, barks)
 - 20 Tech Tree nodes (4 x uniform 2-2-1 diamond DAGs) + valid requires[] + deploySeconds
 - Referential integrity of every blueOption.requiredUpgradeId -> upgrades.json capex IDs
 - Fauxel art asset existence matching docs/CONTRACTS.md §1.1 (.jpg + .svg)
@@ -86,6 +86,7 @@ class TestDataContracts(unittest.TestCase):
         cls.candidates = load_json("candidates.json")
         cls.incidents = load_json("incidents.json")
         cls.initiatives = load_json("initiatives.json")
+        cls.barks = load_json("barks.json")
 
     def test_fiscal_calendar_shape_and_quarter_sums(self) -> None:
         months = self.calendar["months"]
@@ -391,6 +392,48 @@ class TestDataContracts(unittest.TestCase):
                 self.assertTrue(card.get("title"))
                 self.assertTrue(card.get("costLabel"))
                 self.assertTrue(card.get("benefitLabel"))
+
+    def test_barks_pack_has_100_unique_entries(self) -> None:
+        barks = self.barks.get("barks", [])
+        self.assertGreaterEqual(len(barks), 100, f"Expected >= 100 barks, got {len(barks)}")
+
+        valid_voices = {"human", "agent", "office"}
+        seen_ids: set[str] = set()
+        seen_texts: set[str] = set()
+        voice_counts = {v: 0 for v in valid_voices}
+
+        for entry in barks:
+            bark_id = entry.get("id")
+            self.assertTrue(bark_id, "Every bark must have a non-empty id")
+            self.assertNotIn(bark_id, seen_ids, f"Duplicate bark id: {bark_id}")
+            seen_ids.add(bark_id)
+
+            voice = entry.get("voice")
+            self.assertIn(voice, valid_voices, f"Invalid voice '{voice}' on {bark_id}")
+            voice_counts[voice] += 1
+
+            raw_text = entry.get("text")
+            self.assertIsInstance(raw_text, str, f"Bark text must be a string on {bark_id}")
+            trimmed = raw_text.strip()
+            self.assertTrue(trimmed, f"Bark text must be non-empty on {bark_id}")
+            self.assertLessEqual(
+                len(trimmed),
+                140,
+                f"Bark {bark_id} text exceeds 140 chars ({len(trimmed)}): {trimmed}",
+            )
+            norm = trimmed.lower()
+            self.assertNotIn(norm, seen_texts, f"Duplicate bark text on {bark_id}: {trimmed}")
+            seen_texts.add(norm)
+
+        self.assertGreaterEqual(
+            voice_counts["human"], 50, f"Expected >= 50 human barks, got {voice_counts['human']}"
+        )
+        self.assertGreaterEqual(
+            voice_counts["agent"], 10, f"Expected >= 10 agent barks, got {voice_counts['agent']}"
+        )
+        self.assertGreaterEqual(
+            voice_counts["office"], 8, f"Expected >= 8 office barks, got {voice_counts['office']}"
+        )
 
     def test_fauxel_assets_present(self) -> None:
         # Check generated assets exist; tolerate pending SVG files created by @ui in parallel

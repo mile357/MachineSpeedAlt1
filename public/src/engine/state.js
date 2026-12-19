@@ -40,7 +40,13 @@ export const AUTO_EXPIRE_COST_MULT = 1.25;
 export const AUTO_EXPIRE_WORK_MULT = 1.20;
 export const AUTO_EXPIRE_EXTRA_KPI_HIT = -3;
 export const POACHING_MISSED_TRAIT_HIT = -4;
-export const MAX_MEMO_LOG = 20;
+export const MAX_MEMO_LOG = 40;
+export const ROOM_CHAT_LABEL = {
+  dev: 'Product / Dev',
+  sec: 'Security',
+  infra: 'Servers & Cloud',
+  cx: 'Help Desk',
+};
 export const ROOM_CAPACITY = 6;
 export const ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40];
 export const TRANSIT_BURNOUT_CAP = 75;
@@ -115,14 +121,33 @@ export function getData(state) {
   return state && state._data ? state._data : null;
 }
 
-export function pushMemo(state, text, tone = 'info') {
+export function pickRoomSpeaker(state, deptId) {
+  if (!deptId || !Array.isArray(state?.staff)) {
+    return { name: 'Ops', kind: 'exec' };
+  }
+  const stationed = state.staff.filter((u) => !u.targetRoom && u.room === deptId);
+  const human = stationed.find((u) => u.kind === 'human');
+  if (human) return { name: human.name, kind: 'human' };
+  if (stationed.length > 0) return { name: stationed[0].name, kind: stationed[0].kind || 'agent' };
+  return { name: 'Ops', kind: 'exec' };
+}
+
+export function pushMemo(state, text, tone = 'info', meta = null) {
   if (!text) return;
   if (!Array.isArray(state.memoLog)) state.memoLog = [];
+  state.nextMemoSeq = (state.nextMemoSeq || 0) + 1;
+  const isAlertNotice = Boolean(meta?.isAlertNotice);
+  const senderKind = meta?.senderKind || (isAlertNotice ? 'alert' : 'exec');
+  const sender = meta?.sender || (isAlertNotice ? 'ALERT' : 'Ops');
   const entry = {
-    id: `memo_${state.simTick}_${state.memoLog.length + 1}`,
+    id: `memo_${state.simTick}_${state.nextMemoSeq}`,
     month: state.month,
     text: String(text),
     tone,
+    sender,
+    senderKind,
+    isAlertNotice,
+    isBark: Boolean(meta?.isBark),
   };
   state.memoLog.unshift(entry);
   if (state.memoLog.length > MAX_MEMO_LOG) {
@@ -920,6 +945,7 @@ export function createInitialState(rawData, options = {}) {
     activeIncident: null,
     incidentHistory: [],
     memoLog: [],
+    nextMemoSeq: 0,
     lastBoardMemo: null,
     missedBlueOptions: [],
 
@@ -941,7 +967,12 @@ export function createInitialState(rawData, options = {}) {
   attachData(state, data);
   fillHrCandidates(state, data);
   syncHumanDeploySlots(state);
-  pushMemo(state, 'FY26 Kickoff! Hire your team in HR/AI Lab and pick Q1 upgrades for each room.', 'info');
+  pushMemo(
+    state,
+    'Welcome to FY26! Hire your crew in HR/AI Lab, pick Q1 upgrades, and hit ▶ 1x when ready.',
+    'info',
+    { sender: 'CEO', senderKind: 'exec' }
+  );
   return state;
 }
 
@@ -1082,6 +1113,7 @@ export function cloneState(state) {
       roomsAffected: Array.isArray(h.roomsAffected) ? h.roomsAffected.slice() : undefined,
     })),
     memoLog: (state.memoLog || []).map((m) => ({ ...m })),
+    nextMemoSeq: state.nextMemoSeq || 0,
     lastBoardMemo: state.lastBoardMemo ? { ...state.lastBoardMemo } : null,
     missedBlueOptions: state.missedBlueOptions.map((m) => ({ ...m })),
     settings: { ...state.settings },

@@ -3,6 +3,12 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Team Chat, Bottom-Pinned Alerts & Ambient Idle Barks (2026-12-19)**:
+> 1. **Team Chat (renamed from Live Office Feed)**: The right-hand sidebar feed is now **Team Chat** (`data-testid="team-chat-title"` / `data-testid="team-chat-list"`), displaying Slack-style chronological chat rows (oldest → newest at the bottom, auto-scrolling to the newest message whenever a chat is added).
+> 2. **Bottom-Pinned Red Alerts**: Active `pendingAlerts` (`data-testid="pending-alerts-list"`) pin to the **bottom** of the Team Chat card directly above the Pause / Speed controls so urgent alerts stay anchored next to the player's action controls while chat scrolls cleanly above them.
+> 3. **Enriched `memoLog` Entries & Action/Config Chats**: `MAX_MEMO_LOG = 40` with monotonic `state.nextMemoSeq` guaranteeing unique IDs (`memo_${simTick}_${nextMemoSeq}`) even within the same tick. Entries carry `{ id, month, text, tone, sender, senderKind, isAlertNotice, isBark }`. Every movement (`MOVE_STAFF` instant/queued/cancelled/dispatched — no duplicate chat on normal arrival), hire, refresh, bot deploy/decommission/drift, upgrade queue/complete, alert/incident/poaching event, burnout resignation, and UI settings/speed toggle posts a conversational chat message.
+> 4. **100-Bark Ambient Pack & Real-Time 10s Idle Timer**: `public/src/data/barks.json` supplies **100 unique ambient barks** (`human` / `agent` / `office` voices, `<= 115` chars). In `main.js`, a UI-only wall-clock timer (`BARK_INTERVAL_SEC = 10.0`, **decoupled from `state.speed` and `state.rngState`**) fires a non-repeating shuffled bark whenever `phase === 'running' && speed > 0` and chat has been quiet for 10 real seconds (skipping `agent` barks when no bots are active).
+>
 > **Gameplay Refinements Iteration 7 (2026-12-19 — Adversarial Hardening Pass 3: 50 True-Dilemma Incidents, Tightened Variance, Auto-Expire Escalation, Peak-Skill Poaching & Specify Seed)**:
 > 1. **50-Incident True-Dilemma Catalog (`incidents.json`)**: Expanded from 20 to **50 distinct quarter-specific incidents** (`12` Q1, `12` Q2, `13` Q3, `13` Q4 across all 6 categories; Q1 Blue Options strictly root upgrades `requires: []`). All 50 are rebalanced into non-dominated dilemmas (Cash vs. Ops/Work, Trait vs. Trait, or Short-Term Shock vs. Long-Term Drain).
 > 2. **Tightened (Not Eliminated) Seed Variance**: Incident scheduling draws from `QUARTER_INCIDENT_RANGES` (`Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–4`) clamped to `MIN_INCIDENTS_PER_RUN (10) .. MAX_INCIDENTS_PER_RUN (13)` (bumping Q4 `3 → 4` if raw total is `9`). Poaching emits `MIN_POACHING_PER_RUN (1) .. MAX_POACHING_PER_RUN (3)` alerts across Q2–Q4 (`25% / 50% / 25%`, never `0`). Starting KPIs roll via `rollStartingKpis` in `[42, 58]` with a budget sum in `[192, 208]`.
@@ -153,6 +159,9 @@ type SpeedSetting = 0 | 1 | 2;
 - `LOW_SECURITY_DRAG_THRESHOLD = 20` (below this Security score, low-Security cash drag ramps linearly up to `LOW_SECURITY_MAX_MONTHLY_DRAG`).
 - `LOW_SECURITY_MAX_MONTHLY_DRAG = 18000` (USD/mo maximum cash & operating profit drag at `0%` Security).
 - `MONTH12_MAX_ALERT_PROGRESS = 0.48` (latest allowed `triggerProgress` for Month-12 scheduled incidents and poaching alerts).
+- `MAX_MEMO_LOG = 40` (engine `state.memoLog` retention cap; `memoLog` stays newest-first for compatibility, with monotonic `state.nextMemoSeq`).
+- `TEAM_CHAT_UI_CAP = 60` (UI-layer `chatFeed` cap; renders the latest 30 chronological entries oldest → newest at the bottom).
+- `BARK_INTERVAL_SEC = 10.0` (real wall-clock seconds of quiet during `phase === 'running' && speed > 0` before an ambient bark fires; decoupled from `state.speed` and `state.rngState`).
 
 ### 2.3 Canonical `GameState` Shape (JSON-Serializable)
 ```js
@@ -319,12 +328,15 @@ type SpeedSetting = 0 | 1 | 2;
   plannedIncidentMonths: [],        // scheduled slots { quarter, month, triggerProgress, triggered }
   plannedPoachingSlots: [],         // deterministic Q2-Q4 Talent Poaching slots
   activeSurges: [],                 // DepartmentId[] surging during the current month (-2.0/mo each; 1.5x break-even)
-  pendingAlerts: [                  // unanswered Live Office Feed red alerts (20s countdown)
+  pendingAlerts: [                  // unanswered Team Chat red alerts (20s countdown, bottom-pinned above speed controls)
     // Standard incident alerts OR Talent Poaching alerts (kind: 'poaching', targetStaffId, options with retentionAction: 'bonus' | 'raise' | 'depart')
   ],
   activeIncident: null,             // non-null while player has opened an alert modal ('incident_call')
   incidentHistory: [],              // { id, title, optionId, usedBlueOption, autoExpired, rolledCost, memo, month }
-  memoLog: [],
+  nextMemoSeq: 0,                   // monotonic counter ensuring unique memoLog IDs even on the same simTick
+  memoLog: [                        // newest-first engine log (capped at MAX_MEMO_LOG = 40); UI reverses to chronological Team Chat
+    // { id: 'memo_<simTick>_<nextMemoSeq>', month, text, tone, sender, senderKind: 'human'|'agent'|'exec'|'alert', isAlertNotice: boolean, isBark: boolean }
+  ],
   lastBoardMemo: null,
   missedBlueOptions: [],
 
@@ -529,6 +541,7 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
     - `immediateKpiRanges`: map of trait key → `[minDelta, maxDelta]` (may be `{}`)
     - `roomImpacts`: `1..3` objects `{ room: DepartmentId, title: string, workRange: [minWork, maxWork], drainPerMonth: { [trait]?: negNum } }`
     - `resolutionMemo`: string
+- **`barks.json`** (`version: 1`): **100 unique ambient Team Chat barks** (`{ id: "bark_001".."bark_100", voice: "human" | "agent" | "office", text: string }`). Every `id` and case-insensitive trimmed `text` is unique, concise (`<= 115` chars; hard schema ceiling `<= 140` chars), and purely ambient flavor (never spoofing alerts or game stats). Drawn in `main.js` via a UI-only Fisher-Yates non-repeating deck decoupled from `state.rngState`; `'agent'` barks are skipped when 0 bots are active.
 
 ---
 
@@ -569,3 +582,8 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
   - Enabled bottom-right `▶ 1x` / `▶▶ 2x` buttons and `Space` (tracking & resuming `lastRunSpeed`) to start quarters directly from planning floors and pause/resume cleanly even when a speed button holds focus.
   - Embedded a live target teammate profile card (avatar, room assignment, salary, burnout/building badges, and 4-room skill strip with growth tags) inside Poaching alert modals.
   - Added `state.kpiHistory` (`month: 0..12` rounded KPI snapshots) and redesigned the Quarterly Status Report into a compact 2-panel layout (**Room Scores Over Time** SVG trend line chart + **Budget Breakdown**) anchored lower so the full Conference Room stays visible above it.
+- **2026-12-19 (Team Chat, Bottom-Pinned Alerts & 100-Bark Ambient Feed)**:
+  - Renamed the sidebar feed from **Live Office Feed** to **Team Chat** (`data-testid="team-chat-title"` / `team-chat-list`) with Slack-style avatar rows, chronological oldest → newest ordering, and auto-scroll to newest.
+  - Pinned urgent red `pendingAlerts` (`data-testid="pending-alerts-list"`) to the bottom of the Team Chat card directly above the Pause / Speed cluster.
+  - Enriched `pushMemo` (`MAX_MEMO_LOG = 40`, monotonic `nextMemoSeq`, `sender`, `senderKind`, `isAlertNotice`, `isBark`), added conversational chats for movements (`MOVE_STAFF` instant/queued/cancelled/dispatched, no duplicate arrival message), hires, refreshes, bots, upgrades, incidents, poaching, burnout resignations, and UI settings/speed changes (including theme, audio, auto-resume, reduced motion, speed toggles, and seed loads).
+  - Added `public/src/data/barks.json` (`100` unique ambient barks across `human`/`agent`/`office` voices) triggered by a real-time 10-second wall-clock idle timer strictly decoupled from `state.speed` and `state.rngState`.

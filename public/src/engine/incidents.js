@@ -17,6 +17,7 @@ import {
   clamp,
   cloneAlert,
   hasOwnedUpgrade,
+  pickRoomSpeaker,
   pushMemo,
   round2,
   roundMoney,
@@ -179,7 +180,11 @@ export function queueAlert(state, data, incidentDef) {
     });
   }
 
-  pushMemo(state, `◆ Alert: ${alert.title} — respond in Live Feed!`, 'bad');
+  pushMemo(state, `◆ Alert: ${alert.title} — respond below!`, 'bad', {
+    sender: 'ALERT',
+    senderKind: 'alert',
+    isAlertNotice: true,
+  });
 
   return [
     {
@@ -502,7 +507,11 @@ export function checkScheduledPoaching(state, data) {
     });
 
     state.pendingAlerts.push(alert);
-    pushMemo(state, `◆ Poaching Alert: ${target.name} — respond in Live Feed!`, 'bad');
+    pushMemo(state, `◆ Poaching Alert: ${target.name} — respond below!`, 'bad', {
+      sender: 'ALERT',
+      senderKind: 'alert',
+      isAlertNotice: true,
+    });
     events.push({
       type: 'ALERT_ADDED',
       alertId: alert.id,
@@ -545,8 +554,9 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       }
       pushMemo(
         state,
-        `Kept ${targetName} with a $${Math.round(rolledCost / 1000)}k retention bonus (-15% burnout).`,
-        'good'
+        `Thanks for the $${Math.round(rolledCost / 1000)}k bonus — I'm staying! (-15% burnout)`,
+        'good',
+        { sender: targetName, senderKind: 'human' }
       );
     } else if (opt.retentionAction === 'raise') {
       const sRange = Array.isArray(opt.salaryDeltaRange) ? opt.salaryDeltaRange : [2500, 4500];
@@ -557,8 +567,9 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       }
       pushMemo(
         state,
-        `Matched rival offer for ${targetName} (+$${(salaryDelta / 1000).toFixed(1)}k/mo payroll).`,
-        'warn'
+        `Appreciate the +$${(salaryDelta / 1000).toFixed(1)}k/mo match — staying put!`,
+        'warn',
+        { sender: targetName, senderKind: 'human' }
       );
     } else if (opt.retentionAction === 'depart') {
       if (targetIdx >= 0) {
@@ -572,11 +583,15 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
           }
           pushMemo(
             state,
-            `${removed.name} walked out without a handoff! (${POACHING_MISSED_TRAIT_HIT} room score)`,
-            'bad'
+            `Walked out without a handoff! (${POACHING_MISSED_TRAIT_HIT} room score)`,
+            'bad',
+            { sender: removed.name, senderKind: 'human' }
           );
         } else {
-          pushMemo(state, `${removed.name} left for a rival startup! Visit HR to backfill.`, 'bad');
+          pushMemo(state, 'Taking the rival offer — wishing the team all the best!', 'bad', {
+            sender: removed.name,
+            senderKind: 'human',
+          });
         }
         events.push({
           type: 'STAFF_DEPARTED',
@@ -585,7 +600,10 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
           reason: autoExpired ? 'poaching_missed' : 'poaching_declined',
         });
       } else {
-        pushMemo(state, `${targetName} had already departed.`, 'warn');
+        pushMemo(state, `${targetName} had already departed.`, 'warn', {
+          sender: 'HR Desk',
+          senderKind: 'exec',
+        });
       }
     }
 
@@ -717,11 +735,25 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   state.incidentHistory.push(historyEntry);
 
   if (autoExpired) {
-    pushMemo(state, `Missed alert: ${alert.title} — worst-case impact struck!`, 'bad');
+    pushMemo(state, `Missed alert: ${alert.title} — worst-case impact struck!`, 'bad', {
+      sender: 'ALERT',
+      senderKind: 'alert',
+      isAlertNotice: true,
+    });
   } else {
     const costLabel = rolledCost > 0 ? ` (-$${Math.round(rolledCost / 1000)}k)` : '';
-    const prefix = opt.isBlue ? '✦ ' : '';
-    pushMemo(state, `${prefix}${alert.title}: ${opt.label}${costLabel}`, opt.isBlue ? 'info' : 'warn');
+    const speaker = pickRoomSpeaker(state, roomsAffected[0] || null);
+    if (opt.isBlue) {
+      pushMemo(state, `✦ ${alert.title}: ${opt.label}`, 'info', {
+        sender: speaker.name,
+        senderKind: speaker.kind,
+      });
+    } else {
+      pushMemo(state, `On it — ${opt.label}${costLabel} (${alert.title}).`, 'warn', {
+        sender: speaker.name,
+        senderKind: speaker.kind,
+      });
+    }
   }
 
   events.push({
@@ -905,7 +937,8 @@ export function tickActiveEvents(state, data, dt) {
       const title = ev.title;
       const memo = ev.resolutionMemo || `Resolved: ${title}`;
       dept.activeEvent = null;
-      pushMemo(state, memo, 'good');
+      const speaker = pickRoomSpeaker(state, deptId);
+      pushMemo(state, memo, 'good', { sender: speaker.name, senderKind: speaker.kind });
       events.push({
         type: 'EVENT_CLEARED',
         room: deptId,

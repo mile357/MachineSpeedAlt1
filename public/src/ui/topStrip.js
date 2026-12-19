@@ -3,7 +3,7 @@
  * Right-hand ~28% sidebar (~344px at 1280×800), ALWAYS visible even during overlays.
  * Displays: Report Header, Cash on Hand + Monthly Profit (+ Runway when < 0),
  * FY26 Profit Slide SVG, 4 Uniform Room Trait Bars (with live score + increase/decrease rate),
- * Team/AI Summary, Live Office Feed, and bottom Speed Controls + ••• Menu.
+ * Team/AI Summary, Team Chat (with bottom-pinned Red Alerts), and bottom Speed Controls + ••• Menu.
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -38,6 +38,16 @@ export function formatTraitRate(rate) {
   if (Math.abs(r) < 0.05) return { text: '— 0.0/m', cls: 'is-flat' };
   if (r > 0) return { text: `▲+${r.toFixed(1)}/m`, cls: 'is-up' };
   return { text: `▼${r.toFixed(1)}/m`, cls: 'is-down' };
+}
+
+function formatChatInitials(sender, senderKind, isAlertNotice) {
+  if (senderKind === 'agent') return '🤖';
+  if (isAlertNotice || senderKind === 'alert') return '◆';
+  const parts = String(sender || 'OP').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+  }
+  return (parts[0] || 'OP').slice(0, 2).toUpperCase();
 }
 
 export const VITAL_DEFS = [
@@ -247,13 +257,14 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   agentPill.append(agentVal, agentSub);
   wfRow.append(humanPill, agentPill);
 
-  // ── 6. Live Office Feed (Red Alerts + Board Memo Ticker) ──
+  // ── 6. Team Chat (Chronological Stream + Bottom-Pinned Red Alerts) ──
   const memoCard = document.createElement('div');
   memoCard.className = 'sb-card memo-card';
   const mLabel = document.createElement('div');
   mLabel.className = 'sb-card-label';
   const mTitle = document.createElement('span');
-  mTitle.textContent = 'Live Office Feed';
+  mTitle.setAttribute('data-testid', 'team-chat-title');
+  mTitle.textContent = 'Team Chat';
   const mAlertBadge = document.createElement('span');
   mAlertBadge.className = 'alert-count-badge tabular hidden';
   mAlertBadge.setAttribute('data-testid', 'alert-count-badge');
@@ -261,13 +272,15 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   const feedBody = document.createElement('div');
   feedBody.className = 'feed-body';
-  const alertsList = document.createElement('div');
-  alertsList.className = 'alerts-list';
-  alertsList.setAttribute('data-testid', 'pending-alerts-list');
   const memoList = document.createElement('div');
-  memoList.className = 'memo-list';
-  feedBody.append(alertsList, memoList);
-  memoCard.append(mLabel, feedBody);
+  memoList.className = 'chat-list';
+  memoList.setAttribute('data-testid', 'team-chat-list');
+  feedBody.append(memoList);
+
+  const alertsList = document.createElement('div');
+  alertsList.className = 'alerts-list is-bottom-pinned hidden';
+  alertsList.setAttribute('data-testid', 'pending-alerts-list');
+  memoCard.append(mLabel, feedBody, alertsList);
 
   // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
   const cluster = document.createElement('div');
@@ -286,6 +299,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   sidebarEl.append(header, treasuryCard, slideCard, vitalsCard, wfRow, memoCard, cluster);
 
   let lastMemoKey = '';
+  let lastAlertsCount = 0;
   let lastMenuKey = '';
   const alertNodeCache = new Map();
 
@@ -483,7 +497,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     agentSub.textContent = agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Tech Build` : '0 Security drag';
     agentPill.classList.toggle('is-risk', agentRisk >= 4);
 
-    // Live Office Feed — Pending Red Alerts (cached DOM nodes, updated in place to prevent click drops)
+    // Team Chat — Pending Red Alerts (bottom-pinned right above speed cluster, cached DOM nodes)
     const alerts = state.pendingAlerts || [];
     if (alerts.length > 0) {
       mAlertBadge.textContent = `${alerts.length} ${alerts.length === 1 ? 'Alert' : 'Alerts'}`;
@@ -565,27 +579,80 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       }
     });
 
-    // Live Office Feed — Regular Memos
-    const log = (state.memoLog || []).slice(0, 4);
-    const memoKey = `${alerts.length > 0 ? 1 : 0}|${log.map((m) => `${m.id || m.text}`).join('|')}`;
+    // Team Chat — Chronological Messages (oldest → newest at bottom)
+    const chats = Array.isArray(speedOpts?.chatFeed)
+      ? speedOpts.chatFeed
+      : (state.memoLog || []).slice().reverse();
+    const visibleChats = chats.slice(-30);
+    const memoKey = visibleChats.map((m) => `${m.id || m.text}`).join('|');
+    const alertsCountChanged = alerts.length !== lastAlertsCount;
+    lastAlertsCount = alerts.length;
     if (memoKey !== lastMemoKey) {
       lastMemoKey = memoKey;
       memoList.textContent = '';
-      if (log.length === 0) {
-        if (alerts.length === 0) {
-          const empty = document.createElement('div');
-          empty.className = 'memo-item';
-          empty.textContent = 'Office quiet. Click HR, AI Lab, or any room to begin FY26.';
-          memoList.appendChild(empty);
-        }
+      if (visibleChats.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'chat-empty';
+        empty.textContent = 'Team Chat quiet — click HR, AI Lab, or any room to start.';
+        memoList.appendChild(empty);
       } else {
-        for (const item of log) {
-          const el = document.createElement('div');
-          el.className = `memo-item${item.tone === 'good' ? ' is-good' : item.tone === 'warn' ? ' is-warn' : item.tone === 'bad' ? ' is-bad' : ''}`;
-          el.textContent = `M${item.month || state.month}: ${item.text}`;
-          memoList.appendChild(el);
+        for (const item of visibleChats) {
+          const isAlertNotice = Boolean(item.isAlertNotice || item.senderKind === 'alert');
+          const senderKind = item.senderKind || (isAlertNotice ? 'alert' : 'exec');
+          const sender = String(item.sender || (isAlertNotice ? 'ALERT' : 'Ops'));
+          const isBark = Boolean(item.isBark || item.tone === 'bark');
+          const toneCls = isAlertNotice
+            ? ' is-alert-notice'
+            : isBark
+              ? ' is-bark'
+              : item.tone === 'good'
+                ? ' is-good'
+                : item.tone === 'warn'
+                  ? ' is-warn'
+                  : item.tone === 'bad'
+                    ? ' is-bad'
+                    : '';
+
+          const row = document.createElement('div');
+          row.className = `chat-row${toneCls}`;
+
+          const avKindCls = senderKind === 'human'
+            ? 'is-human'
+            : senderKind === 'agent'
+              ? 'is-agent'
+              : isAlertNotice
+                ? 'is-alert'
+                : 'is-exec';
+          const avatar = document.createElement('span');
+          avatar.className = `chat-avatar ${avKindCls}`;
+          avatar.setAttribute('aria-hidden', 'true');
+          avatar.textContent = formatChatInitials(sender, senderKind, isAlertNotice);
+
+          const body = document.createElement('div');
+          body.className = 'chat-body';
+
+          const head = document.createElement('div');
+          head.className = 'chat-head';
+          const senderEl = document.createElement('span');
+          senderEl.className = 'chat-sender';
+          senderEl.textContent = sender;
+          const monthEl = document.createElement('span');
+          monthEl.className = 'chat-month tabular';
+          monthEl.textContent = `M${item.month || state.month}`;
+          head.append(senderEl, monthEl);
+
+          const textEl = document.createElement('div');
+          textEl.className = 'chat-text';
+          textEl.textContent = String(item.text || '');
+
+          body.append(head, textEl);
+          row.append(avatar, body);
+          memoList.appendChild(row);
         }
       }
+      feedBody.scrollTop = feedBody.scrollHeight;
+    } else if (alertsCountChanged && visibleChats.length > 0) {
+      feedBody.scrollTop = feedBody.scrollHeight;
     }
 
     // Speed buttons

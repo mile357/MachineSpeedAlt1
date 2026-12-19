@@ -2131,3 +2131,104 @@ describe('kpiHistory tracking & deep cloning', () => {
     }
   });
 });
+
+describe('team chat: action & movement chat memos', () => {
+  test('movement modes, config actions, and same-tick memos emit unique enriched chat entries', () => {
+    let s = createGame(DATA, { seed: 7401, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    const alice0 = s.staff.find((u) => u.id === 'st_1');
+    assert.ok(alice0, 'Expected starter human st_1');
+
+    const expectNewMemo = (prevLen, nextState, label) => {
+      assert.ok(
+        nextState.memoLog.length > prevLen,
+        `${label} must append a memoLog entry (before=${prevLen}, after=${nextState.memoLog.length})`
+      );
+      const entry = nextState.memoLog[0];
+      assert.ok(entry && typeof entry.id === 'string' && entry.id.length > 0, `${label} memo must have non-empty id`);
+      assert.ok(typeof entry.sender === 'string' && entry.sender.trim().length > 0, `${label} memo must have non-empty sender`);
+      assert.ok(typeof entry.senderKind === 'string' && entry.senderKind.trim().length > 0, `${label} memo must have non-empty senderKind`);
+      assert.ok(typeof entry.text === 'string' && entry.text.trim().length > 0, `${label} memo must have non-empty text`);
+      return entry;
+    };
+
+    // 1. Instant MOVE_STAFF during kickoff (simTick 0)
+    let len = s.memoLog.length;
+    let res = dispatch(s, { type: 'MOVE_STAFF', staffId: alice0.id, targetRoom: 'dev' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'Kickoff MOVE_STAFF must succeed');
+    s = res.state;
+    const moveInstant = expectNewMemo(len, s, 'kickoff MOVE_STAFF');
+    assert.equal(moveInstant.sender, alice0.name);
+    assert.equal(moveInstant.senderKind, alice0.kind);
+
+    // 2. HIRE_CANDIDATE during kickoff (same simTick 0)
+    len = s.memoLog.length;
+    const cand = s.hr.candidates[0];
+    res = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: 'cx' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'HIRE_CANDIDATE must succeed');
+    s = res.state;
+    expectNewMemo(len, s, 'HIRE_CANDIDATE');
+
+    // 3. DEPLOY_AGENT during kickoff (same simTick 0)
+    len = s.memoLog.length;
+    res = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'dev' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'DEPLOY_AGENT must succeed');
+    s = res.state;
+    expectNewMemo(len, s, 'DEPLOY_AGENT');
+
+    // 4. BUY_TECH during kickoff (same simTick 0)
+    len = s.memoLog.length;
+    res = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'BUY_TECH must succeed');
+    s = res.state;
+    expectNewMemo(len, s, 'BUY_TECH');
+
+    // 5. REFRESH_CANDIDATES during kickoff (same simTick 0)
+    len = s.memoLog.length;
+    res = dispatch(s, { type: 'REFRESH_CANDIDATES' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'REFRESH_CANDIDATES must succeed');
+    s = res.state;
+    expectNewMemo(len, s, 'REFRESH_CANDIDATES');
+
+    // Check uniqueness across entries emitted on the exact same simTick (0)
+    const sameTickIds = s.memoLog.map((m) => m.id);
+    assert.equal(new Set(sameTickIds).size, sameTickIds.length, 'Same-tick memoLog entries must have unique ids');
+
+    // Start quarter, then pause to test queued & cancelled door moves
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s = dispatch(s, { type: 'SET_SPEED', speed: 0 }).state;
+
+    // 6. Queued MOVE_STAFF while paused
+    len = s.memoLog.length;
+    res = dispatch(s, { type: 'MOVE_STAFF', staffId: alice0.id, targetRoom: 'infra' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'Paused MOVE_STAFF must succeed');
+    s = res.state;
+    const moveQueued = expectNewMemo(len, s, 'paused MOVE_STAFF');
+    assert.equal(moveQueued.sender, alice0.name);
+    assert.equal(moveQueued.senderKind, alice0.kind);
+
+    // 7. Cancelled MOVE_STAFF back to origin room at door
+    len = s.memoLog.length;
+    res = dispatch(s, { type: 'MOVE_STAFF', staffId: alice0.id, targetRoom: 'dev' });
+    assert.ok(res.events.some((e) => e.type === 'STAFF_MOVE_CANCELLED'), 'Returning to origin at door must cancel move');
+    s = res.state;
+    const moveCancelled = expectNewMemo(len, s, 'cancelled MOVE_STAFF');
+    assert.equal(moveCancelled.sender, alice0.name);
+    assert.equal(moveCancelled.senderKind, alice0.kind);
+
+    // 8. Dispatched MOVE_STAFF while running
+    s = dispatch(s, { type: 'SET_SPEED', speed: 1 }).state;
+    len = s.memoLog.length;
+    res = dispatch(s, { type: 'MOVE_STAFF', staffId: alice0.id, targetRoom: 'infra' });
+    assert.ok(!res.events.some((e) => e.type === 'ACTION_REJECTED'), 'Running MOVE_STAFF must succeed');
+    s = res.state;
+    const moveRunning = expectNewMemo(len, s, 'running MOVE_STAFF');
+    assert.equal(moveRunning.sender, alice0.name);
+    assert.equal(moveRunning.senderKind, alice0.kind);
+
+    // Final uniqueness check across the full memoLog
+    const allIds = s.memoLog.map((m) => m.id);
+    assert.equal(new Set(allIds).size, allIds.length, 'All memoLog entries must have unique ids');
+  });
+});

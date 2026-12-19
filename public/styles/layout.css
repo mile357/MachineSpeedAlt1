@@ -1010,10 +1010,33 @@ button:focus-visible,
 .wf-sub { font-size: 9.5px; font-weight: 700; color: var(--ink-muted); }
 .wf-pill.is-risk .wf-sub { color: var(--crimson); }
 
-/* Live Office Feed (Red Alerts + Board Memo Ticker) */
-.memo-card { flex: 1; min-height: 92px; overflow: hidden; }
-.feed-body { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; min-height: 0; flex: 1; }
-.alerts-list { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+/* Team Chat (Chronological Messages + Bottom-Pinned Red Alerts) */
+.memo-card {
+  flex: 1;
+  min-height: 92px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.feed-body {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  padding-right: 2px;
+}
+.alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.alerts-list.is-bottom-pinned {
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
 .alert-count-badge {
   font-size: 9.5px;
   font-weight: 800;
@@ -1081,20 +1104,130 @@ button:focus-visible,
 .alert-feed-bar-fill {
   fill: var(--crimson);
 }
-.memo-list { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
-.memo-item {
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+.chat-empty {
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-secondary);
-  padding: 4px 7px;
+  color: var(--ink-muted);
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border-left: 3px solid var(--border-default);
+  line-height: 1.3;
+}
+.chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
   border-radius: 6px;
   background: var(--bg-surface);
   border-left: 3px solid var(--border-default);
   line-height: 1.25;
 }
-.memo-item.is-good { border-left-color: var(--emerald); color: var(--ink-primary); }
-.memo-item.is-warn { border-left-color: var(--amber); color: var(--ink-primary); }
-.memo-item.is-bad { border-left-color: var(--crimson); color: var(--crimson); }
+.chat-row.is-bark {
+  background: var(--bg-surface);
+  border-left-color: var(--border-default);
+}
+.chat-row.is-bark .chat-text {
+  color: var(--ink-secondary);
+  font-style: italic;
+}
+.chat-row.is-good { border-left-color: var(--emerald); }
+.chat-row.is-warn { border-left-color: var(--amber); }
+.chat-row.is-bad { border-left-color: var(--crimson); }
+.chat-row.is-bad .chat-text { color: var(--crimson); font-weight: 700; }
+.chat-row.is-alert-notice {
+  background: var(--crimson-bg);
+  border-left-color: var(--crimson);
+}
+.chat-row.is-alert-notice .chat-sender,
+.chat-row.is-alert-notice .chat-month,
+.chat-row.is-alert-notice .chat-text {
+  color: var(--crimson);
+}
+.chat-row.is-alert-notice .chat-text {
+  font-weight: 700;
+}
+.chat-avatar {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  line-height: 1;
+}
+.chat-avatar.is-human {
+  background: var(--cobalt-bg);
+  color: var(--cobalt);
+  border: 1px solid var(--cobalt-border);
+}
+.chat-avatar.is-agent {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+  font-size: 11px;
+}
+.chat-avatar.is-exec {
+  background: var(--emerald-bg);
+  color: var(--emerald);
+  border: 1px solid var(--emerald-border);
+}
+.chat-avatar.is-alert {
+  background: var(--crimson-bg);
+  color: var(--crimson);
+  border: 1px solid var(--crimson-border);
+  font-size: 11px;
+}
+.chat-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.chat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.chat-sender {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.chat-month {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.chat-text {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
 
 /* ── Tactical Auto-Pause Floating Banner ── */
 .tactical-banner {

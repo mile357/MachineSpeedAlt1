@@ -284,7 +284,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       {
         num: '4',
         title: 'Alerts, Poaching & Burnout',
-        body: 'Watch the Live Office Feed for 20s red alerts (incidents & rival poaching!). Overworked staff resign at 100% burnout, and missing 2 quarters in a row ends your run.'
+        body: 'Watch Team Chat for 20s red alerts (incidents & rival poaching!). Overworked staff resign at 100% burnout, and missing 2 quarters in a row ends your run.'
       }
     ];
 

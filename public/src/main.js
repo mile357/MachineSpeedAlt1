@@ -13,6 +13,18 @@ import { resolveActiveCue } from './ui/onboarding.js';
 const THEME_KEY = 'machine_speed_theme_v1';
 const MOTION_KEY = 'machine_speed_reduce_motion_v1';
 const IDLE_RESET_MS = 3 * 60 * 1000;
+const BARK_INTERVAL_SEC = 10.0;
+const MAX_CHAT_FEED = 60;
+const OFFICE_SPEAKERS = ['CEO', 'CFO', 'HR Desk', 'Office Pup', 'IT Desk'];
+
+function shuffleArray(list) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 const EVENT_TO_AUDIO = {
   TECH_QUEUED: 'buy',
@@ -33,7 +45,7 @@ const EVENT_TO_AUDIO = {
 };
 
 async function loadDataPacks() {
-  const names = ['fiscalCalendar', 'upgrades', 'incidents', 'initiatives', 'agents', 'candidates'];
+  const names = ['fiscalCalendar', 'upgrades', 'incidents', 'initiatives', 'agents', 'candidates', 'barks'];
   const entries = await Promise.all(
     names.map(async (name) => {
       const res = await fetch(`./src/data/${name}.json`);
@@ -91,6 +103,163 @@ async function boot() {
   let lastFrameMs = performance.now();
   let lastActivityMs = performance.now();
   let submittedRunId = null;
+
+  // UI-only Team Chat stream & idle bark state (NEVER touches state.rngState)
+  let chatFeed = [];
+  const seenMemoIds = new Set();
+  let idleChatSec = 0;
+  let uiChatSeq = 0;
+  let barkDeck = [];
+  let lastBarkSpeaker = '';
+
+  function trimChatFeed() {
+    if (chatFeed.length > MAX_CHAT_FEED) {
+      chatFeed = chatFeed.slice(-MAX_CHAT_FEED);
+    }
+  }
+
+  function syncEngineMemosToChat() {
+    const ordered = (state.memoLog || []).slice().reverse();
+    let added = false;
+    for (const entry of ordered) {
+      const key = entry.id || `${entry.month ?? state.month}:${entry.text}`;
+      if (seenMemoIds.has(key)) continue;
+      seenMemoIds.add(key);
+      chatFeed.push({
+        id: key,
+        month: entry.month ?? state.month,
+        sender: entry.sender || (entry.isAlertNotice ? 'ALERT' : 'Ops'),
+        senderKind: entry.senderKind || (entry.isAlertNotice ? 'alert' : 'exec'),
+        text: String(entry.text || ''),
+        tone: entry.tone || 'info',
+        isAlertNotice: Boolean(entry.isAlertNotice),
+        isBark: Boolean(entry.isBark)
+      });
+      added = true;
+    }
+    if (added) {
+      trimChatFeed();
+      idleChatSec = 0;
+    }
+  }
+
+  function resetChatStream() {
+    chatFeed = [];
+    seenMemoIds.clear();
+    idleChatSec = 0;
+    lastBarkSpeaker = '';
+    syncEngineMemosToChat();
+  }
+
+  function pushUiChat({ sender, senderKind = 'exec', text, tone = 'info', isBark = false }) {
+    uiChatSeq += 1;
+    chatFeed.push({
+      id: `uichat_${uiChatSeq}`,
+      month: state.month,
+      sender,
+      senderKind,
+      text,
+      tone,
+      isAlertNotice: false,
+      isBark
+    });
+    trimChatFeed();
+    idleChatSec = 0;
+  }
+
+  function pickActiveSpeaker(voice) {
+    if (voice === 'human') {
+      const humans = state.staff.filter((u) => u.kind !== 'agent');
+      if (humans.length === 0) return { sender: 'Alice', senderKind: 'human' };
+      const pool = humans.length > 1 ? humans.filter((u) => u.name !== lastBarkSpeaker) : humans;
+      const list = pool.length > 0 ? pool : humans;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      return { sender: pick.name, senderKind: 'human' };
+    }
+    if (voice === 'agent') {
+      const bots = state.staff.filter((u) => u.kind === 'agent');
+      if (bots.length === 0) return null;
+      const pool = bots.length > 1 ? bots.filter((u) => u.name !== lastBarkSpeaker) : bots;
+      const list = pool.length > 0 ? pool : bots;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      return { sender: pick.name, senderKind: 'agent' };
+    }
+    const pool = OFFICE_SPEAKERS.length > 1
+      ? OFFICE_SPEAKERS.filter((name) => name !== lastBarkSpeaker)
+      : OFFICE_SPEAKERS;
+    const list = pool.length > 0 ? pool : OFFICE_SPEAKERS;
+    const pick = list[Math.floor(Math.random() * list.length)];
+    return { sender: pick, senderKind: 'exec' };
+  }
+
+  function emitSpeedChat(speed) {
+    if (speed === 0) {
+      pushUiChat({ sender: 'CEO', senderKind: 'exec', text: 'Holding the clock — stage your moves!', tone: 'info' });
+    } else if (speed === 1) {
+      pushUiChat({ sender: 'Ops', senderKind: 'exec', text: 'Cruising at 1× speed.', tone: 'info' });
+    } else if (speed === 2) {
+      const sp = pickActiveSpeaker('human');
+      pushUiChat({ sender: sp.sender, senderKind: sp.senderKind, text: '2× Machine Speed! Hold onto your coffee.', tone: 'info' });
+    }
+  }
+
+  function updateReportSidebar() {
+    const speedLocked = isSpeedControlLocked();
+    report.update(state, buildPreviewInfo(), {
+      speedLocked,
+      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
+      chatFeed
+    });
+  }
+
+  function triggerIdleBark() {
+    const sourceBarks = data.barks?.barks || [];
+    if (sourceBarks.length === 0) {
+      idleChatSec = 0;
+      return;
+    }
+    const hasBots = state.staff.some((u) => u.kind === 'agent');
+    let chosen = null;
+    let chosenSpeaker = null;
+    for (let attempt = 0; attempt < 2 && !chosen; attempt += 1) {
+      if (barkDeck.length === 0) {
+        barkDeck = shuffleArray(sourceBarks);
+      }
+      const tries = barkDeck.length;
+      for (let i = 0; i < tries; i += 1) {
+        const candidate = barkDeck.shift();
+        if (!candidate) continue;
+        if (candidate.voice === 'agent' && !hasBots) {
+          barkDeck.push(candidate);
+          continue;
+        }
+        const speaker = pickActiveSpeaker(candidate.voice);
+        if (!speaker) {
+          barkDeck.push(candidate);
+          continue;
+        }
+        chosen = candidate;
+        chosenSpeaker = speaker;
+        break;
+      }
+      if (!chosen) {
+        barkDeck = shuffleArray(sourceBarks);
+      }
+    }
+    if (!chosen || !chosenSpeaker) {
+      idleChatSec = 0;
+      return;
+    }
+    lastBarkSpeaker = chosenSpeaker.sender;
+    pushUiChat({
+      sender: chosenSpeaker.sender,
+      senderKind: chosenSpeaker.senderKind,
+      text: chosen.text,
+      tone: 'bark',
+      isBark: true
+    });
+    updateReportSidebar();
+  }
 
   const sidebarEl = document.getElementById('quarterly-sidebar');
   const menuEl = document.getElementById('menu-popover');
@@ -247,10 +416,18 @@ async function boot() {
     requestWakeLock();
     let res = dispatch(state, { type: 'RESTART', seed: cleanSeed });
     state = res.state;
+    resetChatStream();
     handleEvents(res.events);
     res = dispatch(state, { type: 'START_GAME' });
     state = res.state;
+    syncEngineMemosToChat();
     handleEvents(res.events);
+    pushUiChat({
+      sender: 'Ops',
+      senderKind: 'exec',
+      text: `Loaded custom Seed #${cleanSeed}!`,
+      tone: 'info'
+    });
     showToast(`Seed #${cleanSeed} loaded — FY26 Kickoff!`);
     renderAll();
   }
@@ -359,8 +536,14 @@ async function boot() {
 
   function sendAction(action) {
     lastActivityMs = performance.now();
+    const prevPhase = state.phase;
+    const prevSpeed = state.speed;
     const res = dispatch(state, action);
     state = res.state;
+    syncEngineMemosToChat();
+    if (action.type === 'SET_SPEED' && prevPhase === 'running' && state.phase === 'running' && state.speed !== prevSpeed) {
+      emitSpeedChat(state.speed);
+    }
     handleEvents(res.events);
     renderAll();
     return res;
@@ -406,23 +589,50 @@ async function boot() {
         safeStorageSet(THEME_KEY, ui.darkTheme ? 'dark' : 'light');
         applyPreferences();
         audio.playChime('select');
+        const sp = pickActiveSpeaker('human');
+        pushUiChat({
+          sender: sp.sender,
+          senderKind: sp.senderKind,
+          text: ui.darkTheme ? 'Ooh, dark mode! My eyes thank you.' : 'Lights back on — crisp alpine daylight!',
+          tone: 'info'
+        });
         renderAll();
       },
       onToggleAudio() {
         audio.setMuted(!audio.isMuted());
         if (!audio.isMuted()) audio.playChime('select');
+        const sp = pickActiveSpeaker('human');
+        pushUiChat({
+          sender: sp.sender,
+          senderKind: sp.senderKind,
+          text: audio.isMuted() ? 'Muting the office chimes — stealth mode.' : 'Chimes back on! Love that quarter fanfare.',
+          tone: 'info'
+        });
         renderMenu();
+        updateReportSidebar();
       },
       onToggleAutoResume() {
         sendAction({ type: 'SET_SETTING', key: 'autoResumeIncidents', value: !state.settings.autoResumeIncidents });
         audio.playChime('select');
-        renderMenu();
+        pushUiChat({
+          sender: 'Ops',
+          senderKind: 'exec',
+          text: state.settings.autoResumeIncidents ? 'Auto-resume after incidents is ON.' : 'Auto-resume after incidents is OFF.',
+          tone: 'info'
+        });
+        renderAll();
       },
       onToggleReduceMotion() {
         ui.reduceMotion = !ui.reduceMotion;
         safeStorageSet(MOTION_KEY, String(ui.reduceMotion));
         applyPreferences();
         audio.playChime('select');
+        pushUiChat({
+          sender: 'Ops',
+          senderKind: 'exec',
+          text: ui.reduceMotion ? 'Reduced motion enabled — nice and calm.' : 'Full office animations back ON!',
+          tone: 'info'
+        });
         renderAll();
       },
       async onOpenScores() {
@@ -445,7 +655,12 @@ async function boot() {
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
         submittedRunId = null;
-        sendAction({ type: 'RESTART', seed: nextSeed() });
+        lastActivityMs = performance.now();
+        const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
+        state = res.state;
+        resetChatStream();
+        handleEvents(res.events);
+        renderAll();
       }
     }
   });
@@ -694,7 +909,12 @@ async function boot() {
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
         submittedRunId = null;
-        sendAction({ type: 'RESTART', seed: nextSeed() });
+        lastActivityMs = performance.now();
+        const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
+        state = res.state;
+        resetChatStream();
+        handleEvents(res.events);
+        renderAll();
       }
     }
   });
@@ -1039,7 +1259,8 @@ async function boot() {
     updateOfficeTip();
     report.update(state, buildPreviewInfo(), {
       speedLocked,
-      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked
+      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
+      chatFeed
     });
     renderMenu();
     renderQuarterBanner();
@@ -1131,7 +1352,8 @@ async function boot() {
   }
 
   function frame(nowMs) {
-    const dt = Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) / 1000));
+    const realDt = Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) / 1000));
+    const dt = realDt;
     lastFrameMs = nowMs;
 
     const qtStage = ui.quarterTransition?.stage;
@@ -1140,8 +1362,15 @@ async function boot() {
     if (state.phase === 'running' && state.speed > 0) {
       const res = step(state, dt);
       state = res.state;
+      syncEngineMemosToChat();
       handleEvents(res.events);
       advanceQuarterTransition(dt);
+      if (state.phase === 'running' && state.speed > 0) {
+        idleChatSec += realDt;
+        if (idleChatSec >= BARK_INTERVAL_SEC) {
+          triggerIdleBark();
+        }
+      }
       renderAll(dt);
       if (ui.quarterTransition?.stage === 'gathering' && floorplan.isGathered()) {
         advanceQuarterTransition(0);
@@ -1172,6 +1401,7 @@ async function boot() {
         ui.quarterTransition = null;
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });
+        resetChatStream();
         renderAll(dt);
       }
     }
@@ -1185,6 +1415,7 @@ async function boot() {
     getState: () => state
   };
 
+  resetChatStream();
   renderAll();
   requestAnimationFrame(frame);
 }

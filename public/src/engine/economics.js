@@ -444,7 +444,14 @@ export function applyQuarterlyAgentDrift(state) {
       delta: appliedDelta,
       message,
     });
-    pushMemo(state, message, appliedDelta >= 0 ? 'good' : 'warn');
+    const chatMessage =
+      appliedDelta >= 0
+        ? `Model update clicked! Output bumped to ${newSkill.toFixed(2)}× (${sign}${appliedDelta.toFixed(2)}).`
+        : `Model drifted down to ${newSkill.toFixed(2)}× (${appliedDelta.toFixed(2)}) this quarter...`;
+    pushMemo(state, chatMessage, appliedDelta >= 0 ? 'good' : 'warn', {
+      sender: unit.name,
+      senderKind: 'agent',
+    });
     events.push({
       type: 'AGENT_DRIFTED',
       quarter,

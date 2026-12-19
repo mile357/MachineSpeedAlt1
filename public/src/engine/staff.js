@@ -9,6 +9,7 @@ import {
   HUMAN_SKILL_GROWTH_PER_MONTH,
   MONTH_DURATION_SEC,
   ROOM_CAPACITY,
+  ROOM_CHAT_LABEL,
   SKILL_MAX,
   SKILL_MIN,
   STANDARD_TRANSIT_SEC,
@@ -183,6 +184,15 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
       unit.transitProgress = 0;
       unit.queuedWhilePaused = false;
       unit.departedFromDoor = false;
+      const restoreLabel = ROOM_CHAT_LABEL[targetRoom] || targetRoom;
+      pushMemo(
+        state,
+        unit.kind === 'agent'
+          ? `Move cancelled. Holding ${restoreLabel}.`
+          : `Never mind, staying put in ${restoreLabel}!`,
+        'info',
+        { sender: unit.name, senderKind: unit.kind }
+      );
       return {
         ok: true,
         event: {
@@ -204,6 +214,16 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
     unit.transitProgress = clamp(1 - unit.transitProgress, 0, 1);
     unit.queuedWhilePaused = false;
     unit.departedFromDoor = false;
+
+    const reverseLabel = ROOM_CHAT_LABEL[targetRoom] || targetRoom;
+    pushMemo(
+      state,
+      unit.kind === 'agent'
+        ? `Rolling over to ${reverseLabel}.`
+        : `Heading over to ${reverseLabel}!`,
+      'info',
+      { sender: unit.name, senderKind: unit.kind }
+    );
 
     return {
       ok: true,
@@ -241,6 +261,15 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
     unit.transitProgress = 0;
     unit.queuedWhilePaused = false;
     unit.departedFromDoor = false;
+    const instantLabel = ROOM_CHAT_LABEL[targetRoom] || targetRoom;
+    pushMemo(
+      state,
+      unit.kind === 'agent'
+        ? `Relocated to ${instantLabel}.`
+        : `Settling into ${instantLabel} now!`,
+      'info',
+      { sender: unit.name, senderKind: unit.kind }
+    );
     return {
       ok: true,
       event: {
@@ -275,6 +304,27 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
     unit.transitDurationSec = getTransitDuration(unit, data);
     unit.queuedWhilePaused = isPaused;
     unit.departedFromDoor = isPaused;
+  }
+
+  const destLabel = ROOM_CHAT_LABEL[targetRoom] || targetRoom;
+  if (unit.queuedWhilePaused) {
+    pushMemo(
+      state,
+      unit.kind === 'agent'
+        ? `Queued at doorway → ${destLabel}.`
+        : `Packed up at the door — ready for ${destLabel} on unpause.`,
+      'info',
+      { sender: unit.name, senderKind: unit.kind }
+    );
+  } else {
+    pushMemo(
+      state,
+      unit.kind === 'agent'
+        ? `Rolling over to ${destLabel}.`
+        : `Heading over to ${destLabel}!`,
+      'info',
+      { sender: unit.name, senderKind: unit.kind }
+    );
   }
 
   return {
@@ -384,8 +434,9 @@ export function tickStaff(state, dt, data) {
           severanceCost > 0 ? ` -$${Math.round(severanceCost / 1000)}k severance & morale hit.` : ' Morale hit.';
         pushMemo(
           state,
-          `🔥 ${unit.name} burned out and resigned!${sevText} Rotate overworked staff to calm rooms.`,
-          'bad'
+          `🔥 I'm completely burned out — I have to resign.${sevText}`,
+          'bad',
+          { sender: unit.name, senderKind: 'human' }
         );
         events.push({
           type: 'STAFF_DEPARTED',

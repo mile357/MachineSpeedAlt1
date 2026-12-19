@@ -25,6 +25,7 @@ import {
   QUARTERLY_REVIEW_MONTHS,
   QUARTER_INCIDENT_RANGES,
   ROOM_CAPACITY,
+  ROOM_CHAT_LABEL,
   ROOM_CROWDING_WEIGHTS,
   STAFF_ROLES,
   STARTING_KPI_MAX,
@@ -49,6 +50,7 @@ import {
   hasOwnedUpgrade,
   indexData,
   isDeployingUpgrade,
+  pickRoomSpeaker,
   pushMemo,
   round2,
   roundMoney,
@@ -90,6 +92,7 @@ export {
   ALERT_TIMEOUT_SEC,
   OVERDRAFT_LIMIT,
   ROOM_CAPACITY,
+  ROOM_CHAT_LABEL,
   ROOM_CROWDING_WEIGHTS,
   TRANSIT_BURNOUT_CAP,
   BURNOUT_HEALTH_PENALTY,
@@ -261,8 +264,9 @@ function tickDeployments(state, data, dt) {
             3.0
           );
         }
-        const memo = `✓ ${dep.shortName} finished building in ${deptId.toUpperCase()}!`;
-        pushMemo(state, memo, 'good');
+        const speaker = pickRoomSpeaker(state, deptId);
+        const memo = `✓ ${dep.shortName} is live in ${ROOM_CHAT_LABEL[deptId] || deptId.toUpperCase()}!`;
+        pushMemo(state, memo, 'good', { sender: speaker.name, senderKind: speaker.kind });
         events.push({
           type: 'TECH_COMPLETED',
           nodeId: dep.nodeId,
@@ -916,9 +920,10 @@ export function dispatch(state, action) {
       pushMemo(
         next,
         fromPhase === 'kickoff'
-          ? 'Q1 is live! Keep room multipliers above 1.0× to grow scores and finish upgrades.'
-          : `Q${next.quarter} is underway! Team returning from Conference Room.`,
-        'info'
+          ? 'Q1 is live! Keep rooms above 1.0× to grow scores and finish upgrades.'
+          : `Q${next.quarter} is underway! Great board meeting — back to desks!`,
+        'info',
+        { sender: 'CEO', senderKind: 'exec' }
       );
       events.push({
         type: 'QUARTER_STARTED',
@@ -1011,7 +1016,12 @@ export function dispatch(state, action) {
       next.onboardingFlags.firstSpend = true;
 
       if (depEntry.status === 'paused') {
-        pushMemo(next, `${up.shortName} queued in ${up.department.toUpperCase()} — assign a Human to start building!`, 'warn');
+        pushMemo(
+          next,
+          `Queued ${up.shortName} in ${ROOM_CHAT_LABEL[up.department] || up.department.toUpperCase()} — send a Human over to start building!`,
+          'warn',
+          { sender: 'Ops', senderKind: 'exec' }
+        );
         events.push({
           type: 'TECH_PAUSED',
           departmentId: up.department,
@@ -1020,7 +1030,13 @@ export function dispatch(state, action) {
           reason: 'needs_human',
         });
       } else {
-        pushMemo(next, `Queued ${up.shortName} in ${up.department.toUpperCase()} (${buildSpeed.toFixed(1)}× human speed).`, 'info');
+        const speaker = pickRoomSpeaker(next, up.department);
+        pushMemo(
+          next,
+          `Kicking off ${up.shortName} in ${ROOM_CHAT_LABEL[up.department] || up.department.toUpperCase()} (${buildSpeed.toFixed(1)}× speed)!`,
+          'info',
+          { sender: speaker.name, senderKind: speaker.kind }
+        );
       }
 
       events.push({
@@ -1128,7 +1144,12 @@ export function dispatch(state, action) {
       fillHrCandidates(next, data);
       syncHumanDeploySlots(next, getEffectiveRoomOutput);
 
-      pushMemo(next, `Hired ${unit.name} (${unit.title}) → ${action.targetRoom.toUpperCase()}!`, 'good');
+      pushMemo(
+        next,
+        `Hey team! Excited to jump into ${ROOM_CHAT_LABEL[action.targetRoom] || action.targetRoom.toUpperCase()}!`,
+        'good',
+        { sender: unit.name, senderKind: 'human' }
+      );
       events.push({
         type: 'CANDIDATE_HIRED',
         staffId: unit.id,
@@ -1182,7 +1203,12 @@ export function dispatch(state, action) {
       next.hr.refreshFee = steps[Math.min(next.hr.refreshesThisQuarter, steps.length - 1)];
       next.hr.candidates = [];
       fillHrCandidates(next, data);
-      pushMemo(next, `HR refreshed the desk with 3 new candidates (-$${Math.round(fee / 1000)}k).`, 'info');
+      pushMemo(
+        next,
+        `Fresh stack of 3 résumés on the hiring desk (-$${Math.round(fee / 1000)}k).`,
+        'info',
+        { sender: 'HR Desk', senderKind: 'exec' }
+      );
       events.push({
         type: 'CANDIDATES_REFRESHED',
         fee,
@@ -1258,8 +1284,9 @@ export function dispatch(state, action) {
 
       pushMemo(
         next,
-        `Rolled out ${agentName} (${unit.skill.toFixed(2)}×) → ${action.targetRoom.toUpperCase()} (-${model.aiRiskPerMonth} Sec/mo)`,
-        'info'
+        `Online in ${ROOM_CHAT_LABEL[action.targetRoom] || action.targetRoom.toUpperCase()} (${unit.skill.toFixed(2)}× · -${model.aiRiskPerMonth} Sec/mo). Ready for tasks!`,
+        'info',
+        { sender: agentName, senderKind: 'agent' }
       );
       events.push({
         type: 'AGENT_DEPLOYED',
@@ -1309,8 +1336,9 @@ export function dispatch(state, action) {
         terminationFee > 0 ? ` (-$${terminationFee.toLocaleString()} wind-down fee)` : '';
       pushMemo(
         next,
-        `Decommissioned ${removed.name}${feeNote}; saved compute & Security drag.`,
-        'info'
+        `Powered down ${removed.name}${feeNote}. Compute & Security drag cleared.`,
+        'info',
+        { sender: 'AI Lab', senderKind: 'exec' }
       );
       events.push({
         type: 'AGENT_DECOMMISSIONED',
@@ -1387,6 +1415,13 @@ export function dispatch(state, action) {
       next.staff.push(staffMember);
       next.onboardingFlags.firstSpend = true;
       syncHumanDeploySlots(next, getEffectiveRoomOutput);
+
+      pushMemo(
+        next,
+        `Hey team! Excited to jump into ${ROOM_CHAT_LABEL[targetRoom] || targetRoom.toUpperCase()}!`,
+        'good',
+        { sender: staffMember.name, senderKind: 'human' }
+      );
 
       events.push({
         type: 'STAFF_HIRED',
