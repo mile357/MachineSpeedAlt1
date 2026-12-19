@@ -836,6 +836,15 @@ export function createInitialState(rawData, options = {}) {
     },
 
     kpis: startKpis,
+    kpiHistory: [
+      {
+        month: 0,
+        productQuality: Math.round(startKpis.productQuality),
+        securityPosture: Math.round(startKpis.securityPosture),
+        systemUptime: Math.round(startKpis.systemUptime),
+        customerTrust: Math.round(startKpis.customerTrust),
+      },
+    ],
 
     kpiRates: {
       productQuality: 0,
@@ -1020,6 +1029,9 @@ export function cloneState(state) {
       cumulativeSpend: { ...state.treasury.cumulativeSpend },
     },
     kpis: { ...state.kpis },
+    kpiHistory: Array.isArray(state.kpiHistory)
+      ? state.kpiHistory.map((h) => ({ ...h }))
+      : [],
     kpiRates: state.kpiRates ? { ...state.kpiRates } : { productQuality: 0, securityPosture: 0, systemUptime: 0, customerTrust: 0 },
     roomMultipliers: state.roomMultipliers ? { ...state.roomMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
     roomHumanMultipliers: state.roomHumanMultipliers ? { ...state.roomHumanMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },

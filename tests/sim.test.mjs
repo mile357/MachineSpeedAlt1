@@ -2086,3 +2086,48 @@ describe('pass 3: variance normalization, true dilemmas, option shuffle, auto-ex
     assert.ok(pickedIds.has('spec_vet'), 'Senior 1.40x specialist (hiredMonth: 1) must be targeted via tenure tiebreak');
   });
 });
+
+describe('kpiHistory tracking & deep cloning', () => {
+  test('state.kpiHistory starts at month 0, records completed month 1, and deep-clones without aliasing', () => {
+    let s = createGame(DATA, { seed: 7301, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+
+    assert.ok(Array.isArray(s.kpiHistory), 'kpiHistory must be an array');
+    assert.equal(s.kpiHistory.length, 1, 'kpiHistory must start with length 1 (month 0)');
+    assert.deepEqual(s.kpiHistory[0], {
+      month: 0,
+      productQuality: Math.round(s.kpis.productQuality),
+      securityPosture: Math.round(s.kpis.securityPosture),
+      systemUptime: Math.round(s.kpis.systemUptime),
+      customerTrust: Math.round(s.kpis.customerTrust),
+    });
+
+    // Verify cloneState deep-clones kpiHistory without aliasing
+    const cloned = cloneState(s);
+    assert.deepEqual(cloned.kpiHistory, s.kpiHistory);
+    assert.ok(cloned.kpiHistory !== s.kpiHistory, 'kpiHistory array must not be aliased');
+    assert.ok(cloned.kpiHistory[0] !== s.kpiHistory[0], 'kpiHistory entry objects must not be aliased');
+    cloned.kpiHistory[0].productQuality = 99;
+    cloned.kpiHistory.push({
+      month: 99,
+      productQuality: 10,
+      securityPosture: 10,
+      systemUptime: 10,
+      customerTrust: 10,
+    });
+    assert.equal(s.kpiHistory.length, 1, 'Mutating cloned kpiHistory must not affect original length');
+    assert.notEqual(s.kpiHistory[0].productQuality, 99, 'Mutating cloned kpiHistory entry must not affect original');
+
+    // Advance through 1 full month -> month 1 snapshot appended
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s = step(s, MONTH_DURATION_SEC + 1).state;
+    assert.equal(s.kpiHistory.length, 2, 'kpiHistory must append an entry after completing month 1');
+    const m1 = s.kpiHistory[1];
+    assert.equal(m1.month, 1);
+    for (const key of ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust']) {
+      assert.ok(Number.isFinite(m1[key]) && Number.isInteger(m1[key]), `${key} must be a finite integer, got ${m1[key]}`);
+      assert.inRange(m1[key], 0, 100, `${key} must be in 0..100, got ${m1[key]}`);
+    }
+  });
+});

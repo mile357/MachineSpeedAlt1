@@ -380,7 +380,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     menuEl.append(scoresBtn, seedBtn, restartBtn);
   }
 
-  function update(state, previewInfo = null) {
+  function update(state, previewInfo = null, speedOpts = null) {
     if (!state) return;
     const t = state.treasury;
     const mData = months[state.month - 1];
@@ -589,14 +589,18 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     }
 
     // Speed buttons
-    const lockedPhase = state.phase === 'kickoff' || state.phase === 'quarterly_review' || state.phase === 'incident_call';
+    const defaultLocked = state.phase === 'incident_call' || state.phase === 'title' || state.phase === 'victory' || state.phase === 'defeat';
+    const speedLocked = speedOpts ? Boolean(speedOpts.speedLocked) : defaultLocked;
+    const canStartQuarter = speedOpts ? Boolean(speedOpts.canStartQuarter) : (state.phase === 'kickoff' || state.phase === 'quarterly_review');
     const isPaused = state.speed === 0 || state.phase !== 'running';
     btnPause.setAttribute('aria-pressed', String(isPaused));
     btn1x.setAttribute('aria-pressed', String(!isPaused && state.speed === 1));
     btn2x.setAttribute('aria-pressed', String(!isPaused && state.speed === 2));
-    btnPause.disabled = lockedPhase;
-    btn1x.disabled = lockedPhase;
-    btn2x.disabled = lockedPhase;
+    btnPause.disabled = speedLocked;
+    btn1x.disabled = speedLocked;
+    btn2x.disabled = speedLocked;
+    btn1x.classList.toggle('is-ready-start', canStartQuarter && !speedLocked);
+    btn2x.classList.toggle('is-ready-start', canStartQuarter && !speedLocked);
   }
 
   return { update, renderMenu };

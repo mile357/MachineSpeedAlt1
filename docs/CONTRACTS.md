@@ -10,6 +10,7 @@
 > 4. **Deterministic Standard-Option Shuffling**: `buildPendingAlert` deterministically shuffles the 2 standard options by `normalizeSeed(\`${state.seed}:${incidentDef.id}:opt_order\`)` without mutating `state.rngState`, pinning the Blue Option at slot #3 (index `2`).
 > 5. **Peak-Skill Poaching Targeting**: `checkScheduledPoaching` sorts eligible humans by peak single-room skill (longest tenure tiebreak, then active-room skill, then ID) and picks deterministically from the top 2 so specialists are targeted over lower-peak generalists.
 > 6. **Random Seed on Reload, `?seed=` & Specify Seed UI**: Page reload generates a fresh 8-digit random seed (unless `?seed=<digits>` is present). A `Specify Seed` button & compact numeric modal on the Title screen and `•••` menu load an exact FY26 seed straight into Kickoff (ignoring `Space`/`1`/`2` shortcuts inside `<input>`/`<textarea>`).
+> 7. **UX Polish (Paused Banner, Quick Speed Start, Poaching Profile & KPI Trend Chart)**: Unified slim high-contrast `⏸ PAUSED` top banner; bottom-right `▶ 1x` / `▶▶ 2x` buttons and `Space` (resuming `lastRunSpeed`) directly start quarters from planning floors; embedded target teammate profile card inside Poaching modals; and compact 2-panel Quarterly Status Report (`Room Scores Over Time` trend line graph driven by `state.kpiHistory` + Budget Breakdown) revealing the full Conference Room.
 >
 > **Gameplay Refinements Iteration 6 (2026-12-19 — Adversarial Hardening Pass 2: Core Economic Balance)**:
 > 1. **4-Tier AI Bot Economics, Wind-Down Fee & `SKILL_MIN` Floor Fix**: Rebalanced `agents.json` across `0.35×..1.10×` (`$10k/$2.5k` to `$45k/$8.5k`, Security drag `0.8..3.2/mo`). `DECOMMISSION_AGENT` charges a 1-month compute termination fee against `cash`, `monthActualProfit` (NOT `monthOperatingProfit`), and `agentCompute` spend. Fixed quarterly drift bounce bug so a bot already at `SKILL_MIN (0.15)` receiving negative drift stays cleanly at `0.15`.
@@ -219,6 +220,11 @@ type SpeedSetting = 0 | 1 | 2;
     systemUptime: 92,               // 0..100 (infra — Uptime, higher is better)
     customerTrust: 82               // 0..100 (cx — Customers, higher is better)
   },
+
+  kpiHistory: [                     // Monthly snapshots for Quarterly Status Report trend line chart
+    // { month: 0..12, productQuality, securityPosture, systemUptime, customerTrust }
+    // Seeded at month: 0 with rounded initial kpis; appended at every completed month 1..12
+  ],
 
   kpiRates: {                       // Derived live net rate (pts/month) shown in right sidebar
     productQuality: 0,
@@ -558,3 +564,8 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
   - Tightened run-to-run seed variance while preserving variety: incidents `10–13` (`Q1: 1–2, Q2: 2–3, Q3: 3–4, Q4: 3–4`), poaching `1–3` alerts (`25%/50%/25%`, never `0`), and starting KPIs in `[42, 58]` with sum in `[192, 208]`.
   - Added `buildAutoExpiredOption` escalation (`1.25×` cost, `1.20×` work, `-3` extra KPI shock) so ignoring alerts is strictly worse than both options, plus `-4` room trait penalty on unanswered poaching expiry; updated poaching targeting to peak single-room skill (+ tenure tiebreak).
   - Switched reload initialization to fresh random 8-digit seeds with `?seed=` URL override and a `Specify Seed` button/modal on Title and `•••` menu.
+- **2026-12-19 (UX Polish — Paused Banner, Speed Controls, Poaching Profile & KPI Trend Report)**:
+  - Unified a slim, high-contrast `⏸ PAUSED` top banner across Kickoff, Quarterly Review, and mid-quarter manual pauses (removing the redundant `▶ Start Q#` button in the banner).
+  - Enabled bottom-right `▶ 1x` / `▶▶ 2x` buttons and `Space` (tracking & resuming `lastRunSpeed`) to start quarters directly from planning floors and pause/resume cleanly even when a speed button holds focus.
+  - Embedded a live target teammate profile card (avatar, room assignment, salary, burnout/building badges, and 4-room skill strip with growth tags) inside Poaching alert modals.
+  - Added `state.kpiHistory` (`month: 0..12` rounded KPI snapshots) and redesigned the Quarterly Status Report into a compact 2-panel layout (**Room Scores Over Time** SVG trend line chart + **Budget Breakdown**) anchored lower so the full Conference Room stays visible above it.

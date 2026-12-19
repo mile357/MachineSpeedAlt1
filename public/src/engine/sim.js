@@ -332,6 +332,15 @@ function completeMonth(state, data) {
     missedTarget,
   });
 
+  if (!Array.isArray(state.kpiHistory)) state.kpiHistory = [];
+  state.kpiHistory.push({
+    month: state.month,
+    productQuality: Math.round(state.kpis.productQuality),
+    securityPosture: Math.round(state.kpis.securityPosture),
+    systemUptime: Math.round(state.kpis.systemUptime),
+    customerTrust: Math.round(state.kpis.customerTrust),
+  });
+
   state.treasury.monthActualProfit = 0;
   state.treasury.monthOperatingProfit = 0;
 

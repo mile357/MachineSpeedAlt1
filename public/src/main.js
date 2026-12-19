@@ -75,6 +75,7 @@ async function boot() {
     techTreeRoom: null,
     kickoffIntroOpen: true,
     quarterlySlideOpen: false,
+    lastRunSpeed: 1,
     quarterTransition: null,   // null | { stage: 'banner'|'gathering'|'ready', elapsed: 0, quarter, isVictory, missed }
     menuOpen: false,
     showScoresModal: false,
@@ -125,6 +126,32 @@ async function boot() {
   function isQuarterBlocking() {
     const qt = ui.quarterTransition;
     return Boolean(qt && (qt.stage === 'banner' || qt.stage === 'gathering'));
+  }
+
+  function isSpeedControlLocked() {
+    return (
+      state.phase === 'title'
+      || state.phase === 'incident_call'
+      || state.phase === 'victory'
+      || state.phase === 'defeat'
+      || isQuarterBlocking()
+      || ui.showSeedModal
+      || ui.showScoresModal
+      || (state.phase === 'kickoff' && ui.kickoffIntroOpen)
+      || (state.phase === 'quarterly_review' && ui.quarterlySlideOpen)
+    );
+  }
+
+  function startQuarterWithSpeed(spd = 1) {
+    const cleanSpeed = spd === 2 ? 2 : 1;
+    ui.lastRunSpeed = cleanSpeed;
+    closeModals();
+    ui.selectedStaffId = null;
+    ui.hoveredStaffId = null;
+    ui.hoveredRoomId = null;
+    ui.kickoffIntroOpen = false;
+    ui.quarterlySlideOpen = false;
+    sendAction({ type: 'START_QUARTER', speed: cleanSpeed });
   }
 
   function computeWantGather() {
@@ -214,6 +241,7 @@ async function boot() {
     ui.hoveredRoomId = null;
     ui.kickoffIntroOpen = true;
     ui.quarterlySlideOpen = false;
+    ui.lastRunSpeed = 1;
     ui.quarterTransition = null;
     submittedRunId = null;
     requestWakeLock();
@@ -349,10 +377,15 @@ async function boot() {
           sendAction({ type: 'START_GAME' });
           return;
         }
-        if (state.phase === 'kickoff' || state.phase === 'quarterly_review' || state.phase === 'incident_call') {
+        if (isSpeedControlLocked()) return;
+        if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
+          if (speed > 0) startQuarterWithSpeed(speed);
           return;
         }
-        sendAction({ type: 'SET_SPEED', speed });
+        if (state.phase === 'running') {
+          if (speed > 0) ui.lastRunSpeed = speed === 2 ? 2 : 1;
+          sendAction({ type: 'SET_SPEED', speed });
+        }
       },
       onOpenAlert(alertId) {
         lastActivityMs = performance.now();
@@ -409,6 +442,7 @@ async function boot() {
         ui.hoveredRoomId = null;
         ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
+        ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
@@ -596,11 +630,7 @@ async function boot() {
         renderAll();
       },
       onStartQuarter() {
-        closeModals();
-        ui.selectedStaffId = null;
-        ui.kickoffIntroOpen = false;
-        ui.quarterlySlideOpen = false;
-        sendAction({ type: 'START_QUARTER', speed: 1 });
+        startQuarterWithSpeed(ui.lastRunSpeed || 1);
       },
       onCloseModal() {
         closeModals();
@@ -661,6 +691,7 @@ async function boot() {
         ui.hoveredRoomId = null;
         ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
+        ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
@@ -987,9 +1018,9 @@ async function boot() {
   function updateOfficeTip() {
     if (!officeTipEl) return;
     if (state.phase === 'kickoff') {
-      officeTipEl.textContent = 'Kickoff: Hire in HR/AI Lab · Click any room to pick Q1 upgrades · Click people to arrange';
+      officeTipEl.textContent = 'Kickoff: Hire in HR/AI Lab · Click rooms for Q1 upgrades · Press ▶ 1x / 2x to start';
     } else if (state.phase === 'quarterly_review') {
-      officeTipEl.textContent = 'Quarterly Review: Click any room to choose its next upgrade, then click ▶ Start Quarter';
+      officeTipEl.textContent = 'Quarterly Review: Click any room to choose its next upgrade, then press ▶ 1x / 2x to start';
     } else {
       officeTipEl.textContent = 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds room score steady';
     }
@@ -1004,8 +1035,12 @@ async function boot() {
     const blockingQuarter = isQuarterBlocking();
     const victoryReportReady = !ui.quarterTransition || !ui.quarterTransition.isVictory || ui.quarterTransition.stage === 'ready';
 
+    const speedLocked = isSpeedControlLocked();
     updateOfficeTip();
-    report.update(state, buildPreviewInfo());
+    report.update(state, buildPreviewInfo(), {
+      speedLocked,
+      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked
+    });
     renderMenu();
     renderQuarterBanner();
     renderProfileCard();
@@ -1058,15 +1093,33 @@ async function boot() {
     if (e.target && e.target.closest && e.target.closest('input, textarea')) {
       return;
     }
-    if (e.code === 'Space' && !e.target.closest('button')) {
+    const overlayBlocksKeys = isSpeedControlLocked() || ui.menuOpen || ui.activeModal !== 'none';
+    if (e.code === 'Space') {
+      if (overlayBlocksKeys) return;
       e.preventDefault();
       if (state.phase === 'running') {
-        sendAction({ type: 'SET_SPEED', speed: state.speed === 0 ? 1 : 0 });
+        if (state.speed > 0) {
+          ui.lastRunSpeed = state.speed === 2 ? 2 : 1;
+          sendAction({ type: 'SET_SPEED', speed: 0 });
+        } else {
+          sendAction({ type: 'SET_SPEED', speed: ui.lastRunSpeed || 1 });
+        }
+      } else if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
+        startQuarterWithSpeed(ui.lastRunSpeed || 1);
       }
       return;
     }
-    if (e.key === '1' && state.phase === 'running') sendAction({ type: 'SET_SPEED', speed: 1 });
-    if (e.key === '2' && state.phase === 'running') sendAction({ type: 'SET_SPEED', speed: 2 });
+    if (e.key === '1' || e.key === '2') {
+      if (!isSpeedControlLocked() && !ui.menuOpen) {
+        const spd = e.key === '2' ? 2 : 1;
+        if (state.phase === 'running') {
+          ui.lastRunSpeed = spd;
+          sendAction({ type: 'SET_SPEED', speed: spd });
+        } else if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
+          startQuarterWithSpeed(spd);
+        }
+      }
+    }
   });
 
   async function requestWakeLock() {
@@ -1115,6 +1168,7 @@ async function boot() {
         ui.hoveredRoomId = null;
         ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
+        ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });

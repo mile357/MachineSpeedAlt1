@@ -843,6 +843,19 @@ button:focus-visible,
 }
 :root[data-theme="dark"] .speed-btn.is-pause[aria-pressed="true"] { color: #0F172A; }
 
+.speed-btn.is-ready-start {
+  border-color: var(--emerald);
+  background: var(--emerald-bg);
+  color: var(--emerald);
+}
+.speed-btn.is-ready-start:hover:not(:disabled) {
+  background: var(--emerald);
+  color: #FFFFFF;
+}
+:root[data-theme="dark"] .speed-btn.is-ready-start:hover:not(:disabled) {
+  color: #0F172A;
+}
+
 .kbd-hint { display: none; font-size: 9px; font-weight: 600; opacity: 0.78; margin-top: 1px; }
 @media (hover: hover) and (pointer: fine) {
   .kbd-hint { display: inline; }
@@ -1154,12 +1167,12 @@ button:focus-visible,
   z-index: 50;
 }
 
-/* Quarterly Review keeps the top Conference Room bright & unobstructed! */
+/* Quarterly Review keeps the entire Conference Room bright & unobstructed! */
 .overlay-backdrop.is-quarterly {
-  top: 256px;
+  top: 296px;
   background: rgba(15, 23, 42, 0.22);
-  align-items: center;
-  padding: 12px 16px;
+  align-items: flex-end;
+  padding: 8px 16px 14px 16px;
 }
 
 :root[data-theme="dark"] .overlay-backdrop.is-quarterly {
@@ -1424,6 +1437,93 @@ button:focus-visible,
   border-color: var(--emerald-border);
   color: var(--emerald);
 }
+/* ── Poaching Target Teammate Profile Card ── */
+.poach-profile-card {
+  border: 1.5px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-surface-alt);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.poach-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.poach-avatar-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 2px solid var(--outline-ink);
+  background: var(--bg-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.poach-ident {
+  min-width: 110px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.poach-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  line-height: 1.15;
+}
+.poach-role {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cobalt);
+  line-height: 1.15;
+}
+.poach-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+.poach-skills-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.poach-skill-cell {
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--bg-surface);
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+.poach-skill-cell.is-best {
+  border-color: var(--emerald-border);
+  background: var(--emerald-bg);
+  color: var(--emerald);
+}
+.poach-skill-dept {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.poach-skill-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
 .options-grid { display: grid; grid-template-columns: 1fr; gap: 9px; }
 .option-card { width: 100%; min-height: 62px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid var(--border-default); background: var(--bg-surface); text-align: left; display: flex; flex-direction: column; gap: 3px; }
 .option-card:hover:not(:disabled) { border-color: var(--outline-ink); background: var(--bg-surface-alt); }
@@ -1452,17 +1552,30 @@ button:focus-visible,
 .delta-chip.is-bad { background: var(--crimson-bg); color: var(--crimson); }
 .delta-chip.is-cobalt-chip { background: var(--cobalt-bg); color: var(--cobalt); }
 
-/* ── Kickoff / Quarterly Review Planning Bar (never overlaps rooms) ── */
+/* ── Unified Slim High-Contrast Paused / Planning Banner (never overlaps rooms) ── */
 .planning-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 12px;
+  padding: 3px 10px;
+  min-height: 34px;
   background: var(--bg-surface);
-  border-bottom: 2px solid var(--cobalt);
+  border-bottom: 2px solid var(--outline-ink);
   flex-shrink: 0;
   z-index: 25;
+}
+.planning-bar.is-paused-banner {
+  padding: 3px 10px;
+  min-height: 34px;
+  background: var(--amber);
+  color: #FFFFFF;
+  border-bottom: 2px solid var(--outline-ink);
+}
+:root[data-theme="dark"] .planning-bar.is-paused-banner {
+  background: var(--amber);
+  color: #0F172A;
+  border-bottom-color: #0F172A;
 }
 .planning-bar-info {
   display: flex;
@@ -1475,12 +1588,23 @@ button:focus-visible,
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .planning-badge.is-cobalt { background: var(--cobalt); color: #FFFFFF; }
 .planning-badge.is-amber { background: var(--amber); color: #FFFFFF; }
+.planning-badge.is-paused-pill {
+  background: #FFFFFF;
+  color: var(--amber-text);
+  border: 1px solid var(--outline-ink);
+}
+:root[data-theme="dark"] .planning-badge.is-paused-pill {
+  background: #0F172A;
+  color: var(--amber);
+  border-color: #0F172A;
+}
 .planning-msg {
   font-size: 11.5px;
   font-weight: 700;
@@ -1489,24 +1613,46 @@ button:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.planning-bar.is-paused-banner .planning-msg {
+  color: #FFFFFF;
+}
+:root[data-theme="dark"] .planning-bar.is-paused-banner .planning-msg {
+  color: #0F172A;
+}
 .planning-bar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 .planning-sec-btn {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 8px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
   border: 1.5px solid var(--border-default);
   background: var(--bg-surface-alt);
   color: var(--ink-primary);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
 .planning-sec-btn:hover { border-color: var(--outline-ink); }
+.planning-bar.is-paused-banner .planning-sec-btn {
+  background: #FFFFFF;
+  color: var(--ink-primary);
+  border-color: var(--outline-ink);
+}
+.planning-bar.is-paused-banner .planning-sec-btn:hover {
+  background: var(--amber-bg);
+}
+:root[data-theme="dark"] .planning-bar.is-paused-banner .planning-sec-btn {
+  background: #0F172A;
+  color: #F8FAFC;
+  border-color: #0F172A;
+}
+:root[data-theme="dark"] .planning-bar.is-paused-banner .planning-sec-btn:hover {
+  background: #1E293B;
+}
 .planning-start-btn {
   min-height: 44px;
   padding: 0 16px;
@@ -1656,8 +1802,8 @@ button:focus-visible,
 
 /* ── Quarterly Board Status Report Slide ── */
 .overlay-card.is-status-slide {
-  padding: 16px 20px;
-  gap: 10px;
+  padding: 14px 18px;
+  gap: 9px;
 }
 .status-hero-row {
   display: grid;
@@ -1672,6 +1818,64 @@ button:focus-visible,
 }
 .report-stat-sub.is-warn { color: var(--amber-text); }
 .report-stat-sub.is-neutral { color: var(--ink-secondary); }
+.kpi-trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+.kpi-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.kpi-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.kpi-legend-dot.is-dev { background: var(--cobalt); }
+.kpi-legend-dot.is-sec { background: var(--emerald); }
+.kpi-legend-dot.is-infra { background: var(--amber); }
+.kpi-legend-dot.is-cx { background: #7C3AED; }
+:root[data-theme="dark"] .kpi-legend-dot.is-cx { background: #C084FC; }
+.kpi-legend-val {
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+.kpi-trend-svg {
+  width: 100%;
+  height: 124px;
+  display: block;
+}
+.kpi-axis-line { stroke: var(--border-default); stroke-width: 1; }
+.kpi-grid-line { stroke: var(--spark-grid); stroke-width: 1; stroke-dasharray: 3 3; }
+.kpi-q-divider { stroke: var(--spark-grid); stroke-width: 1; }
+.kpi-axis-label {
+  fill: var(--ink-muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+.kpi-line-dev { stroke: var(--cobalt); }
+.kpi-dot-dev { fill: var(--cobalt); stroke: var(--bg-surface); stroke-width: 1.5; }
+.kpi-line-sec { stroke: var(--emerald); }
+.kpi-dot-sec { fill: var(--emerald); stroke: var(--bg-surface); stroke-width: 1.5; }
+.kpi-line-infra { stroke: var(--amber); }
+.kpi-dot-infra { fill: var(--amber); stroke: var(--bg-surface); stroke-width: 1.5; }
+.kpi-line-cx { stroke: #7C3AED; }
+.kpi-dot-cx { fill: #7C3AED; stroke: var(--bg-surface); stroke-width: 1.5; }
+:root[data-theme="dark"] .kpi-line-cx { stroke: #C084FC; }
+:root[data-theme="dark"] .kpi-dot-cx { fill: #C084FC; }
+.budget-grid-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .profit-formula-line {
   font-size: 11px;
   font-weight: 600;

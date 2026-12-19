@@ -11,7 +11,7 @@
  *   - Incident Step-1 Call (ambiguous response modal), Year-End Report Card, Local High Scores
  */
 
-import { VITAL_DEFS, classifyVital, formatMoney, formatTraitRate } from './topStrip.js';
+import { formatMoney } from './topStrip.js';
 import { renderUnitAvatarSvg } from './floorplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -68,54 +68,56 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
   }) {
     if (!state) return;
 
-    // 1. Contextual Kickoff / Quarterly Review Planning Strip (sits above building, ZERO room overlap!)
+    // 1. Unified Slim High-Contrast Paused / Planning Banner (sits above building, ZERO room overlap!)
     if (planningBarEl) {
       const inKickoff = state.phase === 'kickoff';
       const inReview = state.phase === 'quarterly_review';
-      if ((inKickoff || inReview) && !hidePlanningBar) {
+      const isManualPause = state.phase === 'running' && state.speed === 0;
+      if ((inKickoff || inReview || isManualPause) && !hidePlanningBar) {
         const queuedCount = DEPTS.filter((d) => (state.departments[d].deployments || []).length > 0).length;
         const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
-        const pKey = `${state.phase}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}`;
+        const pKey = `${state.phase}|${state.speed}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}`;
         planningBarEl.classList.remove('hidden');
+        planningBarEl.classList.add('is-paused-banner');
+        planningBarEl.classList.toggle('is-planning', inKickoff || inReview);
         if (pKey !== lastPlanKey) {
           lastPlanKey = pKey;
           planningBarEl.textContent = '';
 
           const info = document.createElement('div');
           info.className = 'planning-bar-info';
-          const badge = makeEl('span', `planning-badge ${inKickoff ? 'is-cobalt' : 'is-amber'}`,
-            inKickoff ? 'Q1 Kickoff' : `Q${doneQ} Board Review`);
-          const msg = makeEl('span', 'planning-msg tabular',
-            inKickoff
-              ? `Hire in HR/AI Lab & click each room to pick Q1 upgrades (${queuedCount}/4 rooms queued)`
-              : `Team in Conference Room · Click each room to pick Q${state.quarter} upgrades (${queuedCount}/4 active)`);
+          const badge = makeEl('span', 'planning-badge is-paused-pill', '⏸ PAUSED');
+          badge.setAttribute('data-testid', 'paused-banner-badge');
+          const msgText = inKickoff
+            ? `Q1 Kickoff · Hire & pick upgrades (${queuedCount}/4 rooms) · Press ▶ 1x / 2x to start`
+            : inReview
+              ? `Q${doneQ} Review · Pick Q${state.quarter} upgrades (${queuedCount}/4 active) · Press ▶ 1x / 2x to start`
+              : 'Simulation Paused · Stage moves at doorways · Press ▶ 1x / 2x or Space to resume';
+          const msg = makeEl('span', 'planning-msg tabular', msgText);
           info.append(badge, msg);
+          planningBarEl.appendChild(info);
 
-          const actions = document.createElement('div');
-          actions.className = 'planning-bar-actions';
+          if (inKickoff || inReview) {
+            const actions = document.createElement('div');
+            actions.className = 'planning-bar-actions';
 
-          const infoBtn = document.createElement('button');
-          infoBtn.type = 'button';
-          infoBtn.className = 'planning-sec-btn';
-          infoBtn.setAttribute('data-testid', inKickoff ? 'btn-reopen-guide' : 'btn-reopen-status');
-          infoBtn.textContent = inKickoff ? '? Quick Guide' : '📊 Status Report';
-          infoBtn.addEventListener('click', () => {
-            if (inKickoff) callbacks.onOpenKickoffIntro();
-            else callbacks.onOpenQuarterlySlide();
-          });
+            const infoBtn = document.createElement('button');
+            infoBtn.type = 'button';
+            infoBtn.className = 'planning-sec-btn';
+            infoBtn.setAttribute('data-testid', inKickoff ? 'btn-reopen-guide' : 'btn-reopen-status');
+            infoBtn.textContent = inKickoff ? '? Quick Guide' : '📊 Status Report';
+            infoBtn.addEventListener('click', () => {
+              if (inKickoff) callbacks.onOpenKickoffIntro();
+              else callbacks.onOpenQuarterlySlide();
+            });
 
-          const startBtn = document.createElement('button');
-          startBtn.type = 'button';
-          startBtn.className = 'planning-start-btn';
-          startBtn.setAttribute('data-testid', 'btn-start-quarter');
-          startBtn.textContent = inKickoff ? '▶ Start Q1' : `▶ Start Q${state.quarter}`;
-          startBtn.addEventListener('click', () => callbacks.onStartQuarter());
-
-          actions.append(infoBtn, startBtn);
-          planningBarEl.append(info, actions);
+            actions.appendChild(infoBtn);
+            planningBarEl.appendChild(actions);
+          }
         }
       } else {
         planningBarEl.classList.add('hidden');
+        planningBarEl.classList.remove('is-paused-banner', 'is-planning');
         lastPlanKey = '';
       }
     }
@@ -159,10 +161,17 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       const hSpeed = state.roomHumanMultipliers?.[techTreeRoom] ?? 0;
       dynamicPart = `${techTreeRoom}:${hSpeed.toFixed(2)}:${d.capexOwned.join(',')}:${d.deployments.map((x) => `${x.nodeId}:${x.status}:${Math.floor(x.progressSec)}`).join(',')}:${Math.floor(state.treasury.cash / 1000)}`;
     } else if (mode === 'incident') {
-      dynamicPart = `sec:${Math.round(state.kpis?.securityPosture ?? 60)}`;
+      const inc = state.activeIncident;
+      if (inc?.kind === 'poaching') {
+        const tgt = (state.staff || []).find((u) => u.id === inc.targetStaffId);
+        const depId = tgt && !tgt.targetRoom ? state.departments[tgt.room]?.deployments?.[0]?.nodeId || '' : '';
+        dynamicPart = `poach:${inc.targetStaffId || ''}:${tgt?.room || ''}:${tgt?.targetRoom || ''}:${Math.round(tgt?.burnout || 0)}:${depId}`;
+      } else {
+        dynamicPart = `sec:${Math.round(state.kpis?.securityPosture ?? 60)}`;
+      }
     } else if (mode === 'quarterly_status') {
       const lastQ = state.quarterlyResults?.[state.quarterlyResults.length - 1];
-      dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}`;
+      dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}:${(state.kpiHistory || []).length}`;
     }
 
     const renderKey = `${mode}|${state.seed}|${state.phase}|${victoryReportReady ? 1 : 0}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${dynamicPart}`;
@@ -610,7 +619,77 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     ));
     card.appendChild(makeEl('p', 'overlay-body', inc.summary));
 
-    if (!isPoaching) {
+    if (isPoaching) {
+      const target = (state.staff || []).find((u) => u.id === inc.targetStaffId);
+      if (target) {
+        const profile = document.createElement('div');
+        profile.className = 'poach-profile-card';
+        profile.setAttribute('data-testid', 'poach-target-profile');
+
+        const head = document.createElement('div');
+        head.className = 'poach-profile-head';
+
+        const avatarBox = document.createElement('div');
+        avatarBox.className = 'poach-avatar-box';
+        avatarBox.setAttribute('aria-label', `${target.name} avatar`);
+        avatarBox.appendChild(renderUnitAvatarSvg(target));
+
+        const ident = document.createElement('div');
+        ident.className = 'poach-ident';
+        ident.append(
+          makeEl('div', 'poach-name', target.name),
+          makeEl('div', 'poach-role', target.title || 'Team Member')
+        );
+
+        const chips = document.createElement('div');
+        chips.className = 'poach-meta-chips tabular';
+        if (target.targetRoom) {
+          const fromLbl = DEPT_FULL[target.originRoom || target.room] || target.originRoom || target.room;
+          const toLbl = DEPT_FULL[target.targetRoom] || target.targetRoom;
+          chips.appendChild(makeEl('span', 'delta-chip is-cobalt-chip', `→ Moving: ${fromLbl} → ${toLbl}`));
+        } else {
+          chips.appendChild(makeEl('span', 'delta-chip', `● Assigned: ${DEPT_FULL[target.room] || target.room}`));
+        }
+        chips.appendChild(makeEl('span', 'delta-chip', `${formatMoney(target.monthlySalary)}/mo`));
+        if ((target.burnout || 0) > 50) {
+          chips.appendChild(makeEl(
+            'span',
+            `delta-chip ${target.burnout >= 75 ? 'is-bad' : 'is-warn'}`,
+            `Burnout ${Math.round(target.burnout)}%`
+          ));
+        }
+        const activeDeps = !target.targetRoom ? (state.departments[target.room]?.deployments || []) : [];
+        if (activeDeps.length > 0) {
+          chips.appendChild(makeEl('span', 'delta-chip is-cobalt-chip', `🔧 Building: ${activeDeps[0].shortName}`));
+        }
+
+        head.append(avatarBox, ident, chips);
+
+        const maxSkill = Math.max(...DEPTS.map((d) => Number(target.skills?.[d] || 0)));
+        const skillsGrid = document.createElement('div');
+        skillsGrid.className = 'poach-skills-grid tabular';
+        for (const d of DEPTS) {
+          const val = Number(target.skills?.[d] || 0);
+          const isBest = maxSkill > 0 && val >= maxSkill - 0.01;
+          const cell = document.createElement('div');
+          cell.className = `poach-skill-cell${isBest ? ' is-best' : ''}`;
+          cell.appendChild(makeEl('span', 'poach-skill-dept', DEPT_LABEL[d]));
+
+          const valWrap = document.createElement('span');
+          valWrap.className = 'poach-skill-val';
+          valWrap.appendChild(makeEl('span', '', `${val.toFixed(2)}×`));
+          const initVal = target.initialSkills?.[d];
+          if (typeof initVal === 'number' && val - initVal >= 0.01) {
+            valWrap.appendChild(makeEl('span', 'growth-tag', `+${(val - initVal).toFixed(2)}×`));
+          }
+          cell.appendChild(valWrap);
+          skillsGrid.appendChild(cell);
+        }
+
+        profile.append(head, skillsGrid);
+        card.appendChild(profile);
+      }
+    } else {
       const sec = Math.round(state.kpis?.securityPosture ?? 60);
       if (sec < 50) {
         const mult = (1 + ((50 - sec) / 50)).toFixed(2);
@@ -750,58 +829,130 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     );
     card.appendChild(kpiStrip);
 
-    // Row 2: Two side-by-side panels: Current Room Status & How Scores Drive Profit
+    // Row 2: Compact 2-Panel Layout (Room Scores Line Graph + Past-Quarter Budget Breakdown)
     const midGrid = document.createElement('div');
     midGrid.className = 'report-grid';
 
-    // Left: Current Room Scores + Live Rates (replicates sidebar as reminder)
-    const statusPanel = document.createElement('div');
-    statusPanel.className = 'report-panel';
-    statusPanel.appendChild(makeEl('div', 'report-stat-label', 'Room Scores & Live Rates'));
+    // Left: Room Scores Over Time SVG Line Graph
+    const chartPanel = document.createElement('div');
+    chartPanel.className = 'report-panel';
+    chartPanel.setAttribute('data-testid', 'quarterly-kpi-chart');
+    chartPanel.appendChild(makeEl('div', 'report-stat-label', 'Room Scores Over Time'));
+
     const kpis = lastQ?.kpis || state.kpis;
-    const rates = lastQ?.kpiRates || state.kpiRates || {};
-    for (const def of VITAL_DEFS) {
-      const val = Math.round(kpis[def.key] ?? 0);
-      const rFmt = formatTraitRate(rates[def.key] ?? 0);
-      const row = document.createElement('div');
-      row.className = 'vital-row tabular';
-      const svg = svgEl('svg', { class: 'vital-svg', viewBox: '0 0 100 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-      svgEl('rect', { class: 'vital-bg', x: 0, y: 0, width: 100, height: 9, rx: 4.5 }, svg);
-      svgEl('rect', { class: `vital-fill ${classifyVital(val)}`, x: 0, y: 0, width: String(val), height: 9, rx: 4.5 }, svg);
-      row.append(
-        makeEl('span', 'vital-label', def.label),
-        svg,
-        makeEl('span', 'vital-val', `${val}%`),
-        makeEl('span', `vital-rate ${rFmt.cls}`, rFmt.text)
-      );
-      statusPanel.appendChild(row);
-    }
+    const history = Array.isArray(state.kpiHistory) && state.kpiHistory.length >= 2
+      ? state.kpiHistory
+      : [{ month: 0, ...kpis }, { month: qNum * 3, ...kpis }];
 
-    // Right: How Scores Drive Monthly Profit
-    const profitPanel = document.createElement('div');
-    profitPanel.className = 'report-panel';
-    profitPanel.appendChild(makeEl('div', 'report-stat-label', 'How Your Numbers Drive Profit'));
-    const rf = lastQ?.revenueFactors || state.treasury.revenueFactors || {};
-    const baseRev = Math.round((rf.baseMonthlyRevenue ?? 100000) * (rf.seasonalMultiplier ?? 1));
-    const secDragPart = (ms.monthlySecurityDrag || 0) > 0
-      ? ` − Sec Drag ${formatMoney(ms.monthlySecurityDrag)}`
-      : '';
-    const lines = [
-      `Base × Seasonal (${(rf.seasonalMultiplier ?? 1).toFixed(2)}×): ${formatMoney(baseRev)}/mo`,
-      `× Product (${(rf.productFactor ?? 1).toFixed(2)}×) · Uptime (${(rf.uptimeFactor ?? 1).toFixed(2)}×) · Customers (${(rf.trustFactor ?? 1).toFixed(2)}×)${(rf.upgradeRevenueBonus ?? 1) > 1.005 ? ` · Tech (${rf.upgradeRevenueBonus.toFixed(2)}×)` : ''}`,
-      `= Gross Revenue: ${formatMoney(ms.grossMonthlyRevenue || 0)}/mo`,
-      `− People ${formatMoney(ms.monthlyPayroll || 0)} − Bots ${formatMoney(ms.monthlyAgentCompute || 0)} − Tech ${formatMoney(ms.monthlyCapexUpkeep || 0)}${secDragPart} = ${formatMoney(ms.netMonthlyCashFlow || 0, { signed: true })}/mo`
+    const trendSeries = [
+      { key: 'productQuality', label: 'Product', cls: 'dev' },
+      { key: 'securityPosture', label: 'Security', cls: 'sec' },
+      { key: 'systemUptime', label: 'Uptime', cls: 'infra' },
+      { key: 'customerTrust', label: 'Customers', cls: 'cx' }
     ];
-    for (let i = 0; i < lines.length; i++) {
-      profitPanel.appendChild(makeEl('div', `profit-formula-line tabular${i >= 2 ? ' is-bold' : ''}`, lines[i]));
+
+    const latestSnap = history[history.length - 1] || kpis;
+    const legend = document.createElement('div');
+    legend.className = 'kpi-trend-legend tabular';
+    for (const s of trendSeries) {
+      const item = document.createElement('span');
+      item.className = 'kpi-legend-item';
+      item.append(
+        makeEl('span', `kpi-legend-dot is-${s.cls}`, ''),
+        makeEl('span', 'kpi-legend-label', s.label),
+        makeEl('span', 'kpi-legend-val', `${Math.round(latestSnap?.[s.key] ?? kpis?.[s.key] ?? 0)}%`)
+      );
+      legend.appendChild(item);
     }
-    profitPanel.appendChild(makeEl('div', 'profit-sec-note',
-      `Security (${Math.round(kpis.securityPosture ?? 60)}%) shields incident costs/work (≥75% bonus, <50% up to 2× penalty, <40% drains Trust) & drives 25% of FY26 Health.`));
+    chartPanel.appendChild(legend);
 
-    midGrid.append(statusPanel, profitPanel);
-    card.appendChild(midGrid);
+    const svgW = 320;
+    const svgH = 124;
+    const padL = 26;
+    const padR = 12;
+    const padT = 10;
+    const padB = 20;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+    const minM = Number(history[0]?.month ?? 0);
+    const maxM = Math.max(minM + 1, Number(history[history.length - 1]?.month ?? qNum * 3));
+    const xFor = (m) => padL + ((m - minM) / (maxM - minM)) * plotW;
+    const yFor = (v) => padT + (1 - Math.max(0, Math.min(100, Number(v ?? 0))) / 100) * plotH;
 
-    // Row 3: Past-Quarter Budget Breakdown (not in sidebar!)
+    const svg = svgEl('svg', {
+      class: 'kpi-trend-svg',
+      viewBox: `0 0 ${svgW} ${svgH}`,
+      role: 'img',
+      'aria-label': 'Room scores trend over time'
+    });
+
+    for (const yVal of [0, 50, 100]) {
+      const y = yFor(yVal).toFixed(1);
+      svgEl('line', {
+        class: yVal === 0 ? 'kpi-axis-line' : 'kpi-grid-line',
+        x1: padL,
+        y1: y,
+        x2: svgW - padR,
+        y2: y
+      }, svg);
+      const yLbl = svgEl('text', {
+        class: 'kpi-axis-label',
+        x: padL - 5,
+        y: (Number(y) + 3).toFixed(1),
+        'text-anchor': 'end'
+      }, svg);
+      yLbl.textContent = String(yVal);
+    }
+
+    // X-axis ticks (always Start + quarter marks + latest month; all months when <= 3)
+    const tickMonths = [];
+    for (const pt of history) {
+      const m = Number(pt.month ?? 0);
+      if (maxM <= 3 || m === 0 || m === maxM || m % 3 === 0) {
+        if (!tickMonths.includes(m)) tickMonths.push(m);
+      }
+    }
+    for (const m of tickMonths) {
+      const x = xFor(m).toFixed(1);
+      if (m > 0 && m % 3 === 0) {
+        svgEl('line', {
+          class: 'kpi-q-divider',
+          x1: x,
+          y1: padT,
+          x2: x,
+          y2: padT + plotH
+        }, svg);
+      }
+      const xLbl = svgEl('text', {
+        class: 'kpi-axis-label',
+        x,
+        y: svgH - 5,
+        'text-anchor': m === minM ? 'start' : (m === maxM ? 'end' : 'middle')
+      }, svg);
+      xLbl.textContent = m === 0 ? 'Start' : `M${m}`;
+    }
+
+    for (const s of trendSeries) {
+      const pts = history.map((pt) => `${xFor(Number(pt.month ?? 0)).toFixed(1)},${yFor(pt[s.key]).toFixed(1)}`);
+      svgEl('polyline', {
+        class: `kpi-trend-line kpi-line-${s.cls}`,
+        points: pts.join(' '),
+        fill: 'none',
+        'stroke-width': '2.2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+      }, svg);
+      const lastPt = history[history.length - 1];
+      svgEl('circle', {
+        class: `kpi-trend-dot kpi-dot-${s.cls}`,
+        cx: xFor(Number(lastPt.month ?? maxM)).toFixed(1),
+        cy: yFor(lastPt[s.key]).toFixed(1),
+        r: '3.2'
+      }, svg);
+    }
+    chartPanel.appendChild(svg);
+
+    // Right: Past-Quarter Budget Breakdown
     const sp = lastQ?.spend || {};
     const revAmt = sp.revenue || 0;
     const peopleAmt = (sp.payroll || 0) + (sp.hrFees || 0);
@@ -812,9 +963,9 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
 
     const budgetPanel = document.createElement('div');
     budgetPanel.className = 'report-panel';
-    budgetPanel.appendChild(makeEl('div', 'report-stat-label', `Q${qNum} Budget Breakdown (Past 3 Months)`));
+    budgetPanel.appendChild(makeEl('div', 'report-stat-label', `Q${qNum} Budget Breakdown`));
     const budgetGrid = document.createElement('div');
-    budgetGrid.className = 'budget-grid';
+    budgetGrid.className = 'budget-grid-compact';
 
     for (const [label, amt, cls] of [
       [`Q${qNum} Revenue`, revAmt, 'spend-payroll'],
@@ -825,10 +976,10 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     ]) {
       const r = document.createElement('div');
       r.className = 'spend-row tabular';
-      const svg = svgEl('svg', { class: 'spend-svg', viewBox: '0 0 140 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-      svgEl('rect', { class: 'spend-bg', x: 0, y: 0, width: 140, height: 9, rx: 4.5 }, svg);
-      svgEl('rect', { class: cls, x: 0, y: 0, width: ((amt / maxBudget) * 140).toFixed(1), height: 9, rx: 4.5 }, svg);
-      r.append(makeEl('span', '', label), svg, makeEl('span', '', formatMoney(amt)));
+      const bSvg = svgEl('svg', { class: 'spend-svg', viewBox: '0 0 140 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+      svgEl('rect', { class: 'spend-bg', x: 0, y: 0, width: 140, height: 9, rx: 4.5 }, bSvg);
+      svgEl('rect', { class: cls, x: 0, y: 0, width: ((amt / maxBudget) * 140).toFixed(1), height: 9, rx: 4.5 }, bSvg);
+      r.append(makeEl('span', '', label), bSvg, makeEl('span', '', formatMoney(amt)));
       budgetGrid.appendChild(r);
     }
     budgetPanel.appendChild(budgetGrid);
@@ -842,12 +993,14 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       }
       budgetPanel.appendChild(driftWrap);
     }
-    card.appendChild(budgetPanel);
+
+    midGrid.append(chartPanel, budgetPanel);
+    card.appendChild(midGrid);
 
     // Footer CTA -> Dismiss slide & click rooms to pick Q(N+1) upgrades!
     const actions = document.createElement('div');
     actions.className = 'report-actions';
-    actions.appendChild(makeEl('span', 'option-effects', 'Next: Click each room in the office to pick its upgrade for the coming quarter.'));
+    actions.appendChild(makeEl('span', 'option-effects', `Next: Click rooms to pick Q${state.quarter} upgrades, then press ▶ 1x / 2x to start.`));
     const nextBtn = document.createElement('button');
     nextBtn.type = 'button';
     nextBtn.className = 'cta-primary';
