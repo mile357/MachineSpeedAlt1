@@ -1,8 +1,9 @@
 /**
- * Headless Strategy Balance Tests for Machine Speed (Gameplay Refinements Iteration 2)
- * Plays full 12-month runs exercising Pre-Q1 Kickoff, HR hiring, AI agent deployment & drift,
- * Quarterly Review upgrade picking (Human-speed builds), Live Office Feed alerts (OPEN_ALERT /
- * CHOOSE_INCIDENT_OPTION), red room activeEvent bars, and Status Report snapshots.
+ * Headless Strategy Balance Tests for Machine Speed (Gameplay Refinements Iteration 3)
+ * Verifies:
+ * 1) Active multi-seed 12-month strategies (hiring early, pairing/shuffling into weak rooms & surges,
+ *    answering live alerts & poaching dilemmas, buying upgrades) consistently achieve Victory.
+ * 2) Naive "do nothing / never hire or move" strategy cannot coast to an easy Victory.
  */
 
 import { assert, describe, test } from './assert.mjs';
@@ -12,6 +13,7 @@ import {
   dispatch,
   step,
 } from '../public/src/engine/sim.js';
+import { SKILL_MIN } from '../public/src/engine/state.js';
 
 async function loadData() {
   const [fiscalCalendar, upgrades, incidents, initiatives, agents, candidates] = await Promise.all([
@@ -41,19 +43,19 @@ function assertNoBadNumbers(state, label) {
   for (const u of state.staff) {
     assert.inRange(u.burnout, 0, 100, `${label}: unit ${u.id} burnout in [0,100]`);
     if (u.kind === 'agent') {
-      assert.inRange(u.skill, 0.5, 2.0, `${label}: agent ${u.id} skill in [0.5,2.0]`);
+      assert.inRange(u.skill, SKILL_MIN, 2.0, `${label}: agent ${u.id} skill in [${SKILL_MIN},2.0]`);
     } else if (u.skills) {
       for (const [dept, val] of Object.entries(u.skills)) {
-        assert.inRange(val, 0.5, 2.0, `${label}: human ${u.id} skill.${dept} in [0.5,2.0]`);
+        assert.inRange(val, SKILL_MIN, 2.0, `${label}: human ${u.id} skill.${dept} in [${SKILL_MIN},2.0]`);
       }
     }
   }
 }
 
-function tryPickQuarterlyUpgrades(state, candidates) {
+function tryPickQuarterlyUpgrades(state, candidates, cashReserve = 95000) {
   let s = state;
   for (const nodeId of candidates) {
-    if (s.treasury.cash < 180000) break;
+    if (s.treasury.cash < cashReserve) break;
     const res = dispatch(s, { type: 'BUY_TECH', nodeId });
     if (res.events.some((e) => e.type === 'TECH_QUEUED')) {
       s = res.state;
@@ -62,16 +64,76 @@ function tryPickQuarterlyUpgrades(state, candidates) {
   return s;
 }
 
-function playHybridRun(seed) {
+function hireBestForRoom(state, targetRoom, maxCashFloor = 80000) {
+  let s = state;
+  if (s.treasury.cash < maxCashFloor) return s;
+  const best = [...s.hr.candidates].sort((a, b) => (b.skills[targetRoom] || 0) - (a.skills[targetRoom] || 0))[0];
+  if (!best || s.treasury.cash - best.hireFee < maxCashFloor - 25000) return s;
+  const res = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: best.id, targetRoom });
+  return res.events.some((e) => e.type === 'CANDIDATE_HIRED') ? res.state : s;
+}
+
+const DEPT_TO_TRAIT = {
+  dev: 'productQuality',
+  sec: 'securityPosture',
+  infra: 'systemUptime',
+  cx: 'customerTrust',
+};
+
+function manageActiveRooms(state) {
+  let s = state;
+  const humans = s.staff.filter((u) => u.kind === 'human');
+  const depts = ['dev', 'sec', 'infra', 'cx'];
+  // 1. Rotate any high-burnout human (>= 70) out of active event rooms
+  const calmRooms = depts.filter((d) => !s.departments[d].activeEvent);
+  for (const h of humans) {
+    if (h.burnout >= 70 && s.departments[h.room]?.activeEvent && calmRooms.length > 0 && !h.targetRoom) {
+      const target = calmRooms.sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+      s = dispatch(s, { type: 'MOVE_STAFF', staffId: h.id, targetRoom: target }).state;
+    }
+  }
+  // 2. If any room has an active event and speed < 0.8x, rush the best calm human
+  const urgentRoom = depts.find((d) => s.departments[d].activeEvent && (s.roomMultipliers[d] || 0) < 0.8);
+  if (urgentRoom) {
+    const helper = humans
+      .filter((h) => !h.targetRoom && h.room !== urgentRoom && !s.departments[h.room]?.activeEvent && h.burnout < 60)
+      .sort((a, b) => (b.skills[urgentRoom] || 0) - (a.skills[urgentRoom] || 0))[0];
+    if (helper) {
+      s = dispatch(s, { type: 'MOVE_STAFF', staffId: helper.id, targetRoom: urgentRoom }).state;
+      return s;
+    }
+  }
+  // 3. Proactively rebalance surplus staff from strong rooms (>= 72% & not surging) to weakest room (< 50% or surging)
+  const needyRooms = depts
+    .filter((d) => !s.departments[d].activeEvent && (s.kpis[DEPT_TO_TRAIT[d]] < 52 || (s.activeSurges || []).includes(d)))
+    .sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]]);
+  if (needyRooms.length > 0) {
+    const target = needyRooms[0];
+    const donor = depts
+      .filter((d) => d !== target && !s.departments[d].activeEvent && !(s.activeSurges || []).includes(d) && s.kpis[DEPT_TO_TRAIT[d]] >= 68 && (s.roomMultipliers[d] || 0) >= 0.9)
+      .sort((a, b) => s.kpis[DEPT_TO_TRAIT[b]] - s.kpis[DEPT_TO_TRAIT[a]])[0];
+    if (donor) {
+      const mover = humans
+        .filter((h) => !h.targetRoom && h.room === donor && h.burnout < 65)
+        .sort((a, b) => (b.skills[target] || 0) - (a.skills[target] || 0))[0];
+      if (mover) {
+        s = dispatch(s, { type: 'MOVE_STAFF', staffId: mover.id, targetRoom: target }).state;
+      }
+    }
+  }
+  return s;
+}
+
+function playActiveRun(seed) {
   let s = createGame(DATA, { seed });
   s = dispatch(s, { type: 'START_GAME' }).state;
   assert.equal(s.phase, 'kickoff');
 
-  // Kickoff: hire a strong Dev human (or best candidate for dev) + deploy 1 FetchBot in CX + start Q1 upgrades
-  const bestDevCand = [...s.hr.candidates].sort((a, b) => (b.skills.dev || 0) - (a.skills.dev || 0))[0];
-  s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: bestDevCand.id, targetRoom: 'dev' }).state;
+  // Kickoff: hire a Dev + CX human to pair/cover empty rooms + deploy 1 FetchBot Lite in CX + start 2 Q1 upgrades
+  s = hireBestForRoom(s, 'dev', 60000);
+  s = hireBestForRoom(s, 'cx', 60000);
   s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
-  s = tryPickQuarterlyUpgrades(s, ['dev_auto_tests', 'sec_sso_mfa', 'infra_autoscale']);
+  s = tryPickQuarterlyUpgrades(s, ['sec_sso_mfa', 'infra_autoscale', 'dev_auto_tests'], 95000);
   s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
 
   let incidentsSeen = 0;
@@ -83,6 +145,11 @@ function playHybridRun(seed) {
 
     if (s.phase === 'incident_call' && s.activeIncident) {
       incidentsSeen += 1;
+      if (s.activeIncident.kind === 'poaching') {
+        const pick = s.treasury.cash >= 100000 ? 'opt_poach_bonus' : 'opt_poach_raise';
+        s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: pick }).state;
+        continue;
+      }
       const blue = s.activeIncident.options.find((o) => o.isBlue && !o.locked);
       const safe = s.activeIncident.options.find((o) => !o.isBlue && !o.isWorstDefault);
       const chosen = blue || safe || s.activeIncident.options[0];
@@ -100,15 +167,24 @@ function playHybridRun(seed) {
       quartersReviewed += 1;
       const qRec = s.quarterlyResults[s.quarterlyResults.length - 1];
       assert.ok(qRec && qRec.spend && qRec.revenueFactors, 'Quarterly Status Report snapshot present');
+      // Add reinforcements into weakest KPI room if budget permits
+      if (s.staff.filter((u) => u.kind === 'human').length < 6) {
+        const weakestRoom = ['dev', 'sec', 'infra', 'cx'].sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+        s = hireBestForRoom(s, weakestRoom, 100000);
+      }
       s = tryPickQuarterlyUpgrades(s, [
         'capex_sec_phish_keys',
         'dev_prompt_templates',
         'capex_infra_immutable_backups',
         'cx_help_docs',
         'capex_dev_eval_harness',
-      ]);
+      ], 145000);
       s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
       continue;
+    }
+
+    if (guard % 5 === 0) {
+      s = manageActiveRooms(s);
     }
 
     const r = step(s, 1.0);
@@ -122,25 +198,47 @@ function playHybridRun(seed) {
   return { state: s, incidentsSeen, quartersReviewed };
 }
 
-describe('balance & pacing across full FY26 hybrid runs', () => {
-  test('multiple seeds complete 12 months with kickoff, 3 quarterly reviews, AI drift, and victory', () => {
-    const seeds = [20260401, 20260402, 20260403, 20260404];
-    for (const seed of seeds) {
-      const { state, incidentsSeen, quartersReviewed } = playHybridRun(seed);
-      assert.equal(
-        state.phase,
-        'victory',
-        `Expected victory for seed ${seed}, got ${state.phase} (${state.defeatReason}) at month ${state.month}`
-      );
-      assert.equal(state.month, 12);
-      assert.equal(quartersReviewed, 3);
-      assert.inRange(incidentsSeen, 6, 11, `Expected 6-11 live-feed incidents (1-3/quarter) for seed ${seed}, got ${incidentsSeen}`);
-      assert.equal(state.quarterlyDriftLog.length, 3, 'AI Agent should drift in Q2, Q3, Q4');
-      assert.ok(state.summary !== null);
-      assert.ok(state.summary.finalValuation > 0);
-      assert.inRange(state.summary.healthMultiplier, 0.5, 1.8);
-      assert.ok(state.summary.techsCompleted >= 3, `Expected >= 3 completed upgrades, got ${state.summary.techsCompleted}`);
-      assert.inRange(state.elapsedSec, MONTH_DURATION_SEC * 11.5, MONTH_DURATION_SEC * 12.2);
+function playPassiveRun(seed) {
+  let s = createGame(DATA, { seed });
+  s = dispatch(s, { type: 'START_GAME' }).state;
+  s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+  let guard = 0;
+  while (s.phase !== 'victory' && s.phase !== 'defeat' && guard < 1800) {
+    guard += 1;
+    if (s.phase === 'quarterly_review') {
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      continue;
     }
+    s = step(s, 1.0).state;
+  }
+  return s;
+}
+
+describe('balance & pacing across full FY26 runs (Iteration 3)', () => {
+  test('active multi-seed strategies achieve healthy roguelite win rate with kickoff, 3 quarterly reviews, AI drift, and victory', () => {
+    const seeds = [20260401, 20260402, 20260403, 20260404, 20260405, 20260406, 20260407, 20260408];
+    let victories = 0;
+    for (const seed of seeds) {
+      const { state, incidentsSeen, quartersReviewed } = playActiveRun(seed);
+      assert.ok(state.phase === 'victory' || state.phase === 'defeat', `Seed ${seed} must terminate`);
+      if (state.phase === 'victory') {
+        victories += 1;
+        assert.equal(state.month, 12);
+        assert.equal(quartersReviewed, 3);
+        assert.inRange(incidentsSeen, 9, 17, `Expected 9-17 alerts (events+poaching) for seed ${seed}, got ${incidentsSeen}`);
+        assert.equal(state.quarterlyDriftLog.length, 3, 'AI Agent should drift in Q2, Q3, Q4');
+        assert.ok(state.summary !== null);
+        assert.ok(state.summary.finalValuation > 0);
+        assert.inRange(state.summary.healthMultiplier, 0.5, 1.8);
+        assert.ok(state.summary.techsCompleted >= 2, `Expected >= 2 completed upgrades, got ${state.summary.techsCompleted}`);
+        assert.inRange(state.elapsedSec, MONTH_DURATION_SEC * 11.5, MONTH_DURATION_SEC * 12.2);
+      }
+    }
+    assert.ok(victories >= 4, `Expected >= 4/8 active-strategy victories (healthy roguelite balance), got ${victories}/8`);
+  });
+
+  test('passive do-nothing strategy cannot coast to victory', () => {
+    const s = playPassiveRun(20260401);
+    assert.equal(s.phase, 'defeat', `Expected passive strategy to lose, got ${s.phase} at month ${s.month}`);
   });
 });

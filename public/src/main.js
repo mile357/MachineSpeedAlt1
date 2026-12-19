@@ -120,6 +120,16 @@ async function boot() {
 
       if (ev.type === 'BOARD_MEMO' && ev.text) showToast(ev.text);
       else if (ev.type === 'ALERT_EXPIRED') showToast('⚠ Missed alert — worst-case impact struck!');
+      else if (ev.type === 'STAFF_DEPARTED') {
+        if (ui.selectedStaffId === ev.staffId) {
+          ui.selectedStaffId = null;
+          ui.hoveredRoomId = null;
+        }
+        audio.playChime('alert');
+        showToast(ev.reason === 'burnout'
+          ? `🔥 ${ev.name} burned out and resigned!`
+          : `👋 ${ev.name} left for a rival startup!`);
+      }
       else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Upgrade'} is now live!`);
       else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Upgrade'} paused — send a Human to build!`);
       else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
@@ -503,12 +513,15 @@ async function boot() {
     } else {
       const buildChip = document.createElement('span');
       buildChip.className = 'delta-chip is-good';
-      buildChip.textContent = 'Builds Upgrades ✓';
+      buildChip.textContent = 'Builds · +0.08×/mo';
       tags.appendChild(buildChip);
-      if ((u.burnout || 0) > 50) {
+      const bo = u.burnout || 0;
+      if (bo > 50) {
         const bChip = document.createElement('span');
-        bChip.className = 'delta-chip is-warn';
-        bChip.textContent = `Burnout ${Math.round(u.burnout)}%`;
+        bChip.className = bo >= 75 ? 'delta-chip is-bad' : 'delta-chip is-warn';
+        bChip.textContent = bo >= 75
+          ? `🔥 Burnout ${Math.round(bo)}% · 100% = Resigns!`
+          : `Burnout ${Math.round(bo)}%`;
         tags.appendChild(bChip);
       }
     }

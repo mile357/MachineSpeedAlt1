@@ -1,6 +1,6 @@
 /**
  * Staff & AI Agent Output, Corridor Transit, Human Skill Growth, and Burnout
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
 import {
@@ -12,6 +12,7 @@ import {
   SKILL_MIN,
   STANDARD_TRANSIT_SEC,
   clamp,
+  pushMemo,
   round2,
 } from './state.js';
 
@@ -24,13 +25,13 @@ export function getRoomMultiplier(unit, targetRoom, data) {
   }
   const arch = data?.archetypeByRole?.get(unit.role);
   if (unit.role === 'generalist') {
-    return arch?.homeMultiplier ?? 1.0;
+    return arch?.homeMultiplier ?? 0.62;
   }
   const homeRoom = arch?.homeRoom ?? unit.role;
   if (targetRoom === homeRoom) {
-    return arch?.homeMultiplier ?? 1.5;
+    return arch?.homeMultiplier ?? 0.76;
   }
-  return arch?.awayMultiplier ?? 0.8;
+  return arch?.awayMultiplier ?? 0.42;
 }
 
 export function getTransitDuration(unit, data) {
@@ -78,7 +79,7 @@ export function previewStaffSelection(state, staffId, data) {
 
   for (const deptId of DEPARTMENTS) {
     const mult = round2(getRoomMultiplier(unit, deptId, data));
-    const isHome = !isAgent && (unit.role === deptId || mult >= 1.25);
+    const isHome = !isAgent && (unit.role === deptId || mult >= 0.70);
     const isCurrent = !unit.targetRoom && unit.room === deptId;
     const hasActiveEvent = Boolean(state.departments[deptId].activeEvent);
     const slotTag = isAgent ? 'Trait only' : '+Build Speed';
@@ -179,6 +180,7 @@ export function tickStaff(state, dt, data) {
   const growthPerMonth = data?.candidates?.humanGrowth?.perMonthWorked ?? HUMAN_SKILL_GROWTH_PER_MONTH;
   const maxSkill = data?.candidates?.humanGrowth?.maxSkill ?? SKILL_MAX;
   const growthTick = (growthPerMonth * dt) / monthDurationSec;
+  const departedIds = new Set();
 
   for (const unit of state.staff) {
     if (unit.targetRoom) {
@@ -186,6 +188,17 @@ export function tickStaff(state, dt, data) {
       unit.transitProgress = clamp(unit.transitProgress + dt / dur, 0, 1);
       if (unit.kind === 'human') {
         unit.burnout = clamp(unit.burnout + 1.2 * dt, 0, 100);
+        if (unit.burnout >= 100) {
+          departedIds.add(unit.id);
+          pushMemo(state, `🔥 ${unit.name} burned out and resigned! Rotate overworked staff to calm rooms.`, 'bad');
+          events.push({
+            type: 'STAFF_DEPARTED',
+            staffId: unit.id,
+            name: unit.name,
+            reason: 'burnout',
+          });
+          continue;
+        }
       }
       if (unit.transitProgress >= 1) {
         const arrivedRoom = unit.targetRoom;
@@ -211,18 +224,32 @@ export function tickStaff(state, dt, data) {
 
     if (DEPARTMENTS.includes(unit.room)) {
       if (!unit.skills) {
-        unit.skills = { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8 };
+        unit.skills = { dev: 0.42, sec: 0.42, infra: 0.42, cx: 0.42 };
       }
-      const curr = clamp(unit.skills[unit.room] ?? 1.0, SKILL_MIN, maxSkill);
+      const curr = clamp(unit.skills[unit.room] ?? 0.6, SKILL_MIN, maxSkill);
       unit.skills[unit.room] = Math.min(maxSkill, curr + growthTick);
     }
 
     const activeEvent = state.departments[unit.room]?.activeEvent;
     if (activeEvent) {
-      unit.burnout = clamp(unit.burnout + 1.8 * dt, 0, 100);
+      unit.burnout = clamp(unit.burnout + 2.2 * dt, 0, 100);
+      if (unit.burnout >= 100) {
+        departedIds.add(unit.id);
+        pushMemo(state, `🔥 ${unit.name} burned out and resigned! Rotate overworked staff to calm rooms.`, 'bad');
+        events.push({
+          type: 'STAFF_DEPARTED',
+          staffId: unit.id,
+          name: unit.name,
+          reason: 'burnout',
+        });
+      }
     } else {
-      unit.burnout = clamp(unit.burnout - 2.0 * dt, 0, 100);
+      unit.burnout = clamp(unit.burnout - 2.5 * dt, 0, 100);
     }
+  }
+
+  if (departedIds.size > 0) {
+    state.staff = state.staff.filter((u) => !departedIds.has(u.id));
   }
 
   return events;

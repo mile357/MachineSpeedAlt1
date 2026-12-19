@@ -1,5 +1,5 @@
 /**
- * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 2)
+ * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 3)
  * Zero-dependency ES module — executed via tests/runner.html.
  */
 
@@ -15,6 +15,13 @@ import {
   getRunSummary,
   step,
 } from '../public/src/engine/sim.js';
+import {
+  HUMAN_SKILL_GROWTH_PER_MONTH,
+  SKILL_MIN,
+  STARTING_CASH,
+  TRAIT_SCALE_PER_MONTH,
+  planIncidentSchedule,
+} from '../public/src/engine/state.js';
 import { createRng } from '../public/src/engine/rng.js';
 import { computeHealthMultiplier } from '../public/src/engine/economics.js';
 import { getBurnoutFactor } from '../public/src/engine/staff.js';
@@ -163,16 +170,16 @@ describe('proportional room traits (1.0x flat, >1.0x up, <1.0x down) & AI bots',
     // Deploy AI agent into empty Product/Dev room (0 humans there!)
     const depRes = dispatch(s, {
       type: 'DEPLOY_AGENT',
-      modelId: 'agent_copilot_pro', // baseSkill 1.05, aiRiskPerMonth 3.5
+      modelId: 'agent_copilot_pro', // baseSkill 0.28, aiRiskPerMonth 1.8
       targetRoom: 'dev',
     });
     s = depRes.state;
     const bot = s.staff.find((u) => u.kind === 'agent');
     assert.ok(bot);
     assert.equal(bot.room, 'dev', 'During kickoff, agent places immediately');
-    assert.equal(s.roomMultipliers.dev, 1.05, 'AI Agent must contribute to room trait multiplier');
+    assert.equal(s.roomMultipliers.dev, 0.28, 'AI Agent must NOT be clamped to 0.5 (SKILL_MIN=0.15)');
     assert.equal(s.roomHumanMultipliers.dev, 0, 'AI Agent must NEVER contribute to Human upgrade build speed');
-    assert.ok(s.kpiRates.productQuality > 0, '1.05x AI Agent should lift Product rate > 0');
+    assert.ok(s.kpiRates.productQuality < 0, '0.28x AI Agent alone holds Product below 1.0x break-even');
 
     // Queue upgrade in dev -> must be paused (needs_human) despite AI agent in room!
     const buyRes = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
@@ -220,7 +227,7 @@ describe('proportional room traits (1.0x flat, >1.0x up, <1.0x down) & AI bots',
     assert.equal(s.quarterlyDriftLog.length, 1);
     const updatedBot = s.staff.find((u) => u.id === bot.id);
     assert.notEqual(updatedBot.skill, initialSkill);
-    assert.inRange(updatedBot.skill, 0.5, 2.0);
+    assert.inRange(updatedBot.skill, SKILL_MIN, 2.0);
 
     // Status Report snapshot exists with budget breakdown and drift recap
     const q1 = s.quarterlyResults[0];
@@ -310,8 +317,8 @@ describe('economics, revenue factors, burnout & defeat invariants', () => {
     sHigh = dispatch(sHigh, { type: 'START_QUARTER', speed: 1 }).state;
     sLow = dispatch(sLow, { type: 'START_QUARTER', speed: 1 }).state;
 
-    assert.ok(sHigh.treasury.grossMonthlyRevenue > sLow.treasury.grossMonthlyRevenue * 2,
-      `Expected high traits revenue (${sHigh.treasury.grossMonthlyRevenue}) > 2x low traits (${sLow.treasury.grossMonthlyRevenue})`);
+    assert.ok(sHigh.treasury.grossMonthlyRevenue > sLow.treasury.grossMonthlyRevenue * 1.4,
+      `Expected high traits revenue (${sHigh.treasury.grossMonthlyRevenue}) > 1.4x low traits (${sLow.treasury.grossMonthlyRevenue})`);
   });
 
   test('Insufficient cash rejects Tech cleanly', () => {
@@ -612,6 +619,162 @@ describe('live office feed alerts, ambiguous options & red room event bars', () 
     assert.ok(s.departments.cx.activeEvent, 'Concurrent event in cx must remain active');
     assert.ok(s.departments.sec.activeEvent.workTotal > 20, 'Same-room overlap must stack workTotal');
     assert.ok(s.departments.sec.activeEvent.workRemaining > 20, 'Same-room overlap must stack workRemaining');
-    assert.equal(s.departments.sec.activeEvent.drainPerMonth.securityPosture, -22, 'Same-room overlap must sum drainPerMonth');
+    assert.ok(s.departments.sec.activeEvent.drainPerMonth.securityPosture < -12, 'Same-room overlap must sum drainPerMonth');
+  });
+});
+
+describe('iteration 3: scarcity, surges, escalating cadence & talent attrition', () => {
+  test('starting cash is $320k, 2 starter humans, sub-1.0x skills un-clamped, traits randomized in [40, 60]', () => {
+    assert.equal(STARTING_CASH, 320000);
+    assert.equal(SKILL_MIN, 0.15);
+    assert.equal(TRAIT_SCALE_PER_MONTH, 4.0);
+    assert.equal(HUMAN_SKILL_GROWTH_PER_MONTH, 0.08);
+
+    const a1 = createGame(DATA, { seed: 11111, startPhase: 'kickoff' });
+    const a2 = createGame(DATA, { seed: 11111, startPhase: 'kickoff' });
+    const b = createGame(DATA, { seed: 22222, startPhase: 'kickoff' });
+
+    assert.equal(a1.treasury.cash, 320000);
+    assert.equal(a1.staff.filter((u) => u.kind === 'human').length, 2);
+    assert.deepEqual(a1.kpis, a2.kpis, 'Identical seeds must yield identical starting traits');
+    assert.ok(
+      JSON.stringify(a1.kpis) !== JSON.stringify(b.kpis),
+      'Distinct seeds must randomize starting traits'
+    );
+    for (const v of Object.values(a1.kpis)) {
+      assert.inRange(v, 40, 60);
+    }
+
+    // Verify off-role human (<0.5x) and FetchBot Lite (0.20x) are NOT clamped to 0.5
+    const alice = a1.staff.find((u) => u.id === 'st_1');
+    assert.inRange(alice.skills.cx, 0.35, 0.50);
+    const sBot = dispatch(a1, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+    assert.equal(sBot.roomMultipliers.cx, 0.20, 'FetchBot Lite must report exact 0.20x');
+    assert.equal(sBot.roomMultipliers.sec, alice.skills.sec, 'Alice reports exact sub-1.0x home skill');
+  });
+
+  test('seasonal surge populates activeSurges and subtracts 2.0/mo (1.5x break-even)', () => {
+    let s = createGame(DATA, { seed: 1301, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    // Find first month with at least one surgeDepartment
+    const surgeMonth = DATA.fiscalCalendar.months.find((m) => (m.surgeDepartments || []).length > 0);
+    assert.ok(surgeMonth, 'Calendar must include at least one surge month');
+    const dept = surgeMonth.surgeDepartments[0];
+    const traitMap = { dev: 'productQuality', sec: 'securityPosture', infra: 'systemUptime', cx: 'customerTrust' };
+    const trait = traitMap[dept];
+
+    // Put exact 1.0x human in surged room and 1.0x in another room
+    s.staff = [
+      { id: 's_1', kind: 'human', name: 'S1', initials: 'S1', role: dept, room: dept, originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, initialSkills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+    ];
+    s.month = surgeMonth.month;
+    s.quarter = surgeMonth.quarter;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+
+    assert.ok(s.activeSurges.includes(dept), `activeSurges must include ${dept} during month ${surgeMonth.month}`);
+    assert.closeTo(s.kpiRates[trait], -2.0, 0.05, '1.0x in a surged room must experience -2.0/mo drag');
+
+    // Raising multiplier to 1.5x holds trait at break-even (0/mo)
+    s.staff[0].skills[dept] = 1.5;
+    s = step(s, 0.1).state;
+    assert.closeTo(s.kpiRates[trait], 0.0, 0.1, '1.5x in a surged room should hold trait flat');
+  });
+
+  test('escalating event schedule emits Q1: 1-2, Q2: 2-3, Q3: 3-4, Q4: 3-5 (total 9-14)', () => {
+    for (let seed = 100; seed < 120; seed += 1) {
+      const slots = planIncidentSchedule(seed * 997).schedule;
+      const byQ = { 1: 0, 2: 0, 3: 0, 4: 0 };
+      for (const sl of slots) byQ[sl.quarter] += 1;
+      assert.inRange(byQ[1], 1, 2, `seed ${seed} Q1=${byQ[1]}`);
+      assert.inRange(byQ[2], 2, 3, `seed ${seed} Q2=${byQ[2]}`);
+      assert.inRange(byQ[3], 3, 4, `seed ${seed} Q3=${byQ[3]}`);
+      assert.inRange(byQ[4], 3, 5, `seed ${seed} Q4=${byQ[4]}`);
+      assert.inRange(slots.length, 9, 14, `seed ${seed} total=${slots.length}`);
+    }
+  });
+
+  test('talent poaching supports bonus, raise, depart, and 20s expiry (pausing room upgrade)', () => {
+    const setupPoach = (seed) => {
+      let s = createGame(DATA, { seed, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [{ quarter: 2, month: 4, triggerProgress: 0.2, triggered: false }];
+      s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
+      s.month = 4;
+      s.quarter = 2;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      // Step past triggerProgress 0.2 (9s of 45s)
+      s = step(s, 10).state;
+      assert.equal(s.pendingAlerts.length, 1);
+      assert.equal(s.pendingAlerts[0].kind, 'poaching');
+      return s;
+    };
+
+    // 1. Bonus keeps staff, deducts hrFees, lowers burnout
+    let sBonus = setupPoach(1401);
+    const targetId = sBonus.pendingAlerts[0].targetStaffId;
+    const targetBefore = sBonus.staff.find((u) => u.id === targetId);
+    targetBefore.burnout = 40;
+    const cashBefore = sBonus.treasury.cash;
+    sBonus = dispatch(sBonus, { type: 'OPEN_ALERT', alertId: sBonus.pendingAlerts[0].id }).state;
+    sBonus = dispatch(sBonus, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_bonus' }).state;
+    const keptBonus = sBonus.staff.find((u) => u.id === targetId);
+    assert.ok(keptBonus, 'Bonus must keep target human');
+    assert.ok(sBonus.treasury.cash < cashBefore, 'Bonus must deduct cash');
+    assert.ok(sBonus.treasury.cumulativeSpend.hrFees > 0, 'Bonus recorded in hrFees');
+    assert.ok(keptBonus.burnout < 30, 'Bonus must reduce burnout');
+
+    // 2. Raise keeps staff, raises monthlySalary
+    let sRaise = setupPoach(1402);
+    const rId = sRaise.pendingAlerts[0].targetStaffId;
+    const salBefore = sRaise.staff.find((u) => u.id === rId).monthlySalary;
+    sRaise = dispatch(sRaise, { type: 'OPEN_ALERT', alertId: sRaise.pendingAlerts[0].id }).state;
+    sRaise = dispatch(sRaise, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_raise' }).state;
+    assert.ok(sRaise.staff.find((u) => u.id === rId).monthlySalary > salBefore, 'Raise must increase salary');
+
+    // 3. Explicit depart removes human, emits STAFF_DEPARTED, pauses upgrade if room empty
+    let sWalk = setupPoach(1403);
+    const wId = sWalk.pendingAlerts[0].targetStaffId;
+    const wRoom = sWalk.staff.find((u) => u.id === wId).room;
+    sWalk = dispatch(sWalk, { type: 'OPEN_ALERT', alertId: sWalk.pendingAlerts[0].id }).state;
+    const resWalk = dispatch(sWalk, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_walk' });
+    sWalk = resWalk.state;
+    assert.ok(!sWalk.staff.some((u) => u.id === wId), 'Depart must remove human');
+    assert.ok(resWalk.events.some((e) => e.type === 'STAFF_DEPARTED' && e.staffId === wId));
+    if (wRoom === 'sec') {
+      assert.equal(sWalk.departments.sec.deployments[0].status, 'paused', 'Upgrade must pause when last human leaves');
+    }
+
+    // 4. 20s expiry auto-executes depart
+    let sExp = setupPoach(1404);
+    const eId = sExp.pendingAlerts[0].targetStaffId;
+    const resExp = step(sExp, ALERT_TIMEOUT_SEC + 1);
+    sExp = resExp.state;
+    assert.ok(!sExp.staff.some((u) => u.id === eId), 'Unanswered poaching alert must lose human');
+    assert.ok(resExp.events.some((e) => e.type === 'STAFF_DEPARTED' && e.reason === 'poaching_missed'));
+  });
+
+  test('human hitting 100% burnout resigns with STAFF_DEPARTED (reason: burnout)', () => {
+    let s = createGame(DATA, { seed: 1501, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    const alice = s.staff.find((u) => u.id === 'st_1');
+    alice.burnout = 98;
+    s.departments.sec.activeEvent = {
+      id: 'evt_burn',
+      incidentId: 'inc_burn',
+      title: 'Overtime Crunch',
+      room: 'sec',
+      workRemaining: 40,
+      workTotal: 40,
+      currentSpeed: 0.78,
+      drainPerMonth: { securityPosture: -10 },
+      resolutionMemo: 'Done.',
+    };
+    const r = step(s, 3.0);
+    s = r.state;
+    assert.ok(!s.staff.some((u) => u.id === 'st_1'), 'Burned-out human must be removed');
+    assert.ok(r.events.some((e) => e.type === 'STAFF_DEPARTED' && e.staffId === 'st_1' && e.reason === 'burnout'));
   });
 });

@@ -3,11 +3,11 @@
   "poolSize": 3,
   "refreshFee": 10000,
   "humanGrowth": {
-    "perMonthWorked": 0.05,
+    "perMonthWorked": 0.08,
     "maxSkill": 2.0
   },
   "skillBounds": {
-    "min": 0.5,
+    "min": 0.15,
     "max": 2.0
   },
   "portraits": [
@@ -46,80 +46,80 @@
       "primaryRole": "dev",
       "title": "AI Pet Tinkerer",
       "bio": "Ships playful puppy features before lunch and forgets half the unit tests.",
-      "hireFeeRange": [26000, 36000],
-      "salaryRange": [13000, 15500],
-      "primarySkillRange": [1.30, 1.55],
-      "otherSkillRange": [0.70, 1.05]
+      "hireFeeRange": [18000, 28000],
+      "salaryRange": [11000, 14500],
+      "primarySkillRange": [0.62, 0.85],
+      "otherSkillRange": [0.35, 0.50]
     },
     {
       "id": "arch_dev_pragmatist",
       "primaryRole": "dev",
       "title": "Guardrail Architect",
       "bio": "Keeps LLMs on a short leash and loves tidy eval dashboards.",
-      "hireFeeRange": [28000, 38000],
-      "salaryRange": [13500, 16000],
-      "primarySkillRange": [1.25, 1.50],
-      "otherSkillRange": [0.75, 1.10]
+      "hireFeeRange": [18000, 28000],
+      "salaryRange": [11000, 14500],
+      "primarySkillRange": [0.62, 0.85],
+      "otherSkillRange": [0.35, 0.50]
     },
     {
       "id": "arch_sec_hawk",
       "primaryRole": "sec",
       "title": "Former SOC Night-Shift Lead",
       "bio": "Spots rogue cron jobs before their first espresso cools.",
-      "hireFeeRange": [30000, 40000],
-      "salaryRange": [14000, 16500],
-      "primarySkillRange": [1.30, 1.60],
-      "otherSkillRange": [0.70, 1.05]
+      "hireFeeRange": [18000, 28000],
+      "salaryRange": [11000, 14500],
+      "primarySkillRange": [0.62, 0.85],
+      "otherSkillRange": [0.35, 0.50]
     },
     {
       "id": "arch_sec_keyfan",
       "primaryRole": "sec",
       "title": "Hardware-Key Evangelist",
       "bio": "Carries three FIDO2 tokens on a carabiner and hates SMS codes.",
-      "hireFeeRange": [28000, 36000],
-      "salaryRange": [13000, 15500],
-      "primarySkillRange": [1.25, 1.50],
-      "otherSkillRange": [0.75, 1.08]
+      "hireFeeRange": [18000, 28000],
+      "salaryRange": [11000, 14500],
+      "primarySkillRange": [0.62, 0.85],
+      "otherSkillRange": [0.35, 0.50]
     },
     {
       "id": "arch_infra_whisperer",
       "primaryRole": "infra",
       "title": "Cloud Cost Whisperer",
       "bio": "Once turned a $90k surprise GPU bill into a Slack meme and saved Q2.",
-      "hireFeeRange": [28000, 38000],
-      "salaryRange": [13500, 16000],
-      "primarySkillRange": [1.30, 1.55],
-      "otherSkillRange": [0.72, 1.05]
+      "hireFeeRange": [18000, 28000],
+      "salaryRange": [11000, 14500],
+      "primarySkillRange": [0.62, 0.85],
+      "otherSkillRange": [0.35, 0.50]
     },
     {
       "id": "arch_cx_diplomat",
       "primaryRole": "cx",
       "title": "Viral Crisis Diplomat",
       "bio": "Turns angry Twitter threads into fan mail in under four replies.",
-      "hireFeeRange": [22000, 30000],
-      "salaryRange": [11000, 13500],
-      "primarySkillRange": [1.30, 1.58],
-      "otherSkillRange": [0.70, 1.02]
+      "hireFeeRange": [18000, 28000],
+      "salaryRange": [11000, 14500],
+      "primarySkillRange": [0.62, 0.85],
+      "otherSkillRange": [0.35, 0.50]
     },
     {
       "id": "arch_flex_founder",
       "primaryRole": "generalist",
       "title": "Recovered Startup Founder",
       "bio": "Has done every job at once and sprints across hallways like a caffeinated husky.",
-      "hireFeeRange": [34000, 42000],
-      "salaryRange": [14500, 16500],
-      "primarySkillRange": [1.05, 1.25],
-      "otherSkillRange": [1.00, 1.25]
+      "hireFeeRange": [24000, 32000],
+      "salaryRange": [12500, 15000],
+      "primarySkillRange": [0.58, 0.72],
+      "otherSkillRange": [0.55, 0.68]
     },
     {
       "id": "arch_flex_swiss",
       "primaryRole": "generalist",
       "title": "Full-Stack Swiss Army Knife",
       "bio": "Unlocks any room's Tech Tree and jumps straight into whichever fire burns hottest.",
-      "hireFeeRange": [32000, 40000],
-      "salaryRange": [14000, 16000],
-      "primarySkillRange": [1.00, 1.22],
-      "otherSkillRange": [0.95, 1.20]
+      "hireFeeRange": [24000, 32000],
+      "salaryRange": [12500, 15000],
+      "primarySkillRange": [0.58, 0.72],
+      "otherSkillRange": [0.55, 0.68]
     }
   ]
 }

@@ -231,22 +231,22 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       {
         num: '1',
         title: 'Hire Humans & AI Bots',
-        body: 'Click HR Office to hire Humans (skills grow +0.05×/mo and they build room upgrades). Click AI Lab for AI Bots (fast room boost, but they do NOT build upgrades, drag Security down, and drift quarterly).'
+        body: 'You start with 2 Humans — hire a 3rd in HR Office! Humans grow +0.08×/mo and build upgrades. AI Bots boost rooms (0.20–0.45×) without building upgrades, drag Security down, and drift quarterly.'
       },
       {
         num: '2',
-        title: 'The 1.0× Room Multiplier Rule',
-        body: 'Each room owns one score (Product, Security, Uptime, Customers). A combined room multiplier of 1.0× holds steady, >1.0× increases it, and <1.0× drops it. Watch the live rate on the right!'
+        title: 'The 1.0× Rule & 🔥 Surges',
+        body: 'No single starter holds 1.0× alone — pair & shuffle teammates to lift weak rooms! When a room shows 🔥 Surge, its break-even jumps to 1.5×. Watch the live rate/mo on the right.'
       },
       {
         num: '3',
         title: 'Quarterly Upgrades',
-        body: 'Click each operating room during Kickoff and Quarterly Reviews to choose an upgrade. At 1.0× Human speed it finishes right before next quarter; 2.0× finishes twice as fast! Unfinished builds carry over.'
+        body: 'Click each operating room during Kickoff and Quarterly Reviews to choose an upgrade. At 1.0× Human speed it finishes right before next quarter; faster pairing finishes sooner! Unfinished builds carry over.'
       },
       {
         num: '4',
-        title: 'Profit, Alerts & Valuation',
-        body: 'Product, Uptime, and Customers drive revenue; Security shields against threats and 25% of Valuation. Watch the Live Office Feed for red alerts — respond within 20s before worst-case impact strikes! Miss 2 quarters in a row and you are out.'
+        title: 'Alerts, Poaching & Burnout',
+        body: 'Watch the Live Office Feed for 20s red alerts (incidents & rival poaching!). Overworked staff resign at 100% burnout, and missing 2 quarters in a row ends your run.'
       }
     ];
 
@@ -262,12 +262,12 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     card.appendChild(grid);
 
     const tip = makeEl('div', 'spark-insight',
-      'Tip: Notice Product / Dev starts empty (0.0×, -6.0/m). Visit HR Office first to hire a Dev or move a teammate, then click each room to start your Q1 upgrades!');
+      'Tip: You start with 2 Humans (Alice in Security, Marcus in Servers) and $320k cash. No single starter holds 1.0× alone — hire in HR, pair & shuffle staff to cover 🔥 Surges (1.5× needed), and watch for Poaching & Burnout risks!');
     card.appendChild(tip);
 
     const actions = document.createElement('div');
     actions.className = 'report-actions';
-    actions.appendChild(makeEl('span', 'option-effects tabular', `Starting Cash: ${formatMoney(state.treasury.cash)} · 3 Starter Humans`));
+    actions.appendChild(makeEl('span', 'option-effects tabular', `Starting Cash: ${formatMoney(state.treasury.cash)} · ${state.staff.length} Starter ${state.staff.length === 1 ? 'Human' : 'Humans'}`));
 
     const goBtn = document.createElement('button');
     goBtn.type = 'button';
@@ -289,7 +289,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
 
     const subRow = document.createElement('div');
     subRow.className = 'report-actions';
-    subRow.appendChild(makeEl('span', 'overlay-body', 'Humans grow skills (+0.05×/mo) in their room and build quarterly upgrades using their multiplier.'));
+    subRow.appendChild(makeEl('span', 'overlay-body', 'Humans grow skills (+0.08×/mo) in their room and build quarterly upgrades using their multiplier.'));
     const refreshFee = state.hr?.refreshFee || 10000;
     const refreshBtn = document.createElement('button');
     refreshBtn.type = 'button';
@@ -328,7 +328,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       const skillsDiv = document.createElement('div');
       skillsDiv.className = 'cand-skills tabular';
       for (const d of DEPTS) {
-        const val = cand.skills?.[d] || 0.8;
+        const val = cand.skills?.[d] || 0.4;
         const sc = document.createElement('div');
         sc.className = `skill-chip${val >= maxSkill - 0.01 ? ' is-best' : ''}`;
         sc.append(makeEl('span', '', DEPT_LABEL[d]), makeEl('span', '', `${val.toFixed(2)}×`));
@@ -555,9 +555,17 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
 
   function renderIncidentCall(state) {
     const inc = state.activeIncident;
+    const isPoaching = inc.kind === 'poaching';
     const card = document.createElement('div');
     card.className = 'overlay-card';
-    card.appendChild(makeModalHeader(`◆ Choose Response · ${String(inc.category || '').replace(/_/g, ' ').toUpperCase()} · Severity ${inc.severity}/3`, inc.severity >= 3 ? 'is-crimson' : 'is-amber', inc.title, false));
+    card.appendChild(makeModalHeader(
+      isPoaching
+        ? '◆ Talent Poaching Alert · Retention Decision'
+        : `◆ Choose Response · ${String(inc.category || '').replace(/_/g, ' ').toUpperCase()} · Severity ${inc.severity}/3`,
+      isPoaching ? 'is-amber' : (inc.severity >= 3 ? 'is-crimson' : 'is-amber'),
+      inc.title,
+      false
+    ));
     card.appendChild(makeEl('p', 'overlay-body', inc.summary));
 
     const grid = document.createElement('div');
@@ -586,33 +594,50 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       // 1. Immediate Cost Range
       const costText = formatCostRange(opt.costRange);
       const hasZeroCost = !Array.isArray(opt.costRange) || ((opt.costRange[0] || 0) <= 0 && (opt.costRange[1] || 0) <= 0);
-      chips.appendChild(makeEl(
-        'span',
-        `delta-chip ${isBlue ? 'is-cobalt-chip' : hasZeroCost ? 'is-good' : 'is-warn'}`,
-        costText
-      ));
+      const costTone = isBlue
+        ? 'is-cobalt-chip'
+        : opt.retentionAction === 'depart'
+          ? ''
+          : hasZeroCost ? 'is-good' : 'is-warn';
+      chips.appendChild(makeEl('span', `delta-chip${costTone ? ` ${costTone}` : ''}`, costText));
 
-      // 2. Affected Traits
+      // 1b. Poaching / retention effectHint chip
+      if (opt.effectHint) {
+        const hintTone = opt.retentionAction === 'depart'
+          ? 'is-bad'
+          : opt.retentionAction === 'raise'
+            ? 'is-warn'
+            : opt.retentionAction === 'bonus'
+              ? 'is-good'
+              : 'is-cobalt-chip';
+        chips.appendChild(makeEl('span', `delta-chip ${hintTone}`, opt.effectHint));
+      }
+
+      // 2. Affected Traits (omit when empty on poaching/retention options)
       const traitKeys = Array.isArray(opt.affectedTraits) && opt.affectedTraits.length > 0
         ? opt.affectedTraits
         : collectTraitKeys(opt);
       const traitLabels = [...new Set(traitKeys.map(shortKpiName))];
-      chips.appendChild(makeEl(
-        'span',
-        'delta-chip',
-        traitLabels.length > 0 ? `Affects: ${traitLabels.join(', ')}` : 'Affects: None'
-      ));
+      if (traitLabels.length > 0 || (!isPoaching && !opt.effectHint)) {
+        chips.appendChild(makeEl(
+          'span',
+          'delta-chip',
+          traitLabels.length > 0 ? `Affects: ${traitLabels.join(', ')}` : 'Affects: None'
+        ));
+      }
 
-      // 3. Scope & Damage Profile badge
+      // 3. Scope & Damage Profile badge (omit when 0 rooms on poaching/retention options)
       const roomCount = (opt.roomImpacts || []).length;
-      const scopeLabel = `${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}`;
-      const profileLabel = formatDamageProfile(opt.damageProfile);
-      const profileTone = isBlue ? 'is-cobalt-chip' : opt.damageProfile === 'both' ? 'is-bad' : 'is-warn';
-      chips.appendChild(makeEl(
-        'span',
-        `delta-chip ${profileTone}`,
-        roomCount > 0 ? `${scopeLabel} · ${profileLabel}` : profileLabel
-      ));
+      if (roomCount > 0 || (!isPoaching && !opt.effectHint)) {
+        const scopeLabel = `${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}`;
+        const profileLabel = formatDamageProfile(opt.damageProfile);
+        const profileTone = isBlue ? 'is-cobalt-chip' : opt.damageProfile === 'both' ? 'is-bad' : 'is-warn';
+        chips.appendChild(makeEl(
+          'span',
+          `delta-chip ${profileTone}`,
+          roomCount > 0 ? `${scopeLabel} · ${profileLabel}` : profileLabel
+        ));
+      }
 
       btn.append(head, makeEl('span', 'option-desc', opt.description), chips);
       if (!isLocked) btn.addEventListener('click', () => callbacks.onChooseIncidentOption(opt.id));
@@ -620,7 +645,10 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     }
 
     card.appendChild(grid);
-    card.appendChild(makeEl('div', 'option-hint', 'Exact cost and duration remain uncertain until committed. Time resumes immediately after your choice.'));
+    card.appendChild(makeEl('div', 'option-hint',
+      isPoaching
+        ? 'Time resumes immediately after your retention decision. Unanswered poaching alerts result in departure.'
+        : 'Exact cost and duration remain uncertain until committed. Time resumes immediately after your choice.'));
     overlayEl.appendChild(card);
   }
 

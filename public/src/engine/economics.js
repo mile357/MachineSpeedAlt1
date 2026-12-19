@@ -1,6 +1,6 @@
 /**
  * Economics, Cash Flow, Proportional Room Trait Dynamics, AI Agent Drift & Valuation
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
 import { nextFloat } from './rng.js';
@@ -20,15 +20,15 @@ import {
 } from './state.js';
 
 export function getProductFactor(productQuality) {
-  return clamp(0.6 + 1.0 * (clamp(productQuality, 0, 100) / 100), 0.6, 1.6);
+  return clamp(0.70 + 0.90 * (clamp(productQuality, 0, 100) / 100), 0.70, 1.60);
 }
 
 export function getUptimeFactor(systemUptime) {
-  return clamp(0.55 + 0.45 * (clamp(systemUptime, 0, 100) / 100), 0.55, 1.0);
+  return clamp(0.60 + 0.40 * (clamp(systemUptime, 0, 100) / 100), 0.60, 1.00);
 }
 
 export function getCustomerTrustFactor(customerTrust) {
-  return clamp(0.5 + 0.5 * (clamp(customerTrust, 0, 100) / 100), 0.5, 1.0);
+  return clamp(0.55 + 0.45 * (clamp(customerTrust, 0, 100) / 100), 0.55, 1.00);
 }
 
 export function computeMonthlyTotals(state, data) {
@@ -154,11 +154,12 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
   let uptimeRate = (roomMult.infra - 1.0) * TRAIT_SCALE_PER_MONTH;
   let trustRate = (roomMult.cx - 1.0) * TRAIT_SCALE_PER_MONTH;
 
-  // Seasonal surge pressure (transparently reflected in sidebar rate!)
-  if (surgeDepts.includes('dev')) productRate -= 2.5;
-  if (surgeDepts.includes('sec')) securityRate -= 2.5;
-  if (surgeDepts.includes('infra')) uptimeRate -= 3.0;
-  if (surgeDepts.includes('cx')) trustRate -= 3.0;
+  // Expose active seasonal surges & pressure (2.0/mo raises break-even from 1.0x to 1.5x at TRAIT_SCALE=4.0)
+  state.activeSurges = [...surgeDepts];
+  if (surgeDepts.includes('dev')) productRate -= 2.0;
+  if (surgeDepts.includes('sec')) securityRate -= 2.0;
+  if (surgeDepts.includes('infra')) uptimeRate -= 2.0;
+  if (surgeDepts.includes('cx')) trustRate -= 2.0;
 
   // Completed upgrades, active Elastic OpEx additive buffs, and active room event drains
   for (const deptId of DEPARTMENTS) {
@@ -343,14 +344,14 @@ export function applyQuarterlyAgentDrift(state) {
     const r = nextFloat(state.rngState);
     state.rngState = r.nextState;
     let delta = round2(minD + r.value * (maxD - minD));
-    if (Math.abs(delta) < 0.05) {
-      delta = r.value >= 0.5 ? 0.08 : -0.08;
+    if (Math.abs(delta) < 0.04) {
+      delta = r.value >= 0.5 ? 0.04 : -0.04;
     }
 
     const oldSkill = round2(unit.skill);
     let newSkill = round2(clamp(oldSkill + delta, SKILL_MIN, SKILL_MAX));
     if (newSkill === oldSkill) {
-      newSkill = oldSkill >= SKILL_MAX ? round2(oldSkill - 0.1) : round2(oldSkill + 0.1);
+      newSkill = oldSkill >= SKILL_MAX ? round2(oldSkill - 0.05) : round2(oldSkill + 0.05);
     }
     const appliedDelta = round2(newSkill - oldSkill);
     unit.skill = newSkill;

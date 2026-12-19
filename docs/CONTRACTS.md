@@ -3,6 +3,12 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Gameplay Refinements Iteration 3 (2026-12-19 — Scarcity, Visible Surges, Escalating Cadence & Talent Attrition)**:
+> 1. **Scarcity Start & Sub-1.0× Units**: `STARTING_CASH = 320000`, randomized `40..60%` starting room traits (seeded deterministically per run), **2 starter humans** (`Alice` in `sec` `0.78×`, `Marcus` in `infra` `0.76×`), sub-1.0× candidate skills (`0.62–0.85×` home / `0.35–0.50×` away), and `0.20–0.45×` AI Agent gap-fillers (`SKILL_MIN = 0.15`, `HUMAN_SKILL_GROWTH_PER_MONTH = 0.08`, `TRAIT_SCALE_PER_MONTH = 4.0`). CapEx costs trimmed ~25–35% (`$35k–$135k`).
+> 2. **Visible Seasonal Surges**: `state.activeSurges[]` tracks surged departments for the active month, subtracting `2.0/mo` (raising break-even from `1.0×` → `1.5×`) with an amber `🔥 Surge` room badge.
+> 3. **Escalating Event Cadence**: `20` quarter-matched incidents (`5`/quarter Q1..Q4) scheduled at `Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` (`MAX_INCIDENTS_PER_RUN = 14`).
+> 4. **Talent Poaching & Burnout Resignation**: Deterministic Q2–Q4 Talent Poaching alerts (`alert.kind === 'poaching'`) offer retention bonus / salary bump / let walk (`depart` auto-executes on 20s expiry). Humans reaching `100%` burnout resign automatically (`STAFF_DEPARTED`).
+>
 > **Gameplay Refinements Iteration 2 (2026-12-19 — Live Office Feed Incident Redesign)**:
 > 1. **Faster Pacing**: `MONTH_DURATION_SEC = 45` (`135s`/quarter, ~9 min active play at `1×`) and `UPGRADE_QUARTER_WORK = 128` (~95% of a quarter so a `1.0×` Human still finishes right before the next quarter).
 > 2. **Live Office Feed Red Alerts (`20s` Timeout)**: `1–3` quarter-specific incidents trigger per quarter without pausing the simulation, appearing as compact red alert items at the top of the Live Office Feed with a `20s` countdown bar. Ignoring an alert for `20s` automatically executes the `isWorstDefault: true` option.
@@ -76,10 +82,10 @@ type SpeedSetting = 0 | 1 | 2;
 
 | `RoomId` | Friendly Label | Type | 1-to-1 Trait (`0..100`, Higher is Better) | Start | Role in Profit & Valuation |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `'dev'` | Product / Dev | Operating | `productQuality` *(Product)* | `55` | Directly scales Revenue (`0.60×..1.60×`) + 25% of Valuation Health |
-| `'sec'` | Security | Operating | `securityPosture` *(Security)* | `60` | Incident resilience + 25% of Valuation Health (AI Bots apply visible drag) |
-| `'infra'` | Servers & Cloud | Operating | `systemUptime` *(Uptime)* | `92` | Directly scales Revenue (`0.55×..1.00×`) + 25% of Valuation Health |
-| `'cx'` | Help Desk | Operating | `customerTrust` *(Customers)* | `82` | Directly scales Revenue (`0.50×..1.00×`) + 25% of Valuation Health (`0%` = Defeat) |
+| `'dev'` | Product / Dev | Operating | `productQuality` *(Product)* | `40..60` *(seeded)* | Directly scales Revenue (`0.70×..1.60×`) + 25% of Valuation Health |
+| `'sec'` | Security | Operating | `securityPosture` *(Security)* | `40..60` *(seeded)* | Incident resilience + 25% of Valuation Health (AI Bots apply visible drag) |
+| `'infra'` | Servers & Cloud | Operating | `systemUptime` *(Uptime)* | `40..60` *(seeded)* | Directly scales Revenue (`0.60×..1.00×`) + 25% of Valuation Health |
+| `'cx'` | Help Desk | Operating | `customerTrust` *(Customers)* | `40..60` *(seeded)* | Directly scales Revenue (`0.55×..1.00×`) + 25% of Valuation Health (`0%` = Defeat) |
 | `'hr'` | HR Office | Support | Hiring Desk (3 random human candidates) | — | — |
 | `'ai_lab'` | AI Lab | Support | Agent Foundry + Live AI Pets habitat | — | — |
 | `'conference'` | Conference Room | Support | Team gathers here during Quarterly Board Reviews & Victory | — | — |
@@ -89,18 +95,18 @@ type SpeedSetting = 0 | 1 | 2;
 - `MONTH_DURATION_SEC = 45` seconds at `1×` (1 quarter = `135s`; 12 months = `540s` active play + paused reviews/calls ≈ `11–13` min run).
 - `UPGRADE_QUARTER_WORK = 128` work-seconds (at `1.0×` combined human multiplier, an upgrade finishes ~7s before the next quarter begins; at `2.0×`, finishes in `64s`).
 - `ALERT_TIMEOUT_SEC = 20` simulated seconds before an unanswered Live Office Feed red alert auto-triggers its `isWorstDefault: true` option.
-- `TRAIT_SCALE_PER_MONTH = 6.0` trait points/month per `1.0×` deviation from break-even `1.0×` room multiplier.
-- `STARTING_CASH = 650000` (USD).
+- `TRAIT_SCALE_PER_MONTH = 4.0` trait points/month per `1.0×` deviation from break-even `1.0×` room multiplier.
+- `STARTING_CASH = 320000` (USD).
 - `OVERDRAFT_LIMIT = -50000` (`cash < -50000` triggers immediate Insolvency defeat).
-- `BURNOUT_WARNING_THRESHOLD = 50` (humans only; hidden in UI until `burnout > 50`; output tapers smoothly above `50`).
+- `BURNOUT_WARNING_THRESHOLD = 50` (humans only; hidden in UI until `burnout > 50`; output tapers smoothly above `50`; **`100%` triggers immediate resignation** via `STAFF_DEPARTED`).
 - `STANDARD_TRANSIT_SEC = 2.0` (corridor travel time; during `'kickoff'`, hires/moves apply instantly so multipliers preview cleanly before Q1 starts).
 - `QUARTERLY_REVIEW_MONTHS = [3, 6, 9]`.
 - `QUARTERLY_DRIFT_MONTHS = [4, 7, 10]` (start of Q2, Q3, Q4 — each active AI Agent's skill drifts randomly UP or DOWN).
-- `HUMAN_SKILL_GROWTH_PER_MONTH = 0.05` (capped at `SKILL_MAX = 2.0`).
-- `SKILL_MIN = 0.5`, `SKILL_MAX = 2.0`.
+- `HUMAN_SKILL_GROWTH_PER_MONTH = 0.08` (capped at `SKILL_MAX = 2.0`).
+- `SKILL_MIN = 0.15`, `SKILL_MAX = 2.0`.
 - `HR_CANDIDATE_COUNT = 3`.
 - `HR_REFRESH_FEE = 10000`.
-- `INCIDENTS_PER_QUARTER_RANGE = [1, 3]` (deterministic seeded schedule; Q1: 1–2, Q2: 2–3, Q3: 2–3, Q4: 1–3; typically `7–10` incidents per run from the 16-incident quarter-matched pool).
+- `MAX_INCIDENTS_PER_RUN = 14` (escalating deterministic schedule: `Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` drawn from the 20-incident quarter-matched pool; plus up to 1 deterministic Talent Poaching alert per quarter in Q2–Q4).
 
 ### 2.3 Canonical `GameState` Shape (JSON-Serializable)
 ```js
@@ -232,13 +238,10 @@ type SpeedSetting = 0 | 1 | 2;
 
   triggeredIncidentIds: [],
   plannedIncidentMonths: [],        // scheduled slots { quarter, month, triggerProgress, triggered }
+  plannedPoachingSlots: [],         // deterministic Q2-Q4 Talent Poaching slots
+  activeSurges: [],                 // DepartmentId[] surging during the current month (-2.0/mo each; 1.5x break-even)
   pendingAlerts: [                  // unanswered Live Office Feed red alerts (20s countdown)
-    // {
-    //   id, incidentId, quarter, title, summary, category, severity, damageProfile,
-    //   remainingSec, totalSec,
-    //   blueOptionUnlocked, blueOptionUpgradeId, blueOptionUpgradeName,
-    //   options: [/* 2 standard options + blueOption with isBlue/locked */]
-    // }
+    // Standard incident alerts OR Talent Poaching alerts (kind: 'poaching', targetStaffId, options with retentionAction: 'bonus' | 'raise' | 'depart')
   ],
   activeIncident: null,             // non-null while player has opened an alert modal ('incident_call')
   incidentHistory: [],              // { id, title, optionId, usedBlueOption, autoExpired, rolledCost, memo, month }
@@ -304,9 +307,9 @@ type SpeedSetting = 0 | 1 | 2;
 ## 3. Core Economic, Trait Rate & Valuation Equations
 
 ```text
-ProductFactor = clamp(0.60 + 1.00 * (productQuality / 100), 0.60, 1.60)
-UptimeFactor  = clamp(0.55 + 0.45 * (systemUptime / 100), 0.55, 1.00)
-TrustFactor   = clamp(0.50 + 0.50 * (customerTrust / 100), 0.50, 1.00)
+ProductFactor = clamp(0.70 + 0.90 * (productQuality / 100), 0.70, 1.60)
+UptimeFactor  = clamp(0.60 + 0.40 * (systemUptime / 100), 0.60, 1.00)
+TrustFactor   = clamp(0.55 + 0.45 * (customerTrust / 100), 0.55, 1.00)
 UpgradeBonus  = clamp(modifiers.devRevenueMultiplier, 0.50, 3.00)
 
 GrossMonthlyRevenue = BaseRevenue(month) * SeasonalMultiplier(month) * ProductFactor * UptimeFactor * TrustFactor * UpgradeBonus
@@ -322,16 +325,16 @@ ActiveHazardDrain   = Sum(activeHazards.perSecDrain.cash)
 
 - **Room Trait Rate (per month, exposed in `state.kpiRates`)**:
   - For each room `d` with combined multiplier `M(d)` (Humans + AI Agents stationed in `d`):
-    - `baseRate(d) = (M(d) - 1.0) * 6.0` (`1.0×` = `0.0/mo`, `>1.0×` rises proportionally, `<1.0×` falls proportionally).
+    - `baseRate(d) = (M(d) - 1.0) * 4.0` (`1.0×` = `0.0/mo`, `>1.0×` rises proportionally, `<1.0×` falls proportionally).
   - Transparent additive terms summed into `kpiRates`:
     - Completed upgrades' `effects.<kpi>MonthlyDelta`
-    - Seasonal surge pressure (`-3.0/mo` on `surgeDepartments` during surge months)
+    - Seasonal surge pressure (`-2.0/mo` on `state.activeSurges` departments during surge months — raises effective break-even to `1.5×`)
     - AI Agent Security drag: each active AI Agent subtracts `agent.aiRiskPerMonth` from `kpiRates.securityPosture`
     - Uptime-to-Trust bleed: if `systemUptime < 80`, subtracts `(80 - systemUptime) * 0.12` from `kpiRates.customerTrust`
     - Active Event drain: when `dept.activeEvent` is non-null, adds each `activeEvent.drainPerMonth[trait]` directly into `kpiRates[trait]` (merged overlapping drains clamped to `>= -35/mo` per trait)
-- **Human Skill Growth**: Every month, each human working inside an operating room gains `+0.05` (scaled by `dt / monthDurationSec`) to `human.skills[room]`, clamped to `[0.5, 2.0]`.
+- **Human Skill Growth**: Every month, each human working inside an operating room gains `+0.08` (scaled by `dt / monthDurationSec`) to `human.skills[room]`, clamped to `[0.15, 2.0]`.
 - **Quarterly AI Agent Skill Drift** (at start of Q2, Q3, Q4 — months `4, 7, 10`):
-  - Deterministic PRNG swing in `[driftMin, driftMax]` (min magnitude `0.05`), clamped to `[0.5, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
+  - Deterministic PRNG swing in `[driftMin, driftMax]` (min magnitude `0.04`), clamped to `[0.15, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
 - **Victory Valuation Formula** (end of Month 12, anti-exploit):
   ```text
   NormalizedHealth = (productQuality / 100) * 0.25
@@ -387,7 +390,7 @@ export function getRunSummary(state)
 - `'OPEX_TOGGLED'`, `'OPEX_IDLE_WARNING'`
 - `'CANDIDATE_HIRED'`, `'CANDIDATES_REFRESHED'`, `'STAFF_HIRED'`
 - `'AGENT_DEPLOYED'`, `'AGENT_DECOMMISSIONED'`, `'AGENT_DRIFTED'`
-- `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`
+- `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`, `'STAFF_DEPARTED'`
 - `'ALERT_ADDED'`, `'ALERT_OPENED'`, `'ALERT_EXPIRED'`, `'EVENT_EXECUTED'`, `'EVENT_CLEARED'`
 - `'INCIDENT_TRIGGERED'`, `'INCIDENT_OPTION_CHOSEN'`, `'BLUE_OPTION_USED'`, `'HAZARD_CLEARED'`, `'HAZARD_EXPIRED'`, `'INCIDENT_RESOLVED'`
 - `'MONTH_ADVANCED'`, `'QUARTERLY_REVIEW_STARTED'`, `'BOARD_MEMO'`
@@ -397,11 +400,11 @@ export function getRunSummary(state)
 
 ## 5. Data Pack JSON Schemas (`public/src/data/*.json`)
 
-- **`fiscalCalendar.json`**: 12 months (`1..12`), `monthDurationSec: 45`, 4 quarters (`1..4`) with `targetProfit` matching sum of constituent months.
-- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]` (e.g., `capex_sec_phish_keys` requires `sec_sso_mfa`). Each upgrade uses `deploySeconds: 128` (`UPGRADE_QUARTER_WORK`) and specifies monthly trait deltas (`productQualityMonthlyDelta`, `securityPostureMonthlyDelta`, `systemUptimeMonthlyDelta`, `customerTrustMonthlyDelta`, `devRevenueMultiplierDelta`). All `✦ Blue Option` IDs referenced by `incidents.json` live in `capex`.
-- **`agents.json`**: 4 AI Agent models with `setupCost`, `monthlyCompute`, `baseSkill`, `aiRiskPerMonth` (Security Defense drag), `driftMin`, `driftMax`.
-- **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, matched `portraitPools.female` / `portraitPools.male`).
-- **`incidents.json`** (`version: 2`): **16 quarter-specific incidents** (exact `4` per quarter Q1..Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
+- **`fiscalCalendar.json`**: 12 months (`1..12`), `baseMonthlyRevenue: 175000`, `monthDurationSec: 45`, 4 quarters (`1..4`: Q1 `54000`, Q2 `96000`, Q3 `105000`, Q4 `195000`) with `targetProfit` matching sum of constituent months.
+- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
+- **`agents.json`**: 4 AI Agent models scaled as `0.20–0.45×` gap-fillers (`setupCost`, `monthlyCompute`, `baseSkill`, `aiRiskPerMonth`, `driftMin`, `driftMax`).
+- **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, `skillBounds: { min: 0.15, max: 2.0 }`, `humanGrowth.perMonthWorked: 0.08`, specialists `0.62–0.85×`/`0.35–0.50×`, generalists `0.58–0.72×`/`0.55–0.68×`).
+- **`incidents.json`** (`version: 3`): **20 quarter-specific incidents** (exact `5` per quarter Q1..Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
   - `id`, `title`, `category`, `severity` (`1..3`), `isOnboarding` (boolean), `quarter` (`1..4`), `minMonth`/`maxMonth` (matching quarter: Q1 `1–3`, Q2 `4–6`, Q3 `7–9`, Q4 `10–12`), `damageProfile` (`'short_term' | 'long_term' | 'both'`), `summary`.
   - `options`: exact `2` standard options (exact `1` with `isWorstDefault: true`, executed if unanswered after `20s`), plus `blueOption` (`isWorstDefault: false`, `requiredUpgradeId`).
   - Each option (and `blueOption`) defines:
@@ -426,3 +429,6 @@ export function getRunSummary(state)
   - Tuned pacing to `45s`/month (`135s`/quarter) and `UPGRADE_QUARTER_WORK = 128` work-seconds.
   - Replaced blocking incident popups and Tactical Pause with non-blocking `20s` Live Office Feed red alerts (`pendingAlerts`), auto-triggering `isWorstDefault: true` on expiry, plus ambiguous response choices (`costRange`, `affectedTraits`, `damageProfile`) that spawn room-level red `activeEvent` countdown bars draining `kpiRates` until cleared.
   - Expanded `incidents.json` to 16 quarter-matched incidents (`4`/quarter) where all Q1 Blue Options reference root upgrades (`requires: []`).
+- **2026-12-19 (Gameplay Refinements Iteration 3 — Scarcity, Visible Surges, Escalating Cadence & Talent Attrition)**:
+  - Tuned scarcity opening: `$320k` starting cash, 2 starter humans (`0.78×`/`0.76×`), randomized `40–60%` starting traits, sub-1.0× hires & `0.20–0.45×` AI bots (`SKILL_MIN = 0.15`, `+0.08×/mo` growth), and ~25–35% cheaper CapEx (`$35k–$135k`).
+  - Added visible seasonal surge pressure (`state.activeSurges[]`, `-2.0/mo`, `1.5×` break-even), escalating incident cadence (`Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` from 20-incident pool), Talent Poaching alerts (`kind: 'poaching'`), and `100%` burnout resignation (`STAFF_DEPARTED`).

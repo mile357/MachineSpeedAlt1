@@ -113,7 +113,7 @@ export function getUnitSkill(unit, deptId) {
   if (!unit) return 1.0;
   if (unit.kind === 'agent') return Number(unit.skill ?? 1.0);
   if (unit.skills && typeof unit.skills[deptId] === 'number') return unit.skills[deptId];
-  return unit.role === deptId ? 1.5 : (unit.role === 'generalist' ? 1.0 : 0.8);
+  return unit.role === deptId ? 0.75 : (unit.role === 'generalist' ? 0.62 : 0.42);
 }
 
 function buildTransitPath(originRoom, targetRoom, startPt, endPt) {
@@ -521,7 +521,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     const hrCount = state.hr?.candidates?.length ?? 3;
     const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
 
-    const chromeKeyParts = [hrCount, agentCount, state.phase, state.quarter, darkTheme ? 1 : 0];
+    const activeSurges = Array.isArray(state.activeSurges) ? state.activeSurges : [];
+    const chromeKeyParts = [hrCount, agentCount, state.phase, state.quarter, darkTheme ? 1 : 0, activeSurges.join(',')];
     for (const meta of OPS_META) {
       const d = state.departments[meta.id];
       const mult = state.roomMultipliers?.[meta.id] ?? 0;
@@ -588,17 +589,36 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const kt = el('text', { x: kpiX + 37, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
         kt.textContent = `${kpiState.glyph} ${meta.kpiLabel} ${kpiTxt}`;
 
-        // Live Combined Room Multiplier Pill (1.0x = steady, >1.0x rises, <1.0x drops)
+        // Live Combined Room Multiplier Pill (1.0x normally, 1.5x during seasonal Surge)
+        const isSurged = activeSurges.includes(meta.id);
+        const breakEven = isSurged ? 1.5 : 1.0;
         const roomMult = state.roomMultipliers?.[meta.id] ?? 0;
-        const multState = roomMult > 1.01
+        const multState = roomMult > breakEven + 0.01
           ? { bg: '#ECFDF5', fg: '#047857', arrow: '▲' }
-          : roomMult < 0.99
+          : roomMult < breakEven - 0.01
             ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
             : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
         const multX = kpiX + 79;
         el('rect', { x: multX, y: rb.y + 4, width: 58, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
         const mt = el('text', { x: multX + 29, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: multState.fg }, chromeLayer);
         mt.textContent = `${multState.arrow} ${roomMult.toFixed(1)}×`;
+
+        // Seasonal Surge badge cleanly below room title (zero header crowding)
+        if (isSurged) {
+          const sg = el('g', { 'data-testid': `surge-badge-${meta.id}` }, chromeLayer);
+          el('rect', {
+            x: rb.x + 8, y: rb.y + 30, width: 92, height: 20, rx: 10,
+            fill: darkTheme ? '#451A03' : '#FFFBEB',
+            stroke: darkTheme ? '#F59E0B' : '#B45309',
+            'stroke-width': 1.5
+          }, sg);
+          const sTxt = el('text', {
+            x: rb.x + 54, y: rb.y + 43.5, 'text-anchor': 'middle',
+            'font-size': '9.2', 'font-weight': '800',
+            fill: darkTheme ? '#FCD34D' : '#92400E'
+          }, sg);
+          sTxt.textContent = '🔥 Surge · 1.5×';
+        }
 
         // Right header action/status badge
         const ownedCount = (dept.capexOwned || []).length;
@@ -691,8 +711,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           const prev = selectedPreview.rooms?.[meta.id];
           if (!prev) continue;
           const isCurrent = selectedUnit && selectedUnit.room === meta.id && !selectedUnit.targetRoom;
-          const color = prev.multiplier >= 1.25 ? '#047857' : prev.multiplier < 0.95 ? '#B45309' : '#1D4ED8';
-          const bg = prev.multiplier >= 1.25 ? '#ECFDF5' : prev.multiplier < 0.95 ? '#FFFBEB' : '#EFF6FF';
+          const color = prev.multiplier >= 0.70 ? '#047857' : prev.multiplier >= 0.50 ? '#1D4ED8' : '#B45309';
+          const bg = prev.multiplier >= 0.70 ? '#ECFDF5' : prev.multiplier >= 0.50 ? '#EFF6FF' : '#FFFBEB';
           const handlePick = (e) => {
             e.stopPropagation();
             if (!isCurrent) callbacks.onRoomClick(meta.id);

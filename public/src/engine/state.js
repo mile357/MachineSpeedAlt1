@@ -1,6 +1,6 @@
 /**
  * Canonical GameState Constants, Factory, HR Generator, Tech Build Sync & Cloning
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
 import { normalizeSeed, nextFloat, nextInt } from './rng.js';
@@ -14,20 +14,20 @@ export const TICK_DT = 0.1;
 export const MONTH_DURATION_SEC = 45;
 export const UPGRADE_QUARTER_WORK = 128; // ~95% of 135s quarter so 1.0x human finishes right before next quarter
 export const ALERT_TIMEOUT_SEC = 20; // simulated seconds before unanswered alert auto-triggers worst option
-export const TRAIT_SCALE_PER_MONTH = 6.0; // pts/mo per 1.0x deviation from break-even 1.0x room multiplier
-export const STARTING_CASH = 650000;
+export const TRAIT_SCALE_PER_MONTH = 4.0; // pts/mo per 1.0x deviation from break-even 1.0x room multiplier
+export const STARTING_CASH = 320000;
 export const OVERDRAFT_LIMIT = -50000;
 export const IDLE_OPEX_WARNING_SEC = 10;
 export const BURNOUT_WARNING_THRESHOLD = 50;
 export const STANDARD_TRANSIT_SEC = 2.0;
 export const QUARTERLY_REVIEW_MONTHS = [3, 6, 9];
 export const QUARTERLY_DRIFT_MONTHS = [4, 7, 10];
-export const HUMAN_SKILL_GROWTH_PER_MONTH = 0.05;
-export const SKILL_MIN = 0.5;
+export const HUMAN_SKILL_GROWTH_PER_MONTH = 0.08;
+export const SKILL_MIN = 0.15;
 export const SKILL_MAX = 2.0;
 export const HR_CANDIDATE_COUNT = 3;
 export const HR_REFRESH_FEE = 10000;
-export const MAX_INCIDENTS_PER_RUN = 11;
+export const MAX_INCIDENTS_PER_RUN = 14;
 export const MAX_MEMO_LOG = 20;
 
 export function createEmptyQuarterSpend() {
@@ -310,10 +310,10 @@ function defaultHumanEffectiveOutput(unit, deptId) {
     unit.skills && typeof unit.skills[deptId] === 'number'
       ? clamp(unit.skills[deptId], SKILL_MIN, SKILL_MAX)
       : unit.role === deptId
-        ? 1.5
+        ? 0.76
         : unit.role === 'generalist'
-          ? 1.0
-          : 0.8;
+          ? 0.62
+          : 0.42;
   const b = clamp(unit.burnout || 0, 0, 100);
   const bf = b <= BURNOUT_WARNING_THRESHOLD
     ? 1.0
@@ -388,8 +388,8 @@ export function planIncidentSchedule(rngState) {
   const quarterRanges = {
     1: [1, 2],
     2: [2, 3],
-    3: [2, 3],
-    4: [1, 3],
+    3: [3, 4],
+    4: [3, 5],
   };
 
   const schedule = [];
@@ -400,32 +400,49 @@ export function planIncidentSchedule(rngState) {
     const count = pickInt(minCount, maxCount);
     const monthsPool = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, quarter * 3];
 
-    // Pick distinct months within the quarter cleanly
-    const chosenMonths = [];
-    const pool = monthsPool.slice();
-    while (chosenMonths.length < count && pool.length > 0) {
-      const idx = pickInt(0, pool.length - 1);
-      chosenMonths.push(pool.splice(idx, 1)[0]);
-    }
-    chosenMonths.sort((a, b) => a - b);
-
-    for (const month of chosenMonths) {
-      const lo = month === 1 ? 0.35 : 0.18;
-      let progress = pickFloat(lo, 0.82);
-      let key = `${month}:${progress}`;
-      let guard = 0;
-      while (usedKeys.has(key) && guard < 10) {
-        progress = Number(clamp(progress + 0.07, 0.18, 0.82).toFixed(3));
-        key = `${month}:${progress}`;
-        guard += 1;
+    // Distribute slots evenly across the 3 months of the quarter
+    const monthCounts = new Map();
+    if (count <= 3) {
+      const pool = monthsPool.slice();
+      for (let i = 0; i < count; i += 1) {
+        const idx = pickInt(0, pool.length - 1);
+        const m = pool.splice(idx, 1)[0];
+        monthCounts.set(m, 1);
       }
-      usedKeys.add(key);
-      schedule.push({
-        quarter,
-        month,
-        triggerProgress: progress,
-        triggered: false,
-      });
+    } else {
+      for (const m of monthsPool) monthCounts.set(m, 1);
+      const extraPool = monthsPool.slice();
+      const extras = count - 3;
+      for (let i = 0; i < extras; i += 1) {
+        const idx = pickInt(0, extraPool.length - 1);
+        const m = extraPool.splice(idx, 1)[0];
+        monthCounts.set(m, (monthCounts.get(m) || 0) + 1);
+      }
+    }
+
+    for (const month of monthsPool) {
+      const k = monthCounts.get(month) || 0;
+      if (k === 1) {
+        const lo = month === 1 ? 0.35 : 0.16;
+        let progress = pickFloat(lo, 0.84);
+        let key = `${month}:${progress}`;
+        let guard = 0;
+        while (usedKeys.has(key) && guard < 10) {
+          progress = Number(clamp(progress + 0.05, 0.16, 0.84).toFixed(3));
+          key = `${month}:${progress}`;
+          guard += 1;
+        }
+        usedKeys.add(key);
+        schedule.push({ quarter, month, triggerProgress: progress, triggered: false });
+      } else if (k >= 2) {
+        const earlyLo = month === 1 ? 0.25 : 0.16;
+        const p1 = pickFloat(earlyLo, 0.42);
+        const p2 = pickFloat(0.58, 0.84);
+        usedKeys.add(`${month}:${p1}`);
+        usedKeys.add(`${month}:${p2}`);
+        schedule.push({ quarter, month, triggerProgress: p1, triggered: false });
+        schedule.push({ quarter, month, triggerProgress: p2, triggered: false });
+      }
     }
   }
 
@@ -433,13 +450,47 @@ export function planIncidentSchedule(rngState) {
   return { schedule, rngState: s };
 }
 
+export function planPoachingSchedule(rngState) {
+  let s = rngState >>> 0;
+  const pickFloat = (lo, hi) => {
+    const r = nextFloat(s);
+    s = r.nextState;
+    return Number((lo + r.value * (hi - lo)).toFixed(3));
+  };
+  const pickInt = (lo, hi) => {
+    const r = nextInt(s, lo, hi);
+    s = r.nextState;
+    return r.value;
+  };
+
+  const schedule = [];
+  for (const quarter of [2, 3, 4]) {
+    const roll = nextFloat(s);
+    s = roll.nextState;
+    if (roll.value < 0.7) {
+      const mLo = (quarter - 1) * 3 + 1;
+      const mHi = quarter * 3;
+      const month = pickInt(mLo, mHi);
+      const triggerProgress = pickFloat(0.30, 0.75);
+      schedule.push({
+        quarter,
+        month,
+        triggerProgress,
+        triggered: false,
+      });
+    }
+  }
+
+  return { schedule, rngState: s };
+}
+
 function defaultSkillsForRole(role) {
-  const skills = { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8 };
+  const skills = { dev: 0.42, sec: 0.42, infra: 0.42, cx: 0.42 };
   if (role === 'generalist') {
-    return { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 };
+    return { dev: 0.62, sec: 0.62, infra: 0.62, cx: 0.62 };
   }
   if (DEPARTMENTS.includes(role)) {
-    skills[role] = 1.5;
+    skills[role] = 0.76;
   }
   return skills;
 }
@@ -448,6 +499,19 @@ export function createInitialState(rawData, options = {}) {
   const data = rawData && rawData.capexById ? rawData : indexData(rawData);
   const seed = normalizeSeed(options.seed ?? 20260401);
   const planned = planIncidentSchedule(seed);
+  const plannedPoaching = planPoachingSchedule(planned.rngState);
+  let initRng = plannedPoaching.rngState;
+  const rollStartKpi = () => {
+    const r = nextInt(initRng, 40, 60);
+    initRng = r.nextState;
+    return r.value;
+  };
+  const startKpis = {
+    productQuality: rollStartKpi(),
+    securityPosture: rollStartKpi(),
+    systemUptime: rollStartKpi(),
+    customerTrust: rollStartKpi(),
+  };
 
   const departments = {};
   for (const deptId of DEPARTMENTS) {
@@ -477,8 +541,8 @@ export function createInitialState(rawData, options = {}) {
       portraitId: 'portrait_1',
       role: 'sec',
       room: 'sec',
-      monthlySalary: 15000,
-      skills: { dev: 0.8, sec: 1.5, infra: 0.85, cx: 0.8 },
+      monthlySalary: 13500,
+      skills: { dev: 0.42, sec: 0.78, infra: 0.45, cx: 0.40 },
     },
     {
       id: 'st_2',
@@ -490,21 +554,8 @@ export function createInitialState(rawData, options = {}) {
       portraitId: 'portrait_2',
       role: 'infra',
       room: 'infra',
-      monthlySalary: 14500,
-      skills: { dev: 0.85, sec: 0.8, infra: 1.5, cx: 0.8 },
-    },
-    {
-      id: 'st_3',
-      kind: 'human',
-      name: 'Priya',
-      initials: 'PR',
-      title: 'Customer Calm Specialist',
-      bio: 'Can talk a furious pug owner back into a 5-star review.',
-      portraitId: 'portrait_3',
-      role: 'cx',
-      room: 'cx',
-      monthlySalary: 12000,
-      skills: { dev: 0.8, sec: 0.8, infra: 0.8, cx: 1.5 },
+      monthlySalary: 13000,
+      skills: { dev: 0.45, sec: 0.40, infra: 0.76, cx: 0.42 },
     },
   ];
 
@@ -544,7 +595,7 @@ export function createInitialState(rawData, options = {}) {
 
   const state = {
     seed,
-    rngState: planned.rngState,
+    rngState: initRng,
     phase: initialPhase,
     speed: initialPhase === 'running' ? 1 : 0,
     elapsedSec: 0,
@@ -558,11 +609,11 @@ export function createInitialState(rawData, options = {}) {
       cash: STARTING_CASH,
       grossMonthlyRevenue: 0,
       revenueFactors: {
-        baseMonthlyRevenue: data.fiscalCalendar?.baseMonthlyRevenue ?? 100000,
-        seasonalMultiplier: 0.78,
+        baseMonthlyRevenue: data.fiscalCalendar?.baseMonthlyRevenue ?? 110000,
+        seasonalMultiplier: 0.85,
         productFactor: 1.15,
-        uptimeFactor: 0.96,
-        trustFactor: 0.91,
+        uptimeFactor: 0.80,
+        trustFactor: 0.78,
         upgradeRevenueBonus: 1.0,
       },
       monthlyPayroll: 0,
@@ -588,12 +639,7 @@ export function createInitialState(rawData, options = {}) {
       },
     },
 
-    kpis: {
-      productQuality: 55,
-      securityPosture: 60,
-      systemUptime: 92,
-      customerTrust: 82,
-    },
+    kpis: startKpis,
 
     kpiRates: {
       productQuality: 0,
@@ -642,8 +688,10 @@ export function createInitialState(rawData, options = {}) {
     activeInitiatives: [],
     pendingInitiativeChoices: [],
 
+    activeSurges: [],
     triggeredIncidentIds: [],
     plannedIncidentMonths: planned.schedule,
+    plannedPoachingSlots: plannedPoaching.schedule,
     pendingAlerts: [],
     preIncidentSpeed: 1,
     activeIncident: null,
@@ -692,6 +740,7 @@ function cloneIncidentOption(o) {
   return {
     ...o,
     costRange: Array.isArray(o.costRange) ? o.costRange.slice() : undefined,
+    salaryDeltaRange: Array.isArray(o.salaryDeltaRange) ? o.salaryDeltaRange.slice() : undefined,
     affectedTraits: Array.isArray(o.affectedTraits) ? o.affectedTraits.slice() : undefined,
     immediateKpiRanges: o.immediateKpiRanges ? clonedImmediate : undefined,
     roomImpacts: Array.isArray(o.roomImpacts)
@@ -788,8 +837,10 @@ export function cloneState(state) {
       kpiDeltas: c.kpiDeltas ? { ...c.kpiDeltas } : {},
       modifierDeltas: c.modifierDeltas ? { ...c.modifierDeltas } : {},
     })),
+    activeSurges: (state.activeSurges || []).slice(),
     triggeredIncidentIds: state.triggeredIncidentIds.slice(),
     plannedIncidentMonths: state.plannedIncidentMonths.map((p) => ({ ...p })),
+    plannedPoachingSlots: (state.plannedPoachingSlots || []).map((p) => ({ ...p })),
     pendingAlerts: (state.pendingAlerts || []).map(cloneAlert),
     activeIncident: cloneAlert(state.activeIncident),
     incidentHistory: state.incidentHistory.map((h) => ({

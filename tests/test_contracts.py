@@ -149,10 +149,16 @@ class TestDataContracts(unittest.TestCase):
         roles = {a["role"] for a in archetypes}
         self.assertEqual(roles, VALID_ROLES)
 
-        for starter in self.upgrades.get("starterStaff", []):
+        starters = self.upgrades.get("starterStaff", [])
+        self.assertEqual(len(starters), 2, "Iteration 3 must start with exactly 2 humans")
+        for starter in starters:
             self.assertEqual(starter.get("kind"), "human")
             for dept in VALID_ROOMS:
                 self.assertIn(dept, starter.get("skills", {}))
+                self.assertTrue(
+                    0.30 <= starter["skills"][dept] <= 0.90,
+                    f"Starter {starter['id']} skill.{dept}={starter['skills'][dept]} not in 0.30..0.90",
+                )
 
     def test_agents_and_candidates_packs(self) -> None:
         models = self.agents["models"]
@@ -164,10 +170,12 @@ class TestDataContracts(unittest.TestCase):
             self.assertGreater(m["setupCost"], 0)
             self.assertGreater(m["monthlyCompute"], 0)
             self.assertGreater(m["aiRiskPerMonth"], 0)
-            self.assertTrue(0.5 <= m["baseSkill"] <= 2.0)
+            self.assertTrue(0.15 <= m["baseSkill"] <= 0.55, f"Agent {m['id']} baseSkill must be in 0.15..0.55")
             self.assertLess(m["driftMin"], 0)
             self.assertGreater(m["driftMax"], 0)
 
+        self.assertEqual(self.candidates["skillBounds"]["min"], 0.15)
+        self.assertEqual(self.candidates["humanGrowth"]["perMonthWorked"], 0.08)
         self.assertEqual(self.candidates["poolSize"], 3)
         self.assertGreater(self.candidates["refreshFee"], 0)
         self.assertEqual(len(self.candidates["portraits"]), 6)
@@ -199,7 +207,7 @@ class TestDataContracts(unittest.TestCase):
             c["id"] for c in self.upgrades["capex"] if len(c.get("requires", [])) == 0
         }
         inc_list = self.incidents["incidents"]
-        self.assertGreaterEqual(len(inc_list), 16)
+        self.assertGreaterEqual(len(inc_list), 20)
 
         seen_ids = set()
         onboarding_count = 0
@@ -277,7 +285,7 @@ class TestDataContracts(unittest.TestCase):
                     self.assertLessEqual(rng[0], rng[1])
 
         for q, count in by_quarter.items():
-            self.assertGreaterEqual(count, 4, f"Q{q} must have >= 4 incidents (got {count})")
+            self.assertGreaterEqual(count, 5, f"Q{q} must have >= 5 incidents (got {count})")
         self.assertGreaterEqual(onboarding_count, 1)
 
     def test_initiatives_shape(self) -> None:

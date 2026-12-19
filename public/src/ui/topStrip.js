@@ -86,7 +86,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   const cashEl = document.createElement('span');
   cashEl.className = 'treasury-cash tabular';
   cashEl.setAttribute('data-testid', 'treasury-cash');
-  cashEl.textContent = '$650k';
+  cashEl.textContent = '$320k';
   const burnEl = document.createElement('span');
   burnEl.className = 'burn-badge tabular is-positive';
   burnEl.setAttribute('data-testid', 'treasury-burn');
@@ -224,7 +224,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   humanPill.className = 'wf-pill';
   const humanVal = document.createElement('span');
   humanVal.className = 'wf-val';
-  humanVal.textContent = '👤 3 Humans';
+  humanVal.textContent = '👤 2 Humans';
   const humanSub = document.createElement('span');
   humanSub.className = 'wf-sub';
   humanSub.textContent = 'Build Upgrades + Grow';

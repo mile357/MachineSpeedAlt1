@@ -1,6 +1,6 @@
 /**
  * Machine Speed — Fixed-Timestep Simulation Orchestrator
- * Pure zero-DOM ES module implementing docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
+ * Pure zero-DOM ES module implementing docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
 import {
@@ -53,6 +53,7 @@ import {
 } from './staff.js';
 import {
   checkScheduledIncidents,
+  checkScheduledPoaching,
   chooseIncidentOption,
   openAlert,
   tickActiveEvents,
@@ -403,7 +404,7 @@ export function step(state, dtSeconds) {
       }
     }
 
-    // 1. Staff movement, human skill growth, and burnout
+    // 1. Staff movement, human skill growth, and burnout/resignation
     events.push(...tickStaff(next, TICK_DT, data));
 
     // 2. Human-multiplier-scaled quarterly upgrade builds
@@ -427,8 +428,9 @@ export function step(state, dtSeconds) {
     // 7. Pending Live Office Feed alerts (20s countdown & worst-case auto-expire)
     events.push(...tickPendingAlerts(next, data, TICK_DT));
 
-    // 8. Scheduled incidents (adds red alerts to Live Feed without pausing)
+    // 8. Scheduled incidents & talent poaching alerts (adds red alerts to Live Feed without pausing)
     events.push(...checkScheduledIncidents(next, data));
+    events.push(...checkScheduledPoaching(next, data));
 
     // 9. Immediate defeat checks (cash < OVERDRAFT_LIMIT, customerTrust <= 0)
     const defeatEvents = checkImmediateDefeatConditions(next);
@@ -1114,8 +1116,8 @@ export function dispatch(state, action) {
       const name = pickNextStaffName(next, data);
       const skills =
         arch.role === 'generalist'
-          ? { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }
-          : { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8, [arch.role]: 1.5 };
+          ? { dev: 0.62, sec: 0.62, infra: 0.62, cx: 0.62 }
+          : { dev: 0.42, sec: 0.42, infra: 0.42, cx: 0.42, [arch.role]: 0.76 };
 
       const portraitId = `portrait_${(next.nextStaffSeq % 6) + 1}`;
       const staffMember = {

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "incidents": [
     {
       "id": "inc_phish_onboarding",
@@ -19,7 +19,7 @@
           "description": "Stops the payout immediately while Security checks for hidden forwarding rules and exposed logins.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [0, 8000],
+          "costRange": [0, 6000],
           "affectedTraits": ["securityPosture"],
           "immediateKpiRanges": {
             "securityPosture": [-4, -1]
@@ -28,9 +28,9 @@
             {
               "room": "sec",
               "title": "Phishing Mailbox Sweep",
-              "workRange": [14, 22],
+              "workRange": [10, 16],
               "drainPerMonth": {
-                "securityPosture": -10
+                "securityPosture": -8
               }
             }
           ],
@@ -42,19 +42,19 @@
           "description": "Avoids stalling the vendor relationship right now, but risks losing the payment and widening credential exposure.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
-          "costRange": [16000, 30000],
+          "costRange": [14000, 24000],
           "affectedTraits": ["securityPosture", "customerTrust"],
           "immediateKpiRanges": {
-            "securityPosture": [-9, -4],
+            "securityPosture": [-8, -4],
             "customerTrust": [-4, -1]
           },
           "roomImpacts": [
             {
               "room": "sec",
               "title": "Post-Wire Token Reset",
-              "workRange": [14, 20],
+              "workRange": [12, 18],
               "drainPerMonth": {
-                "securityPosture": -12
+                "securityPosture": -10
               }
             }
           ],
@@ -77,7 +77,7 @@
           {
             "room": "sec",
             "title": "Log Blocked Probe",
-            "workRange": [8, 13],
+            "workRange": [6, 10],
             "drainPerMonth": {}
           }
         ],
@@ -102,7 +102,7 @@
           "description": "Keeps cloud spend modest while Infra tunes bot filters and Help Desk fields impatient shopper notes.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
-          "costRange": [2000, 10000],
+          "costRange": [2000, 8000],
           "affectedTraits": ["systemUptime", "customerTrust"],
           "immediateKpiRanges": {
             "systemUptime": [-3, -1]
@@ -111,17 +111,17 @@
             {
               "room": "infra",
               "title": "Scraper Rate Tuning",
-              "workRange": [34, 46],
+              "workRange": [14, 20],
               "drainPerMonth": {
-                "systemUptime": -12
+                "systemUptime": -10
               }
             },
             {
               "room": "cx",
               "title": "Slow-App Tickets",
-              "workRange": [24, 34],
+              "workRange": [10, 16],
               "drainPerMonth": {
-                "customerTrust": -9
+                "customerTrust": -8
               }
             }
           ],
@@ -133,7 +133,7 @@
           "description": "Avoids touching production rules during a quiet sales window, risking a dragged-out slowdown for real buyers.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [8000, 20000],
+          "costRange": [10000, 18000],
           "affectedTraits": ["systemUptime", "customerTrust"],
           "immediateKpiRanges": {
             "systemUptime": [-5, -2]
@@ -142,17 +142,17 @@
             {
               "room": "infra",
               "title": "Saturated API Queue",
-              "workRange": [40, 52],
+              "workRange": [16, 22],
               "drainPerMonth": {
-                "systemUptime": -18
+                "systemUptime": -14
               }
             },
             {
               "room": "cx",
               "title": "Checkout Lag Flood",
-              "workRange": [30, 42],
+              "workRange": [12, 18],
               "drainPerMonth": {
-                "customerTrust": -14
+                "customerTrust": -12
               }
             }
           ],
@@ -175,7 +175,7 @@
           {
             "room": "infra",
             "title": "Tune Edge Rule",
-            "workRange": [8, 14],
+            "workRange": [6, 11],
             "drainPerMonth": {}
           }
         ],
@@ -200,18 +200,18 @@
           "description": "Gets ahead of speculation with honest communication while Help Desk walks worried owners through verification.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [0, 12000],
+          "costRange": [0, 8000],
           "affectedTraits": ["customerTrust"],
           "immediateKpiRanges": {
-            "customerTrust": [-5, -2]
+            "customerTrust": [-4, -1]
           },
           "roomImpacts": [
             {
               "room": "cx",
               "title": "Forum Rumor Triage",
-              "workRange": [16, 24],
+              "workRange": [10, 16],
               "drainPerMonth": {
-                "customerTrust": -11
+                "customerTrust": -9
               }
             }
           ],
@@ -223,24 +223,24 @@
           "description": "Waits for complete certainty before replying publicly, though silence can spook loyal subscribers and invite extra scrutiny.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
-          "costRange": [15000, 32000],
+          "costRange": [12000, 26000],
           "affectedTraits": ["customerTrust", "securityPosture"],
           "immediateKpiRanges": {
-            "customerTrust": [-12, -6]
+            "customerTrust": [-10, -5]
           },
           "roomImpacts": [
             {
               "room": "cx",
               "title": "Refund Demand Wave",
-              "workRange": [20, 28],
+              "workRange": [14, 20],
               "drainPerMonth": {
-                "customerTrust": -16
+                "customerTrust": -14
               }
             },
             {
               "room": "sec",
               "title": "Quick Log Check",
-              "workRange": [14, 20],
+              "workRange": [10, 15],
               "drainPerMonth": {
                 "securityPosture": -8
               }
@@ -265,7 +265,7 @@
           {
             "room": "cx",
             "title": "Publish Status Note",
-            "workRange": [8, 12],
+            "workRange": [6, 10],
             "drainPerMonth": {}
           }
         ],
@@ -290,7 +290,7 @@
           "description": "Avoids outside fees by having Infra and Security verify clean archives and rotate access keys over a sustained push.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
-          "costRange": [4000, 14000],
+          "costRange": [4000, 12000],
           "affectedTraits": ["systemUptime", "securityPosture"],
           "immediateKpiRanges": {
             "systemUptime": [-4, -1]
@@ -299,17 +299,17 @@
             {
               "room": "infra",
               "title": "Snapshot Restore Run",
-              "workRange": [36, 48],
+              "workRange": [15, 22],
               "drainPerMonth": {
-                "systemUptime": -14
+                "systemUptime": -11
               }
             },
             {
               "room": "sec",
               "title": "Access Key Sweep",
-              "workRange": [28, 38],
+              "workRange": [12, 18],
               "drainPerMonth": {
-                "securityPosture": -11
+                "securityPosture": -10
               }
             }
           ],
@@ -321,7 +321,7 @@
           "description": "Leans on an expensive third-party specialist to patch the symptom quickly, leaving lingering cleanup work across rooms.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [22000, 42000],
+          "costRange": [18000, 35000],
           "affectedTraits": ["systemUptime", "securityPosture"],
           "immediateKpiRanges": {
             "securityPosture": [-6, -2]
@@ -330,17 +330,17 @@
             {
               "room": "infra",
               "title": "Patch Recovery Scripts",
-              "workRange": [34, 48],
+              "workRange": [16, 22],
               "drainPerMonth": {
-                "systemUptime": -16
+                "systemUptime": -14
               }
             },
             {
               "room": "sec",
               "title": "Stale Credential Audit",
-              "workRange": [32, 44],
+              "workRange": [14, 20],
               "drainPerMonth": {
-                "securityPosture": -16
+                "securityPosture": -14
               }
             }
           ],
@@ -364,11 +364,95 @@
           {
             "room": "infra",
             "title": "Verify Vault Hash",
-            "workRange": [9, 15],
+            "workRange": [6, 11],
             "drainPerMonth": {}
           }
         ],
         "resolutionMemo": "Immutable backups shrugged off the scare without losing a byte."
+      }
+    },
+    {
+      "id": "inc_q1_gdpr_questionnaire",
+      "title": "Enterprise Data Safety Audit",
+      "category": "compliance",
+      "severity": 1,
+      "isOnboarding": false,
+      "quarter": 1,
+      "minMonth": 1,
+      "maxMonth": 3,
+      "damageProfile": "short_term",
+      "summary": "A promising pet-clinic chain wants written proof of how AI Pets Co. encrypts customer audio before signing their annual contract.",
+      "options": [
+        {
+          "id": "opt_fill_inhouse",
+          "label": "Draft security pack in-house",
+          "description": "Keeps spend lean while Help Desk and Security scramble through policies to reassure the buyer.",
+          "isWorstDefault": false,
+          "damageProfile": "short_term",
+          "costRange": [2000, 10000],
+          "affectedTraits": ["customerTrust", "securityPosture"],
+          "immediateKpiRanges": {
+            "customerTrust": [-3, 1]
+          },
+          "roomImpacts": [
+            {
+              "room": "cx",
+              "title": "Answer Buyer Packet",
+              "workRange": [10, 16],
+              "drainPerMonth": {
+                "customerTrust": -8
+              }
+            }
+          ],
+          "resolutionMemo": "Clinic signed the pilot agreement after a late-night spreadsheet marathon."
+        },
+        {
+          "id": "opt_stall_review",
+          "label": "Push review off until next quarter",
+          "description": "Buys breathing room for the team right now, risking a stalled deal and skeptical enterprise buyers.",
+          "isWorstDefault": true,
+          "damageProfile": "short_term",
+          "costRange": [14000, 28000],
+          "affectedTraits": ["customerTrust", "securityPosture"],
+          "immediateKpiRanges": {
+            "customerTrust": [-8, -4],
+            "securityPosture": [-4, -1]
+          },
+          "roomImpacts": [
+            {
+              "room": "cx",
+              "title": "Salvage Enterprise Deal",
+              "workRange": [14, 20],
+              "drainPerMonth": {
+                "customerTrust": -12
+              }
+            }
+          ],
+          "resolutionMemo": "The clinic walked to a rival with a public Trust Center."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_trust_q1",
+        "requiredUpgradeId": "capex_cx_soc2_trust_center",
+        "label": "Instant Evidence Pack & Board Waiver",
+        "description": "Your Automated Trust Center hands over audit-ready evidence instantly and wins fast sign-off.",
+        "isWorstDefault": false,
+        "damageProfile": "short_term",
+        "costRange": [0, 0],
+        "affectedTraits": ["customerTrust", "securityPosture"],
+        "immediateKpiRanges": {
+          "customerTrust": [2, 5],
+          "securityPosture": [1, 3]
+        },
+        "roomImpacts": [
+          {
+            "room": "cx",
+            "title": "Send Portal Invite",
+            "workRange": [6, 10],
+            "drainPerMonth": {}
+          }
+        ],
+        "resolutionMemo": "Buyer approved security review before lunch. Contract signed!"
       }
     },
     {
@@ -389,7 +473,7 @@
           "description": "Cuts off the attacker fast while keeping direct losses low, creating sustained cleanup in Security and Help Desk.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
-          "costRange": [5000, 15000],
+          "costRange": [6000, 14000],
           "affectedTraits": ["securityPosture", "customerTrust"],
           "immediateKpiRanges": {
             "securityPosture": [-4, -1]
@@ -398,17 +482,17 @@
             {
               "room": "sec",
               "title": "OAuth Token Purge",
-              "workRange": [34, 46],
+              "workRange": [18, 26],
               "drainPerMonth": {
-                "securityPosture": -14
+                "securityPosture": -12
               }
             },
             {
               "room": "cx",
               "title": "Partner Re-Login Help",
-              "workRange": [24, 34],
+              "workRange": [14, 22],
               "drainPerMonth": {
-                "customerTrust": -11
+                "customerTrust": -10
               }
             }
           ],
@@ -420,7 +504,7 @@
           "description": "Spares VIP partners from re-logging in today, but leaves the door open to bigger drain while Security hunts sessions.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [24000, 48000],
+          "costRange": [20000, 38000],
           "affectedTraits": ["securityPosture"],
           "immediateKpiRanges": {
             "securityPosture": [-8, -3]
@@ -429,9 +513,9 @@
             {
               "room": "sec",
               "title": "Shadow Session Hunt",
-              "workRange": [38, 52],
+              "workRange": [20, 28],
               "drainPerMonth": {
-                "securityPosture": -20
+                "securityPosture": -16
               }
             }
           ],
@@ -454,7 +538,7 @@
           {
             "room": "sec",
             "title": "Close Policy Alert",
-            "workRange": [8, 14],
+            "workRange": [6, 11],
             "drainPerMonth": {}
           }
         ],
@@ -479,7 +563,7 @@
           "description": "Contains the embarrassment fast with goodwill refunds, trimming cleanup down to Help Desk.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [22000, 42000],
+          "costRange": [18000, 32000],
           "affectedTraits": ["customerTrust", "productQuality"],
           "immediateKpiRanges": {
             "customerTrust": [-5, -1],
@@ -489,7 +573,7 @@
             {
               "room": "cx",
               "title": "Refund Wave Triage",
-              "workRange": [16, 24],
+              "workRange": [14, 20],
               "drainPerMonth": {
                 "customerTrust": -10
               }
@@ -503,17 +587,17 @@
           "description": "Tries to avoid pulling the flagship feature, but viral screenshots can tank trust while Dev and CX scramble.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
-          "costRange": [30000, 58000],
+          "costRange": [24000, 44000],
           "affectedTraits": ["customerTrust", "productQuality"],
           "immediateKpiRanges": {
-            "customerTrust": [-12, -6],
-            "productQuality": [-8, -3]
+            "customerTrust": [-10, -5],
+            "productQuality": [-7, -3]
           },
           "roomImpacts": [
             {
               "room": "dev",
               "title": "Prompt Hotfix Rush",
-              "workRange": [18, 26],
+              "workRange": [16, 24],
               "drainPerMonth": {
                 "productQuality": -12
               }
@@ -521,9 +605,9 @@
             {
               "room": "cx",
               "title": "Screenshot Backlash",
-              "workRange": [16, 24],
+              "workRange": [14, 22],
               "drainPerMonth": {
-                "customerTrust": -16
+                "customerTrust": -14
               }
             }
           ],
@@ -547,7 +631,7 @@
           {
             "room": "dev",
             "title": "Promote Golden Eval",
-            "workRange": [8, 14],
+            "workRange": [6, 11],
             "drainPerMonth": {}
           }
         ],
@@ -572,7 +656,7 @@
           "description": "Soaks the traffic surge immediately to keep new adopters happy, at a steep short-term infrastructure bill.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [28000, 52000],
+          "costRange": [22000, 38000],
           "affectedTraits": ["systemUptime"],
           "immediateKpiRanges": {
             "systemUptime": [-2, 1]
@@ -581,7 +665,7 @@
             {
               "room": "infra",
               "title": "Right-Size Burst Fleet",
-              "workRange": [15, 22],
+              "workRange": [14, 20],
               "drainPerMonth": {
                 "systemUptime": -9
               }
@@ -595,25 +679,25 @@
           "description": "Cuts emergency spend down initially, but risks heavy latency and angry first-time signups across Infra and CX.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
-          "costRange": [18000, 38000],
+          "costRange": [16000, 32000],
           "affectedTraits": ["systemUptime", "customerTrust"],
           "immediateKpiRanges": {
-            "systemUptime": [-11, -5],
-            "customerTrust": [-8, -3]
+            "systemUptime": [-10, -4],
+            "customerTrust": [-7, -3]
           },
           "roomImpacts": [
             {
               "room": "infra",
               "title": "API Queue Saturation",
-              "workRange": [20, 28],
+              "workRange": [18, 26],
               "drainPerMonth": {
-                "systemUptime": -15
+                "systemUptime": -14
               }
             },
             {
               "room": "cx",
               "title": "Slow-Puppy Tickets",
-              "workRange": [16, 24],
+              "workRange": [14, 22],
               "drainPerMonth": {
                 "customerTrust": -12
               }
@@ -639,7 +723,7 @@
           {
             "room": "infra",
             "title": "Tune Edge Rate Rule",
-            "workRange": [8, 14],
+            "workRange": [6, 11],
             "drainPerMonth": {}
           }
         ],
@@ -664,7 +748,7 @@
           "description": "Keeps direct cash outlay modest while Dev and Security methodically scrub lockfiles and rotate exposed credentials.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
-          "costRange": [5000, 14000],
+          "costRange": [6000, 14000],
           "affectedTraits": ["productQuality", "securityPosture"],
           "immediateKpiRanges": {
             "securityPosture": [-4, -1]
@@ -673,17 +757,17 @@
             {
               "room": "dev",
               "title": "Purge Bad Lockfile",
-              "workRange": [34, 46],
+              "workRange": [18, 26],
               "drainPerMonth": {
-                "productQuality": -12
+                "productQuality": -11
               }
             },
             {
               "room": "sec",
               "title": "Rotate API Keys",
-              "workRange": [30, 42],
+              "workRange": [16, 24],
               "drainPerMonth": {
-                "securityPosture": -14
+                "securityPosture": -12
               }
             }
           ],
@@ -695,7 +779,7 @@
           "description": "Brings in costly outside specialists to run deep scans, leaving risky builds lingering longer than ideal.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [30000, 56000],
+          "costRange": [24000, 46000],
           "affectedTraits": ["productQuality", "securityPosture"],
           "immediateKpiRanges": {
             "securityPosture": [-7, -3]
@@ -704,17 +788,17 @@
             {
               "room": "dev",
               "title": "Delayed SDK Swap",
-              "workRange": [36, 50],
+              "workRange": [20, 28],
               "drainPerMonth": {
-                "productQuality": -14
+                "productQuality": -13
               }
             },
             {
               "room": "sec",
               "title": "Token Exposure Hunt",
-              "workRange": [34, 46],
+              "workRange": [18, 26],
               "drainPerMonth": {
-                "securityPosture": -18
+                "securityPosture": -16
               }
             }
           ],
@@ -738,11 +822,94 @@
           {
             "room": "dev",
             "title": "Archive Blocked PR",
-            "workRange": [8, 13],
+            "workRange": [6, 11],
             "drainPerMonth": {}
           }
         ],
         "resolutionMemo": "SBOM signature gate rejected the trojan package before a byte ran."
+      }
+    },
+    {
+      "id": "inc_q2_rogue_support_bot",
+      "title": "Chatty Refund-Bot Slipup",
+      "category": "rogue_ai",
+      "severity": 2,
+      "isOnboarding": false,
+      "quarter": 2,
+      "minMonth": 4,
+      "maxMonth": 6,
+      "damageProfile": "short_term",
+      "summary": "Your support helper AI gets overly sympathetic and promises lifetime free treats to anyone complaining about a foggy puppy animation.",
+      "options": [
+        {
+          "id": "opt_cap_credits",
+          "label": "Cap promo credits & retrain tone",
+          "description": "Stops generous pledges cleanly with a quick product adjustment and short customer apology batch.",
+          "isWorstDefault": false,
+          "damageProfile": "short_term",
+          "costRange": [10000, 22000],
+          "affectedTraits": ["customerTrust", "productQuality"],
+          "immediateKpiRanges": {
+            "customerTrust": [-4, -1]
+          },
+          "roomImpacts": [
+            {
+              "room": "cx",
+              "title": "Honor Fair Credits",
+              "workRange": [14, 20],
+              "drainPerMonth": {
+                "customerTrust": -9
+              }
+            }
+          ],
+          "resolutionMemo": "Support helper toned down and angry bargain-hunters calmed."
+        },
+        {
+          "id": "opt_honor_all_promises",
+          "label": "Honor every bot promise quietly",
+          "description": "Keeps social feeds quiet today, at the cost of a chunky unbudgeted giveaway and lingering Dev guardrail work.",
+          "isWorstDefault": true,
+          "damageProfile": "short_term",
+          "costRange": [26000, 48000],
+          "affectedTraits": ["productQuality", "customerTrust"],
+          "immediateKpiRanges": {
+            "productQuality": [-6, -2]
+          },
+          "roomImpacts": [
+            {
+              "room": "dev",
+              "title": "Constrain Refund Rules",
+              "workRange": [16, 24],
+              "drainPerMonth": {
+                "productQuality": -12
+              }
+            }
+          ],
+          "resolutionMemo": "Fans cheered the freebies while accounting quietly cried."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_eval_q2",
+        "requiredUpgradeId": "capex_dev_eval_harness",
+        "label": "Deterministic Guardrail Rollback",
+        "description": "Eval policies reject unauthorized giveaway offers automatically before messages send.",
+        "isWorstDefault": false,
+        "damageProfile": "short_term",
+        "costRange": [0, 0],
+        "affectedTraits": ["productQuality", "customerTrust"],
+        "immediateKpiRanges": {
+          "productQuality": [2, 4],
+          "customerTrust": [1, 3]
+        },
+        "roomImpacts": [
+          {
+            "room": "dev",
+            "title": "Pin Refund Guardrail",
+            "workRange": [6, 11],
+            "drainPerMonth": {}
+          }
+        ],
+        "resolutionMemo": "Guardrail harness caught the free-treat loop in milliseconds."
       }
     },
     {
@@ -763,33 +930,33 @@
           "description": "Saves the extortion payout, launching an intense multi-room recovery across Security, Infra, and Help Desk.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
-          "costRange": [8000, 22000],
+          "costRange": [12000, 26000],
           "affectedTraits": ["securityPosture", "systemUptime", "customerTrust"],
           "immediateKpiRanges": {
-            "systemUptime": [-8, -3],
+            "systemUptime": [-7, -3],
             "customerTrust": [-5, -2]
           },
           "roomImpacts": [
             {
               "room": "sec",
               "title": "C2 Beacon Removal",
-              "workRange": [34, 48],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "securityPosture": -16
+                "securityPosture": -14
               }
             },
             {
               "room": "infra",
               "title": "Rebuild GPU Fleet",
-              "workRange": [38, 52],
+              "workRange": [26, 36],
               "drainPerMonth": {
-                "systemUptime": -18
+                "systemUptime": -16
               }
             },
             {
               "room": "cx",
               "title": "Frozen-Pet Queue",
-              "workRange": [26, 38],
+              "workRange": [18, 28],
               "drainPerMonth": {
                 "customerTrust": -12
               }
@@ -803,27 +970,27 @@
           "description": "Hopes to buy a shortcut back online, combining a brutal immediate cash hit with risky decryptor cleanup.",
           "isWorstDefault": true,
           "damageProfile": "both",
-          "costRange": [95000, 145000],
+          "costRange": [55000, 95000],
           "affectedTraits": ["securityPosture", "systemUptime", "customerTrust"],
           "immediateKpiRanges": {
-            "securityPosture": [-14, -7],
-            "customerTrust": [-8, -3]
+            "securityPosture": [-12, -6],
+            "customerTrust": [-7, -3]
           },
           "roomImpacts": [
             {
               "room": "infra",
               "title": "Untrusted Decryptor",
-              "workRange": [36, 50],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "systemUptime": -18
+                "systemUptime": -16
               }
             },
             {
               "room": "sec",
               "title": "Persistence Sweep",
-              "workRange": [32, 46],
+              "workRange": [22, 32],
               "drainPerMonth": {
-                "securityPosture": -18
+                "securityPosture": -16
               }
             }
           ],
@@ -847,7 +1014,7 @@
           {
             "room": "infra",
             "title": "Failover DNS Cutover",
-            "workRange": [10, 16],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
@@ -872,7 +1039,7 @@
           "description": "Buys instant legal polish and shields brand trust, though outside counsel fees hit the treasury hard right away.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [34000, 62000],
+          "costRange": [28000, 52000],
           "affectedTraits": ["customerTrust"],
           "immediateKpiRanges": {
             "customerTrust": [-2, 2]
@@ -881,7 +1048,7 @@
             {
               "room": "cx",
               "title": "Verify Consent Flow",
-              "workRange": [16, 24],
+              "workRange": [18, 26],
               "drainPerMonth": {
                 "customerTrust": -9
               }
@@ -895,10 +1062,10 @@
           "description": "Saves attorney retainers upfront, risking hurried mistakes, regulatory penalties, and bruised trust across teams.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
-          "costRange": [14000, 32000],
+          "costRange": [20000, 38000],
           "affectedTraits": ["customerTrust", "securityPosture", "productQuality"],
           "immediateKpiRanges": {
-            "customerTrust": [-10, -4],
+            "customerTrust": [-9, -4],
             "securityPosture": [-6, -2]
           },
           "roomImpacts": [
@@ -907,13 +1074,13 @@
               "title": "Privacy Inquiry Rush",
               "workRange": [20, 28],
               "drainPerMonth": {
-                "customerTrust": -15
+                "customerTrust": -14
               }
             },
             {
               "room": "dev",
               "title": "Purge Voice Logs",
-              "workRange": [16, 24],
+              "workRange": [18, 26],
               "drainPerMonth": {
                 "productQuality": -10
               }
@@ -939,7 +1106,7 @@
           {
             "room": "cx",
             "title": "Send Evidence Link",
-            "workRange": [8, 13],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
@@ -964,7 +1131,7 @@
           "description": "Stops further abuse quickly and keeps fans smiling, trading a chunky inventory write-off for a brief Dev patch.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [38000, 68000],
+          "costRange": [32000, 56000],
           "affectedTraits": ["customerTrust", "productQuality"],
           "immediateKpiRanges": {
             "customerTrust": [0, 3],
@@ -988,7 +1155,7 @@
           "description": "Avoids halting sales today, turning a clever exploit into a grinding three-room fire across Dev, Sec, and CX.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [18000, 38000],
+          "costRange": [20000, 42000],
           "affectedTraits": ["productQuality", "securityPosture", "customerTrust"],
           "immediateKpiRanges": {
             "securityPosture": [-6, -2]
@@ -997,25 +1164,25 @@
             {
               "room": "dev",
               "title": "Lock Tool-Call Schema",
-              "workRange": [38, 52],
+              "workRange": [26, 36],
               "drainPerMonth": {
-                "productQuality": -16
+                "productQuality": -15
               }
             },
             {
               "room": "sec",
               "title": "Revoke Abuse Coupons",
-              "workRange": [34, 46],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "securityPosture": -16
+                "securityPosture": -15
               }
             },
             {
               "room": "cx",
               "title": "Clawback Backlash",
-              "workRange": [28, 40],
+              "workRange": [20, 30],
               "drainPerMonth": {
-                "customerTrust": -14
+                "customerTrust": -13
               }
             }
           ],
@@ -1039,7 +1206,7 @@
           {
             "room": "dev",
             "title": "Deploy Deny-Rule",
-            "workRange": [9, 15],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
@@ -1061,10 +1228,10 @@
         {
           "id": "opt_callback_freeze",
           "label": "Pause treasury batch & verify calls",
-          "description": "Delays legitimate payouts briefly while Security audits voice/email lures and Help Desk calms partner inquiries.",
+          "description": "Delays legitimate payouts briefly while Security audits voice and email lures and Help Desk calms partner inquiries.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [6000, 18000],
+          "costRange": [8000, 18000],
           "affectedTraits": ["securityPosture", "customerTrust"],
           "immediateKpiRanges": {
             "securityPosture": [-4, -1],
@@ -1074,7 +1241,7 @@
             {
               "room": "sec",
               "title": "Treasury Callback Audit",
-              "workRange": [16, 24],
+              "workRange": [18, 26],
               "drainPerMonth": {
                 "securityPosture": -11
               }
@@ -1082,7 +1249,7 @@
             {
               "room": "cx",
               "title": "Delayed Payout Tickets",
-              "workRange": [14, 20],
+              "workRange": [16, 22],
               "drainPerMonth": {
                 "customerTrust": -9
               }
@@ -1096,19 +1263,19 @@
           "description": "Keeps deals moving without interrupting the CEO's flight, risking a painful unrecoverable fraud transfer.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
-          "costRange": [48000, 88000],
+          "costRange": [40000, 74000],
           "affectedTraits": ["securityPosture", "customerTrust"],
           "immediateKpiRanges": {
-            "securityPosture": [-12, -6],
+            "securityPosture": [-11, -5],
             "customerTrust": [-6, -2]
           },
           "roomImpacts": [
             {
               "room": "sec",
               "title": "Fraud Clawback Hunt",
-              "workRange": [18, 26],
+              "workRange": [20, 28],
               "drainPerMonth": {
-                "securityPosture": -18
+                "securityPosture": -16
               }
             }
           ],
@@ -1131,11 +1298,110 @@
           {
             "room": "sec",
             "title": "Archive Spoof Alert",
-            "workRange": [8, 13],
+            "workRange": [7, 11],
             "drainPerMonth": {}
           }
         ],
         "resolutionMemo": "The deepfake couldn't touch a physical FIDO2 key. Case closed."
+      }
+    },
+    {
+      "id": "inc_q3_cdn_plugin_leak",
+      "title": "Leaked Pet-Avatar CDN Key",
+      "category": "supply_chain",
+      "severity": 2,
+      "isOnboarding": false,
+      "quarter": 3,
+      "minMonth": 7,
+      "maxMonth": 9,
+      "damageProfile": "long_term",
+      "summary": "A contractor's browser plugin accidentally mirrors a live asset-signing token to a public repository, letting hotlinkers siphon your bandwidth.",
+      "options": [
+        {
+          "id": "opt_rotate_cdn_clean",
+          "label": "Rotate signing key & scrub repo",
+          "description": "Avoids major emergency vendor bills while Dev and Infra roll out fresh asset tokens across active clients.",
+          "isWorstDefault": false,
+          "damageProfile": "long_term",
+          "costRange": [8000, 18000],
+          "affectedTraits": ["systemUptime", "productQuality"],
+          "immediateKpiRanges": {
+            "systemUptime": [-3, -1]
+          },
+          "roomImpacts": [
+            {
+              "room": "dev",
+              "title": "Ship Fresh CDN Key",
+              "workRange": [20, 28],
+              "drainPerMonth": {
+                "productQuality": -11
+              }
+            },
+            {
+              "room": "infra",
+              "title": "Block Hotlink Traffic",
+              "workRange": [18, 26],
+              "drainPerMonth": {
+                "systemUptime": -11
+              }
+            }
+          ],
+          "resolutionMemo": "Old CDN keys killed and hotlinking bandwidth bill halted."
+        },
+        {
+          "id": "opt_delay_rotation",
+          "label": "Throttle hotlinkers & defer key swap",
+          "description": "Postpones a potentially bumpy client refresh right now, risking steady bandwidth overages and copycat scraping.",
+          "isWorstDefault": true,
+          "damageProfile": "long_term",
+          "costRange": [24000, 48000],
+          "affectedTraits": ["systemUptime", "securityPosture"],
+          "immediateKpiRanges": {
+            "securityPosture": [-6, -2]
+          },
+          "roomImpacts": [
+            {
+              "room": "infra",
+              "title": "Bandwidth Abuse Drain",
+              "workRange": [24, 34],
+              "drainPerMonth": {
+                "systemUptime": -15
+              }
+            },
+            {
+              "room": "sec",
+              "title": "Repo Leak Sweep",
+              "workRange": [20, 30],
+              "drainPerMonth": {
+                "securityPosture": -14
+              }
+            }
+          ],
+          "resolutionMemo": "Bandwidth bill stung hard before the stale token finally rotated out."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_sbom_cdn",
+        "requiredUpgradeId": "capex_dev_sbom_signing",
+        "label": "Verify Signatures & Block Poisoned Build",
+        "description": "Automated signing checks catch the leaked key and revoke it cleanly with zero downtime.",
+        "isWorstDefault": false,
+        "damageProfile": "short_term",
+        "costRange": [0, 0],
+        "affectedTraits": ["securityPosture", "productQuality"],
+        "immediateKpiRanges": {
+          "securityPosture": [2, 4],
+          "productQuality": [1, 3]
+        },
+        "roomImpacts": [
+          {
+            "room": "dev",
+            "title": "Revoke Stale Token",
+            "workRange": [7, 11],
+            "drainPerMonth": {}
+          }
+        ],
+        "resolutionMemo": "Pipeline secret-scanning shut down the hotlink leak automatically."
       }
     },
     {
@@ -1156,10 +1422,10 @@
           "description": "Brings in emergency specialists to torch the compromised staging zone quickly, sparing prod at a hefty upfront fee.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [42000, 74000],
+          "costRange": [34000, 62000],
           "affectedTraits": ["systemUptime", "securityPosture"],
           "immediateKpiRanges": {
-            "systemUptime": [-7, -3],
+            "systemUptime": [-6, -2],
             "securityPosture": [-5, -2]
           },
           "roomImpacts": [
@@ -1180,34 +1446,34 @@
           "description": "Cuts emergency contractor spending, but commits Security, Dev, and Infra to a grinding multi-room containment sprint.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [12000, 28000],
+          "costRange": [20000, 38000],
           "affectedTraits": ["securityPosture", "productQuality", "systemUptime"],
           "immediateKpiRanges": {
-            "systemUptime": [-8, -3]
+            "systemUptime": [-7, -3]
           },
           "roomImpacts": [
             {
               "room": "sec",
               "title": "Firewall Lockdown",
-              "workRange": [38, 52],
+              "workRange": [26, 36],
               "drainPerMonth": {
-                "securityPosture": -20
+                "securityPosture": -18
               }
             },
             {
               "room": "dev",
               "title": "Clean Staging Deploy",
-              "workRange": [34, 46],
+              "workRange": [22, 32],
               "drainPerMonth": {
-                "productQuality": -14
+                "productQuality": -13
               }
             },
             {
               "room": "infra",
               "title": "VPC Route Scrub",
-              "workRange": [36, 50],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "systemUptime": -18
+                "systemUptime": -16
               }
             }
           ],
@@ -1230,7 +1496,7 @@
           {
             "room": "sec",
             "title": "Quarantine Staging Pod",
-            "workRange": [9, 15],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
@@ -1255,16 +1521,16 @@
           "description": "Clears packets quickly to protect holiday checkouts, trading steep immediate cost and posture damage for brief follow-up.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [55000, 92000],
+          "costRange": [46000, 78000],
           "affectedTraits": ["securityPosture", "systemUptime"],
           "immediateKpiRanges": {
-            "securityPosture": [-10, -4]
+            "securityPosture": [-9, -4]
           },
           "roomImpacts": [
             {
               "room": "infra",
               "title": "Checkout Recovery Check",
-              "workRange": [16, 24],
+              "workRange": [18, 26],
               "drainPerMonth": {
                 "systemUptime": -10
               }
@@ -1278,35 +1544,35 @@
           "description": "Refuses to yield to extortion, triggering both immediate outage losses and a brutal three-room battle during peak sales.",
           "isWorstDefault": true,
           "damageProfile": "both",
-          "costRange": [30000, 62000],
+          "costRange": [32000, 62000],
           "affectedTraits": ["systemUptime", "securityPosture", "customerTrust"],
           "immediateKpiRanges": {
-            "systemUptime": [-12, -5],
-            "customerTrust": [-8, -3]
+            "systemUptime": [-11, -5],
+            "customerTrust": [-7, -3]
           },
           "roomImpacts": [
             {
               "room": "infra",
               "title": "Edge Saturation Battle",
-              "workRange": [40, 54],
+              "workRange": [28, 38],
               "drainPerMonth": {
-                "systemUptime": -22
+                "systemUptime": -20
               }
             },
             {
               "room": "sec",
               "title": "Botnet Sinkhole",
-              "workRange": [34, 46],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "securityPosture": -16
+                "securityPosture": -15
               }
             },
             {
               "room": "cx",
               "title": "Gift-Buyer Panic",
-              "workRange": [30, 42],
+              "workRange": [22, 32],
               "drainPerMonth": {
-                "customerTrust": -16
+                "customerTrust": -15
               }
             }
           ],
@@ -1330,7 +1596,7 @@
           {
             "room": "infra",
             "title": "Enable Shield Mode",
-            "workRange": [9, 15],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
@@ -1355,7 +1621,7 @@
           "description": "Takes a steep external audit invoice and short product setback, trimming cleanup down to a single Security liaison.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [48000, 82000],
+          "costRange": [40000, 68000],
           "affectedTraits": ["productQuality", "customerTrust", "securityPosture"],
           "immediateKpiRanges": {
             "productQuality": [-6, -2],
@@ -1379,35 +1645,35 @@
           "description": "Delivers a harsh immediate hit alongside a long three-room cleanup to diff artifacts, nuke VMs, and rotate signing keys.",
           "isWorstDefault": true,
           "damageProfile": "both",
-          "costRange": [28000, 56000],
+          "costRange": [28000, 54000],
           "affectedTraits": ["securityPosture", "productQuality", "systemUptime"],
           "immediateKpiRanges": {
-            "securityPosture": [-10, -4],
-            "productQuality": [-8, -3]
+            "securityPosture": [-9, -4],
+            "productQuality": [-7, -3]
           },
           "roomImpacts": [
             {
               "room": "dev",
               "title": "Artifact Diff Audit",
-              "workRange": [38, 52],
+              "workRange": [26, 36],
               "drainPerMonth": {
-                "productQuality": -18
+                "productQuality": -16
               }
             },
             {
               "room": "infra",
               "title": "Rebuild Build Runners",
-              "workRange": [34, 48],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "systemUptime": -16
+                "systemUptime": -15
               }
             },
             {
               "room": "sec",
               "title": "Signing Key Rotation",
-              "workRange": [34, 48],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "securityPosture": -18
+                "securityPosture": -16
               }
             }
           ],
@@ -1431,7 +1697,7 @@
           {
             "room": "dev",
             "title": "Rotate Runner Token",
-            "workRange": [9, 15],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
@@ -1456,7 +1722,7 @@
           "description": "Pays a steep communications retainer upfront to contain the story fast with a short Help Desk briefing queue.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
-          "costRange": [38000, 68000],
+          "costRange": [32000, 58000],
           "affectedTraits": ["customerTrust", "securityPosture"],
           "immediateKpiRanges": {
             "customerTrust": [-2, 3],
@@ -1480,7 +1746,7 @@
           "description": "Spares the PR retainer, though publishing logs under public scrutiny drags CX, Security, and Infra into an extended sprint.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
-          "costRange": [10000, 26000],
+          "costRange": [16000, 32000],
           "affectedTraits": ["customerTrust", "securityPosture", "systemUptime"],
           "immediateKpiRanges": {
             "customerTrust": [-6, -2]
@@ -1489,25 +1755,25 @@
             {
               "room": "cx",
               "title": "Rumor-Control Surge",
-              "workRange": [36, 50],
+              "workRange": [24, 34],
               "drainPerMonth": {
-                "customerTrust": -20
+                "customerTrust": -18
               }
             },
             {
               "room": "sec",
               "title": "Negative Exfil Audit",
-              "workRange": [34, 48],
+              "workRange": [22, 32],
               "drainPerMonth": {
-                "securityPosture": -15
+                "securityPosture": -14
               }
             },
             {
               "room": "infra",
               "title": "Status Portal Load",
-              "workRange": [26, 36],
+              "workRange": [18, 28],
               "drainPerMonth": {
-                "systemUptime": -12
+                "systemUptime": -11
               }
             }
           ],
@@ -1531,11 +1797,104 @@
           {
             "room": "cx",
             "title": "Publish Verified Comms",
-            "workRange": [8, 14],
+            "workRange": [7, 12],
             "drainPerMonth": {}
           }
         ],
         "resolutionMemo": "Customers cheered the instant update before the CEO reached the summit."
+      }
+    },
+    {
+      "id": "inc_q4_black_friday_phish",
+      "title": "Gift-Card Credential Stuffing",
+      "category": "phishing_fraud",
+      "severity": 3,
+      "isOnboarding": false,
+      "quarter": 4,
+      "minMonth": 10,
+      "maxMonth": 12,
+      "damageProfile": "short_term",
+      "summary": "A holiday fraud ring sprays stolen passwords across your gift-card portal, threatening account takeovers right before peak gift shopping.",
+      "options": [
+        {
+          "id": "opt_stepup_reset",
+          "label": "Force password reset & step-up checks",
+          "description": "Locks down compromised wallets quickly with moderate refund friction across Security and Help Desk.",
+          "isWorstDefault": false,
+          "damageProfile": "short_term",
+          "costRange": [18000, 34000],
+          "affectedTraits": ["securityPosture", "customerTrust"],
+          "immediateKpiRanges": {
+            "securityPosture": [-4, -1],
+            "customerTrust": [-4, -1]
+          },
+          "roomImpacts": [
+            {
+              "room": "sec",
+              "title": "Block Botnet Logins",
+              "workRange": [18, 28],
+              "drainPerMonth": {
+                "securityPosture": -12
+              }
+            },
+            {
+              "room": "cx",
+              "title": "Reset Lockout Queue",
+              "workRange": [18, 26],
+              "drainPerMonth": {
+                "customerTrust": -11
+              }
+            }
+          ],
+          "resolutionMemo": "Gift-card ring locked out cold and holiday wallets secured."
+        },
+        {
+          "id": "opt_absorb_chargebacks",
+          "label": "Keep portal frictionless & eat fraud",
+          "description": "Avoids annoying shoppers during peak checkout, exposing the treasury to a painful burst of stolen gift-card chargebacks.",
+          "isWorstDefault": true,
+          "damageProfile": "short_term",
+          "costRange": [42000, 76000],
+          "affectedTraits": ["securityPosture", "customerTrust"],
+          "immediateKpiRanges": {
+            "securityPosture": [-10, -5],
+            "customerTrust": [-6, -2]
+          },
+          "roomImpacts": [
+            {
+              "room": "sec",
+              "title": "Chargeback Fraud Trace",
+              "workRange": [22, 30],
+              "drainPerMonth": {
+                "securityPosture": -16
+              }
+            }
+          ],
+          "resolutionMemo": "Holiday revenue held up, though chargebacks chewed a deep hole in Q4 profit."
+        }
+      ],
+      "blueOption": {
+        "id": "opt_blue_fido_q4",
+        "requiredUpgradeId": "capex_sec_phish_keys",
+        "label": "Block Spoofed Transfer & Trace Token",
+        "description": "Phishing-resistant key challenges halt credential stuffing immediately with minimal user disruption.",
+        "isWorstDefault": false,
+        "damageProfile": "short_term",
+        "costRange": [0, 0],
+        "affectedTraits": ["securityPosture", "customerTrust"],
+        "immediateKpiRanges": {
+          "securityPosture": [3, 5],
+          "customerTrust": [1, 3]
+        },
+        "roomImpacts": [
+          {
+            "room": "sec",
+            "title": "Log Blocked Spray",
+            "workRange": [7, 12],
+            "drainPerMonth": {}
+          }
+        ],
+        "resolutionMemo": "Zero gift cards drained. FIDO2 challenges bounced the fraud ring."
       }
     }
   ]

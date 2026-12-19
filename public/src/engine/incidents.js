@@ -1,7 +1,7 @@
 /**
  * Incident Director — Live Office Feed Alerts, 20s Auto-Expire, Seeded Ambiguous Responses,
  * and Active Room Event Countdown Bars.
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
 import { nextFloat } from './rng.js';
@@ -9,11 +9,13 @@ import {
   ALERT_TIMEOUT_SEC,
   DEPARTMENTS,
   applyKpiDeltas,
+  clamp,
   cloneAlert,
   hasOwnedUpgrade,
   pushMemo,
   round2,
   roundMoney,
+  syncHumanDeploySlots,
 } from './state.js';
 import { getEffectiveRoomOutput } from './staff.js';
 
@@ -244,8 +246,231 @@ function computeRoomSpeed(state, deptId, data) {
   return round2(total);
 }
 
+function recordHrFee(state, amount) {
+  if (amount <= 0) return;
+  state.treasury.cumulativeSpend.hrFees = (state.treasury.cumulativeSpend.hrFees || 0) + amount;
+  if (state.treasury.quarterSpend) {
+    state.treasury.quarterSpend.hrFees = (state.treasury.quarterSpend.hrFees || 0) + amount;
+  }
+}
+
+export function checkScheduledPoaching(state, data) {
+  if (state.phase !== 'running') return [];
+  const events = [];
+
+  for (const slot of state.plannedPoachingSlots || []) {
+    if (slot.triggered) continue;
+    const dueNow = state.month === slot.month && state.monthProgress >= slot.triggerProgress;
+    const missedMonth = state.month > slot.month;
+    if (!dueNow && !missedMonth) continue;
+
+    slot.triggered = true;
+    const humans = state.staff.filter((u) => u.kind === 'human');
+    if (humans.length < 2) continue;
+
+    const pendingPoachIds = new Set(
+      (state.pendingAlerts || [])
+        .filter((a) => a.kind === 'poaching' && a.targetStaffId)
+        .map((a) => a.targetStaffId)
+    );
+    const eligible = humans.filter((h) => !pendingPoachIds.has(h.id));
+    if (eligible.length === 0) continue;
+
+    // Prefer higher-skill / longer-tenure humans deterministically
+    eligible.sort((a, b) => {
+      const sumA = DEPARTMENTS.reduce((s, d) => s + (a.skills?.[d] || 0), 0);
+      const sumB = DEPARTMENTS.reduce((s, d) => s + (b.skills?.[d] || 0), 0);
+      if (sumB !== sumA) return sumB - sumA;
+      return (a.hiredMonth || 1) - (b.hiredMonth || 1);
+    });
+    const topPool = eligible.slice(0, Math.min(2, eligible.length));
+    const r = nextFloat(state.rngState);
+    state.rngState = r.nextState;
+    const target = topPool[Math.min(topPool.length - 1, Math.floor(r.value * topPool.length))];
+
+    if (!Array.isArray(state.pendingAlerts)) state.pendingAlerts = [];
+    const seq = (state.pendingAlerts.length || 0) + (state.triggeredIncidentIds?.length || 0) + state.simTick + 1;
+    const alert = cloneAlert({
+      id: `alert_poach_${target.id}_${state.simTick}_${seq}`,
+      incidentId: `poach_${target.id}_q${slot.quarter || state.quarter}`,
+      kind: 'poaching',
+      targetStaffId: target.id,
+      targetStaffName: target.name,
+      quarter: slot.quarter || state.quarter,
+      title: `Poaching Alert: ${target.name}`,
+      category: 'retention',
+      severity: 2,
+      damageProfile: 'short_term',
+      summary: `A rival AI startup just sent ${target.name} an aggressive offer to jump ship.`,
+      remainingSec: ALERT_TIMEOUT_SEC,
+      totalSec: ALERT_TIMEOUT_SEC,
+      blueOptionUnlocked: false,
+      blueOptionUpgradeId: null,
+      blueOptionUpgradeName: null,
+      options: [
+        {
+          id: 'opt_poach_bonus',
+          label: 'Pay Retention Bonus',
+          description: `Offer a one-time retention package to keep ${target.name} focused and energized.`,
+          isWorstDefault: false,
+          isBlue: false,
+          locked: false,
+          damageProfile: 'short_term',
+          costRange: [25000, 42000],
+          affectedTraits: [],
+          effectHint: `Keeps ${target.name} · Reduces burnout`,
+          retentionAction: 'bonus',
+          roomImpacts: [],
+          resolutionMemo: `${target.name} accepted the retention bonus and is staying!`,
+        },
+        {
+          id: 'opt_poach_raise',
+          label: 'Match Competitor Salary',
+          description: `Avoid upfront cash drain by bumping ${target.name}'s monthly compensation.`,
+          isWorstDefault: false,
+          isBlue: false,
+          locked: false,
+          damageProfile: 'long_term',
+          costRange: [0, 0],
+          salaryDeltaRange: [2500, 4500],
+          affectedTraits: [],
+          effectHint: `Keeps ${target.name} · +$2.5k–$4.5k/mo payroll`,
+          retentionAction: 'raise',
+          roomImpacts: [],
+          resolutionMemo: `Matched rival offer to retain ${target.name}.`,
+        },
+        {
+          id: 'opt_poach_walk',
+          label: `Let ${target.name} Walk`,
+          description: "Hold the budget line and let them take the rival offer. You'll need to backfill in HR.",
+          isWorstDefault: true,
+          isBlue: false,
+          locked: false,
+          damageProfile: 'long_term',
+          costRange: [0, 0],
+          affectedTraits: [],
+          effectHint: `Loses ${target.name} permanently`,
+          retentionAction: 'depart',
+          roomImpacts: [],
+          resolutionMemo: `${target.name} left for a rival startup.`,
+        },
+      ],
+    });
+
+    state.pendingAlerts.push(alert);
+    pushMemo(state, `◆ Poaching Alert: ${target.name} — respond in Live Feed!`, 'bad');
+    events.push({
+      type: 'ALERT_ADDED',
+      alertId: alert.id,
+      incidentId: alert.incidentId,
+      kind: 'poaching',
+      targetStaffId: target.id,
+      title: alert.title,
+      category: 'retention',
+      severity: 2,
+      quarter: alert.quarter,
+      blueOptionUnlocked: false,
+    });
+  }
+
+  return events;
+}
+
 export function executeIncidentOption(state, data, alert, opt, options = {}) {
   const autoExpired = Boolean(options.autoExpired);
+  const events = [];
+
+  // Special handling for Talent Poaching retention dilemmas
+  if (opt.retentionAction) {
+    const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
+    let rolledCost = 0;
+    const targetIdx = state.staff.findIndex((u) => u.id === alert.targetStaffId);
+    const targetUnit = targetIdx >= 0 ? state.staff[targetIdx] : null;
+    const targetName = targetUnit?.name || alert.targetStaffName || 'Teammate';
+
+    if (opt.retentionAction === 'bonus') {
+      rolledCost = Math.max(0, roundMoney(rollRangeInt(state, costRange)));
+      if (rolledCost > 0) {
+        state.treasury.cash -= rolledCost;
+        recordHrFee(state, rolledCost);
+        state.treasury.monthActualProfit -= rolledCost;
+      }
+      if (targetUnit) {
+        targetUnit.burnout = clamp((targetUnit.burnout || 0) - 15, 0, 100);
+      }
+      pushMemo(
+        state,
+        `Kept ${targetName} with a $${Math.round(rolledCost / 1000)}k retention bonus (-15% burnout).`,
+        'good'
+      );
+    } else if (opt.retentionAction === 'raise') {
+      const sRange = Array.isArray(opt.salaryDeltaRange) ? opt.salaryDeltaRange : [2500, 4500];
+      const rawDelta = rollRangeInt(state, sRange);
+      const salaryDelta = Math.round(rawDelta / 500) * 500;
+      if (targetUnit) {
+        targetUnit.monthlySalary = (targetUnit.monthlySalary || 0) + salaryDelta;
+      }
+      pushMemo(
+        state,
+        `Matched rival offer for ${targetName} (+$${(salaryDelta / 1000).toFixed(1)}k/mo payroll).`,
+        'warn'
+      );
+    } else if (opt.retentionAction === 'depart') {
+      if (targetIdx >= 0) {
+        const [removed] = state.staff.splice(targetIdx, 1);
+        syncHumanDeploySlots(state, getEffectiveRoomOutput);
+        pushMemo(state, `${removed.name} left for a rival startup! Visit HR to backfill.`, 'bad');
+        events.push({
+          type: 'STAFF_DEPARTED',
+          staffId: removed.id,
+          name: removed.name,
+          reason: autoExpired ? 'poaching_missed' : 'poaching_declined',
+        });
+      } else {
+        pushMemo(state, `${targetName} had already departed.`, 'warn');
+      }
+    }
+
+    const memo = opt.resolutionMemo || `${alert.title} resolved.`;
+    state.incidentHistory.push({
+      id: alert.incidentId,
+      alertId: alert.id,
+      kind: alert.kind || 'poaching',
+      title: alert.title,
+      optionId: opt.id,
+      usedBlueOption: false,
+      autoExpired,
+      rolledCost,
+      rolledKpis: {},
+      roomsAffected: [],
+      memo,
+      month: state.month,
+    });
+
+    events.unshift({
+      type: 'INCIDENT_OPTION_CHOSEN',
+      alertId: alert.id,
+      incidentId: alert.incidentId,
+      optionId: opt.id,
+      usedBlueOption: false,
+      autoExpired,
+      rolledCost,
+      roomsAffected: [],
+    });
+    events.push({
+      type: 'EVENT_EXECUTED',
+      alertId: alert.id,
+      incidentId: alert.incidentId,
+      title: alert.title,
+      optionId: opt.id,
+      autoExpired,
+      rolledCost,
+      rolledKpis: {},
+      impacts: [],
+    });
+
+    return { events, rolledCost, rolledKpis: {}, impacts: [] };
+  }
 
   // 1. Deterministic cost roll from costRange [lo, hi]
   const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
@@ -316,6 +541,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   const historyEntry = {
     id: alert.incidentId,
     alertId: alert.id,
+    kind: alert.kind || 'incident',
     title: alert.title,
     optionId: opt.id,
     usedBlueOption: Boolean(opt.isBlue),
@@ -336,18 +562,16 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     pushMemo(state, `${prefix}${alert.title}: ${opt.label}${costLabel}`, opt.isBlue ? 'info' : 'warn');
   }
 
-  const events = [
-    {
-      type: 'INCIDENT_OPTION_CHOSEN',
-      alertId: alert.id,
-      incidentId: alert.incidentId,
-      optionId: opt.id,
-      usedBlueOption: Boolean(opt.isBlue),
-      autoExpired,
-      rolledCost,
-      roomsAffected,
-    },
-  ];
+  events.push({
+    type: 'INCIDENT_OPTION_CHOSEN',
+    alertId: alert.id,
+    incidentId: alert.incidentId,
+    optionId: opt.id,
+    usedBlueOption: Boolean(opt.isBlue),
+    autoExpired,
+    rolledCost,
+    roomsAffected,
+  });
 
   if (opt.isBlue) {
     events.push({
