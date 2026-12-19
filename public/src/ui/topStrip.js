@@ -389,7 +389,11 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const payroll = Math.round(t.monthlyPayroll || 0);
     const aiComp = Math.round(t.monthlyAgentCompute || 0);
     const upkeep = Math.round((t.monthlyCapexUpkeep || 0) + (t.monthlyElasticOpex || 0));
-    costMini.textContent = `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)}`;
+    const secDrag = Math.round(t.monthlySecurityDrag || 0);
+    costMini.textContent = secDrag > 0
+      ? `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)} · ⚠ Sec ${formatMoney(secDrag)}`
+      : `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)}`;
+    costMini.classList.toggle('is-sec-drag', secDrag > 0);
 
     // Live Selection-IS-Preview delta
     if (previewInfo && previewInfo.label) {

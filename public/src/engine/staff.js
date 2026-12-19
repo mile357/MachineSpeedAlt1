@@ -12,12 +12,21 @@ import {
   SKILL_MAX,
   SKILL_MIN,
   STANDARD_TRANSIT_SEC,
+  TRANSIT_BURNOUT_CAP,
   clamp,
   findFirstFreeStation,
   getRoomHeadcount,
   pushMemo,
   round2,
+  roundMoney,
 } from './state.js';
+
+const ROOM_TRAIT_KEY = {
+  dev: 'productQuality',
+  sec: 'securityPosture',
+  infra: 'systemUptime',
+  cx: 'customerTrust',
+};
 
 export function getRoomMultiplier(unit, targetRoom, data) {
   if (unit.kind === 'agent') {
@@ -303,19 +312,8 @@ export function tickStaff(state, dt, data) {
       if (unit.transitProgress > 0) {
         unit.queuedWhilePaused = false;
       }
-      if (unit.kind === 'human') {
-        unit.burnout = clamp(unit.burnout + 1.2 * dt, 0, 100);
-        if (unit.burnout >= 100) {
-          departedIds.add(unit.id);
-          pushMemo(state, `🔥 ${unit.name} burned out and resigned! Rotate overworked staff to calm rooms.`, 'bad');
-          events.push({
-            type: 'STAFF_DEPARTED',
-            staffId: unit.id,
-            name: unit.name,
-            reason: 'burnout',
-          });
-          continue;
-        }
+      if (unit.kind === 'human' && (unit.burnout || 0) < TRANSIT_BURNOUT_CAP) {
+        unit.burnout = Math.min(TRANSIT_BURNOUT_CAP, (unit.burnout || 0) + 1.2 * dt);
       }
       if (unit.transitProgress >= 1) {
         const arrivedRoom = unit.targetRoom;
@@ -361,12 +359,40 @@ export function tickStaff(state, dt, data) {
       unit.burnout = clamp(unit.burnout + 2.2 * dt, 0, 100);
       if (unit.burnout >= 100) {
         departedIds.add(unit.id);
-        pushMemo(state, `🔥 ${unit.name} burned out and resigned! Rotate overworked staff to calm rooms.`, 'bad');
+        state.burnoutResignations = (state.burnoutResignations || 0) + 1;
+        const severanceCost = roundMoney(unit.monthlySalary || 0);
+        if (severanceCost > 0) {
+          state.treasury.cash -= severanceCost;
+          state.treasury.monthActualProfit -= severanceCost;
+          state.treasury.cumulativeSpend.hrFees =
+            (state.treasury.cumulativeSpend.hrFees || 0) + severanceCost;
+          if (state.treasury.quarterSpend) {
+            state.treasury.quarterSpend.hrFees =
+              (state.treasury.quarterSpend.hrFees || 0) + severanceCost;
+          }
+        }
+        state.kpis.customerTrust = clamp((state.kpis.customerTrust ?? 0) - 6, 0, 100);
+        if (unit.room !== 'cx') {
+          const roomTrait = ROOM_TRAIT_KEY[unit.room];
+          if (roomTrait) {
+            state.kpis[roomTrait] = clamp((state.kpis[roomTrait] ?? 0) - 6, 0, 100);
+          }
+        } else {
+          state.kpis.productQuality = clamp((state.kpis.productQuality ?? 0) - 4, 0, 100);
+        }
+        const sevText =
+          severanceCost > 0 ? ` -$${Math.round(severanceCost / 1000)}k severance & morale hit.` : ' Morale hit.';
+        pushMemo(
+          state,
+          `🔥 ${unit.name} burned out and resigned!${sevText} Rotate overworked staff to calm rooms.`,
+          'bad'
+        );
         events.push({
           type: 'STAFF_DEPARTED',
           staffId: unit.id,
           name: unit.name,
           reason: 'burnout',
+          severanceCost,
         });
       }
     } else {

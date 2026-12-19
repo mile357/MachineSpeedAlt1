@@ -18,6 +18,7 @@ import {
   syncHumanDeploySlots,
 } from './state.js';
 import { getEffectiveRoomOutput } from './staff.js';
+import { getSecurityIncidentMultiplier } from './economics.js';
 
 const TRAIT_KEYS = ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust'];
 const MAX_NEGATIVE_DRAIN_PER_MONTH = -35;
@@ -472,9 +473,11 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     return { events, rolledCost, rolledKpis: {}, impacts: [] };
   }
 
-  // 1. Deterministic cost roll from costRange [lo, hi]
+  // 1. Deterministic cost roll from costRange [lo, hi] (scaled by security posture for standard options)
+  const secMult = opt.isBlue ? 1.0 : getSecurityIncidentMultiplier(state.kpis.securityPosture);
   const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
-  const rolledCost = Math.max(0, roundMoney(rollRangeInt(state, costRange)));
+  const rawCost = Math.max(0, roundMoney(rollRangeInt(state, costRange)));
+  const rolledCost = opt.isBlue ? rawCost : Math.max(0, roundMoney(rawCost * secMult));
   if (rolledCost > 0) {
     state.treasury.cash -= rolledCost;
     recordIncidentLoss(state, rolledCost);
@@ -498,7 +501,8 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   for (const impact of opt.roomImpacts || []) {
     if (!DEPARTMENTS.includes(impact.room)) continue;
     const dept = state.departments[impact.room];
-    const work = Math.max(1, rollRangeInt(state, impact.workRange || [16, 24]));
+    const rawWork = Math.max(1, rollRangeInt(state, impact.workRange || [16, 24]));
+    const work = opt.isBlue ? rawWork : Math.max(1, Math.round(rawWork * secMult));
     const drain = sanitizeDrainPerMonth(impact.drainPerMonth);
     const speed = computeRoomSpeed(state, impact.room, data);
     const title = impact.title || alert.title;
@@ -547,6 +551,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     usedBlueOption: Boolean(opt.isBlue),
     autoExpired,
     rolledCost,
+    securityMultiplier: secMult,
     rolledKpis,
     roomsAffected,
     memo,
@@ -590,6 +595,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     optionId: opt.id,
     autoExpired,
     rolledCost,
+    securityMultiplier: secMult,
     rolledKpis,
     impacts: appliedImpacts,
   });
@@ -626,6 +632,31 @@ export function tickPendingAlerts(state, data, dt) {
   }
 
   state.pendingAlerts = remaining;
+  return events;
+}
+
+export function resolveAllPendingAlertsAsExpired(state, data) {
+  if (!Array.isArray(state.pendingAlerts) || state.pendingAlerts.length === 0) {
+    return [];
+  }
+
+  const events = [];
+  for (const alert of state.pendingAlerts) {
+    const worstOpt = pickWorstDefaultOption(alert);
+    events.push({
+      type: 'ALERT_EXPIRED',
+      alertId: alert.id,
+      incidentId: alert.incidentId,
+      title: alert.title,
+      optionId: worstOpt?.id || null,
+    });
+    if (worstOpt) {
+      const res = executeIncidentOption(state, data, alert, worstOpt, { autoExpired: true });
+      events.push(...res.events);
+    }
+  }
+
+  state.pendingAlerts = [];
   return events;
 }
 

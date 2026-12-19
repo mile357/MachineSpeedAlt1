@@ -30,6 +30,13 @@ export const HR_REFRESH_FEE = 10000;
 export const MAX_INCIDENTS_PER_RUN = 14;
 export const MAX_MEMO_LOG = 20;
 export const ROOM_CAPACITY = 6;
+export const TRANSIT_BURNOUT_CAP = 75;
+export const BURNOUT_HEALTH_PENALTY = 0.08;
+export const UPGRADE_STAFFING_THRESHOLD = 0.5;
+export const LOW_SECURITY_TRUST_THRESHOLD = 40;
+export const LOW_SECURITY_DRAG_THRESHOLD = 20;
+export const LOW_SECURITY_MAX_MONTHLY_DRAG = 18000;
+export const MONTH12_MAX_ALERT_PROGRESS = 0.48;
 
 export function createEmptyQuarterSpend() {
   return {
@@ -489,21 +496,21 @@ export function planIncidentSchedule(rngState) {
     for (const month of monthsPool) {
       const k = monthCounts.get(month) || 0;
       if (k === 1) {
-        const lo = month === 1 ? 0.35 : 0.16;
-        let progress = pickFloat(lo, 0.84);
+        const lo = month === 1 ? 0.35 : month === 12 ? 0.14 : 0.16;
+        const hi = month === 12 ? MONTH12_MAX_ALERT_PROGRESS : 0.84;
+        let progress = pickFloat(lo, hi);
         let key = `${month}:${progress}`;
         let guard = 0;
         while (usedKeys.has(key) && guard < 10) {
-          progress = Number(clamp(progress + 0.05, 0.16, 0.84).toFixed(3));
+          progress = Number(clamp(progress + 0.05, lo, hi).toFixed(3));
           key = `${month}:${progress}`;
           guard += 1;
         }
         usedKeys.add(key);
         schedule.push({ quarter, month, triggerProgress: progress, triggered: false });
       } else if (k >= 2) {
-        const earlyLo = month === 1 ? 0.25 : 0.16;
-        const p1 = pickFloat(earlyLo, 0.42);
-        const p2 = pickFloat(0.58, 0.84);
+        const p1 = month === 12 ? pickFloat(0.12, 0.24) : pickFloat(month === 1 ? 0.25 : 0.16, 0.42);
+        const p2 = month === 12 ? pickFloat(0.34, MONTH12_MAX_ALERT_PROGRESS) : pickFloat(0.58, 0.84);
         usedKeys.add(`${month}:${p1}`);
         usedKeys.add(`${month}:${p2}`);
         schedule.push({ quarter, month, triggerProgress: p1, triggered: false });
@@ -537,7 +544,7 @@ export function planPoachingSchedule(rngState) {
       const mLo = (quarter - 1) * 3 + 1;
       const mHi = quarter * 3;
       const month = pickInt(mLo, mHi);
-      const triggerProgress = pickFloat(0.30, 0.75);
+      const triggerProgress = month === 12 ? pickFloat(0.15, 0.45) : pickFloat(0.30, 0.75);
       schedule.push({
         quarter,
         month,
@@ -700,10 +707,12 @@ export function createInitialState(rawData, options = {}) {
       monthlyAgentCompute: 0,
       monthlyCapexUpkeep: 0,
       monthlyElasticOpex: 0,
+      monthlySecurityDrag: 0,
       activeHazardDrainPerSec: 0,
       netMonthlyCashFlow: 0,
       effectiveNetMonthlyCashFlow: 0,
       monthActualProfit: 0,
+      monthOperatingProfit: 0,
       runwayMonths: null,
       overdraftActive: false,
       quarterSpend: createEmptyQuarterSpend(),
@@ -771,6 +780,7 @@ export function createInitialState(rawData, options = {}) {
     quarterlyResults: [],
     quarterlyDriftLog: [],
     missedQuarterStreak: 0,
+    burnoutResignations: 0,
     reviewPickedRooms: [],
     activeInitiatives: [],
     pendingInitiativeChoices: [],
@@ -880,8 +890,11 @@ export function cloneState(state) {
 
   const next = {
     ...state,
+    burnoutResignations: state.burnoutResignations || 0,
     treasury: {
       ...state.treasury,
+      monthlySecurityDrag: state.treasury.monthlySecurityDrag ?? 0,
+      monthOperatingProfit: state.treasury.monthOperatingProfit ?? 0,
       revenueFactors: state.treasury.revenueFactors ? { ...state.treasury.revenueFactors } : {},
       quarterSpend: state.treasury.quarterSpend
         ? { ...state.treasury.quarterSpend }

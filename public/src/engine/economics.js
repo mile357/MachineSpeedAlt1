@@ -5,19 +5,45 @@
 
 import { nextFloat } from './rng.js';
 import {
+  BURNOUT_HEALTH_PENALTY,
   DEPARTMENTS,
   IDLE_OPEX_WARNING_SEC,
+  LOW_SECURITY_DRAG_THRESHOLD,
+  LOW_SECURITY_MAX_MONTHLY_DRAG,
+  LOW_SECURITY_TRUST_THRESHOLD,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   SKILL_MAX,
   SKILL_MIN,
   TRAIT_SCALE_PER_MONTH,
+  UPGRADE_STAFFING_THRESHOLD,
   clamp,
   getMonthConfig,
   pushMemo,
   round2,
   roundMoney,
 } from './state.js';
+
+export function getSecurityIncidentMultiplier(securityPosture) {
+  const sec = clamp(securityPosture ?? 60, 0, 100);
+  if (sec >= 75) {
+    return round2(1.0 - ((sec - 75) / 25) * 0.25);
+  }
+  if (sec < 50) {
+    return round2(1.0 + ((50 - sec) / 50) * 1.0);
+  }
+  return 1.0;
+}
+
+export function getLowSecurityMonthlyDrag(securityPosture) {
+  const sec = clamp(securityPosture ?? 60, 0, 100);
+  if (sec >= LOW_SECURITY_DRAG_THRESHOLD) {
+    return 0;
+  }
+  return roundMoney(
+    ((LOW_SECURITY_DRAG_THRESHOLD - sec) / LOW_SECURITY_DRAG_THRESHOLD) * LOW_SECURITY_MAX_MONTHLY_DRAG
+  );
+}
 
 export function getProductFactor(productQuality) {
   return clamp(0.70 + 0.90 * (clamp(productQuality, 0, 100) / 100), 0.70, 1.60);
@@ -81,12 +107,14 @@ export function computeMonthlyTotals(state, data) {
   }
 
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
+  const monthlySecurityDrag = getLowSecurityMonthlyDrag(state.kpis.securityPosture);
   const netMonthlyCashFlow = roundMoney(
     grossMonthlyRevenue -
       monthlyPayroll -
       monthlyAgentCompute -
       monthlyCapexUpkeep -
-      monthlyElasticOpex
+      monthlyElasticOpex -
+      monthlySecurityDrag
   );
   const annualizedHazardBurn = roundMoney(activeHazardDrainPerSec * monthDurationSec);
   const effectiveNetMonthlyCashFlow = roundMoney(netMonthlyCashFlow - annualizedHazardBurn);
@@ -111,6 +139,7 @@ export function computeMonthlyTotals(state, data) {
     monthlyAgentCompute: roundMoney(monthlyAgentCompute),
     monthlyCapexUpkeep: roundMoney(monthlyCapexUpkeep),
     monthlyElasticOpex: roundMoney(monthlyElasticOpex),
+    monthlySecurityDrag: roundMoney(monthlySecurityDrag),
     activeHazardDrainPerSec: roundMoney(activeHazardDrainPerSec),
     netMonthlyCashFlow,
     effectiveNetMonthlyCashFlow,
@@ -164,14 +193,15 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
   // Completed upgrades, active Elastic OpEx additive buffs, and active room event drains
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
+    const staffingFactor = clamp(roomMult[deptId] / UPGRADE_STAFFING_THRESHOLD, 0, 1);
     for (const upgradeId of dept.capexOwned) {
       const up = data.capexById.get(upgradeId);
       const eff = up?.effects;
       if (!eff) continue;
-      productRate += eff.productQualityMonthlyDelta || 0;
-      securityRate += eff.securityPostureMonthlyDelta || 0;
-      uptimeRate += eff.systemUptimeMonthlyDelta || 0;
-      trustRate += eff.customerTrustMonthlyDelta || 0;
+      productRate += (eff.productQualityMonthlyDelta || 0) * staffingFactor;
+      securityRate += (eff.securityPostureMonthlyDelta || 0) * staffingFactor;
+      uptimeRate += (eff.systemUptimeMonthlyDelta || 0) * staffingFactor;
+      trustRate += (eff.customerTrustMonthlyDelta || 0) * staffingFactor;
     }
     if (dept.elasticOpexActive && dept.elasticOpexId) {
       const opex = data.opexById.get(dept.elasticOpexId);
@@ -195,6 +225,11 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
   // Severe uptime outages gently erode Customer Trust
   if (state.kpis.systemUptime < 80) {
     trustRate -= (80 - state.kpis.systemUptime) * 0.12;
+  }
+
+  // Weak security erodes Customer Trust (up to -6.0/mo at 0%)
+  if (state.kpis.securityPosture < LOW_SECURITY_TRUST_THRESHOLD) {
+    trustRate -= (LOW_SECURITY_TRUST_THRESHOLD - state.kpis.securityPosture) * 0.15;
   }
 
   const rates = {
@@ -228,6 +263,7 @@ export function refreshTreasurySnapshot(state, data, getEffectiveRoomOutput = nu
   state.treasury.monthlyAgentCompute = totals.monthlyAgentCompute;
   state.treasury.monthlyCapexUpkeep = totals.monthlyCapexUpkeep;
   state.treasury.monthlyElasticOpex = totals.monthlyElasticOpex;
+  state.treasury.monthlySecurityDrag = totals.monthlySecurityDrag;
   state.treasury.activeHazardDrainPerSec = totals.activeHazardDrainPerSec;
   state.treasury.netMonthlyCashFlow = totals.netMonthlyCashFlow;
   state.treasury.effectiveNetMonthlyCashFlow = totals.effectiveNetMonthlyCashFlow;
@@ -250,15 +286,22 @@ export function applyEconomicTick(state, data, dt) {
   const deltaAgentCompute = totals.monthlyAgentCompute * fraction;
   const deltaCapexUpkeep = totals.monthlyCapexUpkeep * fraction;
   const deltaElastic = totals.monthlyElasticOpex * fraction;
-  const deltaNet = deltaRev - deltaPayroll - deltaAgentCompute - deltaCapexUpkeep - deltaElastic;
+  const deltaSecDrag = (totals.monthlySecurityDrag || 0) * fraction;
+  const deltaNet =
+    deltaRev - deltaPayroll - deltaAgentCompute - deltaCapexUpkeep - deltaElastic - deltaSecDrag;
 
   state.treasury.cash += deltaNet;
   state.treasury.monthActualProfit += deltaNet;
+  state.treasury.monthOperatingProfit = (state.treasury.monthOperatingProfit || 0) + deltaNet;
   state.treasury.cumulativeSpend.payroll += deltaPayroll;
   state.treasury.cumulativeSpend.agentCompute += deltaAgentCompute;
   state.treasury.cumulativeSpend.capexUpkeep =
     (state.treasury.cumulativeSpend.capexUpkeep || 0) + deltaCapexUpkeep;
   state.treasury.cumulativeSpend.elasticOpex += deltaElastic;
+  if (deltaSecDrag > 0) {
+    state.treasury.cumulativeSpend.incidentLoss =
+      (state.treasury.cumulativeSpend.incidentLoss || 0) + deltaSecDrag;
+  }
 
   if (state.treasury.quarterSpend) {
     state.treasury.quarterSpend.revenue += deltaRev;
@@ -266,6 +309,10 @@ export function applyEconomicTick(state, data, dt) {
     state.treasury.quarterSpend.agentCompute += deltaAgentCompute;
     state.treasury.quarterSpend.capexUpkeep += deltaCapexUpkeep;
     state.treasury.quarterSpend.elasticOpex += deltaElastic;
+    if (deltaSecDrag > 0) {
+      state.treasury.quarterSpend.incidentLoss =
+        (state.treasury.quarterSpend.incidentLoss || 0) + deltaSecDrag;
+    }
   }
 
   state.treasury.overdraftActive = state.treasury.cash < 0 && state.treasury.cash >= OVERDRAFT_LIMIT;
@@ -404,28 +451,79 @@ export function computeHealthMultiplier(kpis) {
   return Number(mult.toFixed(2));
 }
 
+export function computeWeightedHealthMultiplier(state) {
+  const weights = { 1: 0.15, 2: 0.2, 3: 0.25, 4: 0.4 };
+  const qResults = state?.quarterlyResults || [];
+  let baseMult;
+
+  if (qResults.length > 0) {
+    const byQuarter = new Map();
+    for (const qRec of qResults) {
+      if (qRec && qRec.quarter >= 1 && qRec.quarter <= 4 && qRec.kpis) {
+        byQuarter.set(qRec.quarter, computeHealthMultiplier(qRec.kpis));
+      }
+    }
+    if (!byQuarter.has(4)) {
+      byQuarter.set(4, computeHealthMultiplier(state.kpis || {}));
+    }
+
+    let weightedSum = 0;
+    let weightTotal = 0;
+    for (const [q, mult] of byQuarter.entries()) {
+      const w = weights[q] || 0;
+      if (w > 0) {
+        weightedSum += mult * w;
+        weightTotal += w;
+      }
+    }
+    baseMult = weightTotal > 0 ? weightedSum / weightTotal : computeHealthMultiplier(state.kpis || {});
+  } else {
+    baseMult = computeHealthMultiplier(state?.kpis || {});
+  }
+
+  const burnoutPenalty = round2((state?.burnoutResignations || 0) * BURNOUT_HEALTH_PENALTY);
+  return Number(clamp(baseMult - burnoutPenalty, 0.5, 1.8).toFixed(2));
+}
+
 export function computeFinalValuation(state, outcomeOverride = null) {
   const outcome = outcomeOverride || (state.phase === 'defeat' ? 'defeat' : 'victory');
   const endingCash = roundMoney(state.treasury.cash);
-  const healthMultiplier = computeHealthMultiplier(state.kpis);
+  const healthMultiplier = computeWeightedHealthMultiplier(state);
+  const burnoutPenalty = round2((state.burnoutResignations || 0) * BURNOUT_HEALTH_PENALTY);
 
-  const m12Entry = state.boardHistory.find((h) => h.month === 12);
-  const month12Profit = m12Entry
-    ? m12Entry.actualProfit
-    : state.month === 12 && state.treasury.monthActualProfit !== 0
-      ? state.treasury.monthActualProfit
-      : state.treasury.netMonthlyCashFlow;
-  const annualizedMonth12Profit = roundMoney(month12Profit * 12);
+  const h2Entries = (state.boardHistory || []).filter((h) => h.month >= 7 && h.month <= 12);
+  let annualizedRunRateProfit;
+  if (h2Entries.length >= 2) {
+    const h2Sum = h2Entries.reduce(
+      (sum, h) => sum + (typeof h.operatingProfit === 'number' ? h.operatingProfit : h.actualProfit),
+      0
+    );
+    annualizedRunRateProfit = roundMoney((h2Sum / h2Entries.length) * 6 * 2);
+  } else {
+    const m12Entry = (state.boardHistory || []).find((h) => h.month === 12);
+    const month12Profit = m12Entry
+      ? typeof m12Entry.operatingProfit === 'number'
+        ? m12Entry.operatingProfit
+        : m12Entry.actualProfit
+      : state.month === 12 && (state.treasury.monthOperatingProfit || 0) !== 0
+        ? state.treasury.monthOperatingProfit
+        : state.month === 12 && state.treasury.monthActualProfit !== 0
+          ? state.treasury.monthActualProfit
+          : state.treasury.netMonthlyCashFlow;
+    annualizedRunRateProfit = roundMoney(month12Profit * 12);
+  }
 
   const finalValuation =
     outcome === 'victory'
-      ? Math.round(endingCash + Math.max(0, annualizedMonth12Profit) * healthMultiplier)
+      ? Math.round(endingCash + Math.max(0, annualizedRunRateProfit) * healthMultiplier)
       : Math.max(0, endingCash);
 
   return {
     endingCash,
-    annualizedMonth12Profit,
+    annualizedRunRateProfit,
+    annualizedMonth12Profit: annualizedRunRateProfit,
     healthMultiplier,
+    burnoutPenalty,
     finalValuation,
   };
 }

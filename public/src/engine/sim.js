@@ -5,8 +5,10 @@
 
 import {
   ALERT_TIMEOUT_SEC,
+  BURNOUT_HEALTH_PENALTY,
   DEPARTMENTS,
   HR_REFRESH_FEE,
+  MONTH12_MAX_ALERT_PROGRESS,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   QUARTERLY_DRIFT_MONTHS,
@@ -14,6 +16,7 @@ import {
   ROOM_CAPACITY,
   STAFF_ROLES,
   TICK_DT,
+  TRANSIT_BURNOUT_CAP,
   UPGRADE_QUARTER_WORK,
   clamp,
   cloneState,
@@ -59,11 +62,22 @@ import {
   checkScheduledPoaching,
   chooseIncidentOption,
   openAlert,
+  resolveAllPendingAlertsAsExpired,
   tickActiveEvents,
   tickPendingAlerts,
 } from './incidents.js';
 
-export { TICK_DT, MONTH_DURATION_SEC, UPGRADE_QUARTER_WORK, ALERT_TIMEOUT_SEC, OVERDRAFT_LIMIT, ROOM_CAPACITY };
+export {
+  TICK_DT,
+  MONTH_DURATION_SEC,
+  UPGRADE_QUARTER_WORK,
+  ALERT_TIMEOUT_SEC,
+  OVERDRAFT_LIMIT,
+  ROOM_CAPACITY,
+  TRANSIT_BURNOUT_CAP,
+  BURNOUT_HEALTH_PENALTY,
+  MONTH12_MAX_ALERT_PROGRESS,
+};
 
 /**
  * Build RunSummary payload suitable for Board Report Card and LeaderboardAdapter.submitRun.
@@ -87,8 +101,11 @@ export function getRunSummary(state) {
     defeatReason: state.defeatReason || null,
     monthsSurvived: outcome === 'victory' ? 12 : state.month,
     endingCash: valuationInfo.endingCash,
+    annualizedRunRateProfit: valuationInfo.annualizedRunRateProfit,
     annualizedMonth12Profit: valuationInfo.annualizedMonth12Profit,
     healthMultiplier: valuationInfo.healthMultiplier,
+    burnoutResignations: state.burnoutResignations || 0,
+    burnoutPenalty: valuationInfo.burnoutPenalty || 0,
     finalValuation: valuationInfo.finalValuation,
     archetype,
     kpis: {
@@ -246,8 +263,21 @@ function roundSpendObj(s) {
 
 function completeMonth(state, data) {
   const events = [];
+
+  if (state.month === 12) {
+    events.push(...resolveAllPendingAlertsAsExpired(state, data));
+    const endDefeat = checkImmediateDefeatConditions(state);
+    if (endDefeat.length > 0) {
+      events.push(...endDefeat);
+      return events;
+    }
+  }
+
   const monthCfg = getMonthConfig(data, state.month);
   const actualProfit = roundMoney(state.treasury.monthActualProfit);
+  const operatingProfit = roundMoney(
+    state.treasury.monthOperatingProfit ?? state.treasury.monthActualProfit
+  );
   const targetProfit = monthCfg?.targetProfit ?? 30000;
   const missedTarget = actualProfit < targetProfit;
 
@@ -256,10 +286,12 @@ function completeMonth(state, data) {
     quarter: state.quarter,
     targetProfit,
     actualProfit,
+    operatingProfit,
     missedTarget,
   });
 
   state.treasury.monthActualProfit = 0;
+  state.treasury.monthOperatingProfit = 0;
 
   let quarterRecord = null;
   if (state.month % 3 === 0) {
@@ -267,6 +299,10 @@ function completeMonth(state, data) {
     const qCfg = getQuarterConfig(data, q);
     const qMonths = state.boardHistory.filter((h) => h.quarter === q);
     const qActual = qMonths.reduce((sum, h) => sum + h.actualProfit, 0);
+    const qOperating = qMonths.reduce(
+      (sum, h) => sum + (typeof h.operatingProfit === 'number' ? h.operatingProfit : h.actualProfit),
+      0
+    );
     const qTarget = qCfg?.targetProfit ?? qMonths.reduce((sum, h) => sum + h.targetProfit, 0);
     const qMissed = qActual < qTarget;
     const nextMissedStreak = qMissed ? state.missedQuarterStreak + 1 : 0;
@@ -312,6 +348,7 @@ function completeMonth(state, data) {
       quarter: q,
       targetProfit: qTarget,
       actualProfit: qActual,
+      operatingProfit: qOperating,
       missed: qMissed,
       spend: roundSpendObj(state.treasury.quarterSpend),
       kpis: {
@@ -328,6 +365,7 @@ function completeMonth(state, data) {
         monthlyAgentCompute: totals.monthlyAgentCompute,
         monthlyCapexUpkeep: totals.monthlyCapexUpkeep,
         monthlyElasticOpex: totals.monthlyElasticOpex,
+        monthlySecurityDrag: totals.monthlySecurityDrag,
         netMonthlyCashFlow: totals.netMonthlyCashFlow,
       },
       endingCash: roundMoney(state.treasury.cash),

@@ -1,14 +1,17 @@
 /**
- * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 4)
+ * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 5 / Pass 1)
  * Zero-dependency ES module — executed via tests/runner.html.
  */
 
 import { assert, describe, test } from './assert.mjs';
 import {
   ALERT_TIMEOUT_SEC,
+  BURNOUT_HEALTH_PENALTY,
+  MONTH12_MAX_ALERT_PROGRESS,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   ROOM_CAPACITY,
+  TRANSIT_BURNOUT_CAP,
   UPGRADE_QUARTER_WORK,
   createGame,
   dispatch,
@@ -18,15 +21,26 @@ import {
 } from '../public/src/engine/sim.js';
 import {
   HUMAN_SKILL_GROWTH_PER_MONTH,
+  LOW_SECURITY_MAX_MONTHLY_DRAG,
   ROOM_CAPACITY as STATE_ROOM_CAPACITY,
   SKILL_MIN,
   STARTING_CASH,
   TRAIT_SCALE_PER_MONTH,
+  cloneState,
+  getData,
   planIncidentSchedule,
+  planPoachingSchedule,
 } from '../public/src/engine/state.js';
 import { createRng } from '../public/src/engine/rng.js';
-import { computeHealthMultiplier } from '../public/src/engine/economics.js';
+import {
+  computeFinalValuation,
+  computeHealthMultiplier,
+  computeWeightedHealthMultiplier,
+  getLowSecurityMonthlyDrag,
+  getSecurityIncidentMultiplier,
+} from '../public/src/engine/economics.js';
 import { getBurnoutFactor } from '../public/src/engine/staff.js';
+import { buildPendingAlert, resolveAllPendingAlertsAsExpired } from '../public/src/engine/incidents.js';
 import { LocalLeaderboardStore } from '../public/src/services/leaderboard.js';
 import { AUDIO_EVENTS, AudioEngine } from '../public/src/services/audio.js';
 
@@ -1007,5 +1021,538 @@ describe('iteration 4: 6-station cap, persistent desks, paused door-queuing & qu
     assert.equal(alice.queuedWhilePaused, false);
     assert.equal(alice.departedFromDoor, false);
     assert.ok(r.events.some((e) => e.type === 'STAFF_ARRIVED' && e.staffId === 'st_1' && e.room === 'dev'));
+  });
+});
+
+describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails, alert settlement & security mechanics', () => {
+  test('H2 run-rate isolates one-time Month-12 shocks from annualizedRunRateProfit, and Q1-Q2 tanking lowers weighted health', () => {
+    let s = createGame(DATA, { seed: 5101, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s.month = 12;
+    s.quarter = 4;
+    s.kpis = { productQuality: 85, securityPosture: 60, systemUptime: 90, customerTrust: 90 };
+    s.treasury.cash = 800000;
+    s.treasury.monthOperatingProfit = 100000;
+    s.treasury.monthActualProfit = 100000;
+    s.boardHistory = [
+      { month: 7, quarter: 3, targetProfit: 35000, actualProfit: 100000, operatingProfit: 100000, missedTarget: false },
+      { month: 8, quarter: 3, targetProfit: 35000, actualProfit: 100000, operatingProfit: 100000, missedTarget: false },
+      { month: 9, quarter: 3, targetProfit: 35000, actualProfit: 100000, operatingProfit: 100000, missedTarget: false },
+      { month: 10, quarter: 4, targetProfit: 65000, actualProfit: 100000, operatingProfit: 100000, missedTarget: false },
+      { month: 11, quarter: 4, targetProfit: 65000, actualProfit: 100000, operatingProfit: 100000, missedTarget: false },
+    ];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    const opProfitBefore = s.treasury.monthOperatingProfit;
+    const cashBefore = s.treasury.cash;
+
+    // 1. One-time Month-12 poaching retention bonus hits cash/monthActualProfit, NOT monthOperatingProfit
+    const targetHuman = s.staff.find((u) => u.kind === 'human');
+    s.pendingAlerts = [
+      {
+        id: 'alert_poach_m12',
+        incidentId: 'poach_m12',
+        kind: 'poaching',
+        targetStaffId: targetHuman.id,
+        targetStaffName: targetHuman.name,
+        quarter: 4,
+        title: `Poaching Alert: ${targetHuman.name}`,
+        category: 'retention',
+        severity: 2,
+        damageProfile: 'short_term',
+        remainingSec: ALERT_TIMEOUT_SEC,
+        totalSec: ALERT_TIMEOUT_SEC,
+        options: [
+          {
+            id: 'opt_poach_bonus',
+            label: 'Pay Retention Bonus',
+            retentionAction: 'bonus',
+            costRange: [30000, 30000],
+            isBlue: false,
+            locked: false,
+            isWorstDefault: false,
+            roomImpacts: [],
+          },
+        ],
+      },
+    ];
+    s = dispatch(s, { type: 'OPEN_ALERT', alertId: 'alert_poach_m12' }).state;
+    s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_bonus' }).state;
+    assert.equal(s.treasury.cash, cashBefore - 30000, 'Retention bonus must hit endingCash at 1x');
+    assert.equal(s.treasury.monthOperatingProfit, opProfitBefore, 'Retention bonus must NOT reduce monthOperatingProfit');
+    assert.equal(s.treasury.monthActualProfit, opProfitBefore - 30000);
+
+    // 2. One-time Month-12 incident loss hits cash/monthActualProfit, NOT monthOperatingProfit
+    const cashBeforeInc = s.treasury.cash;
+    s.pendingAlerts = [
+      {
+        id: 'alert_inc_m12',
+        incidentId: 'inc_m12_shock',
+        quarter: 4,
+        title: 'M12 Shock',
+        category: 'ransomware',
+        severity: 2,
+        damageProfile: 'short_term',
+        remainingSec: ALERT_TIMEOUT_SEC,
+        totalSec: ALERT_TIMEOUT_SEC,
+        options: [
+          {
+            id: 'opt_pay_m12',
+            label: 'Pay one-time recovery',
+            costRange: [40000, 40000],
+            immediateKpiRanges: {},
+            isBlue: false,
+            locked: false,
+            isWorstDefault: false,
+            roomImpacts: [],
+          },
+        ],
+      },
+    ];
+    s = dispatch(s, { type: 'OPEN_ALERT', alertId: 'alert_inc_m12' }).state;
+    s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_pay_m12' }).state;
+    assert.equal(s.treasury.cash, cashBeforeInc - 40000, 'Incident loss must hit endingCash at 1x');
+    assert.equal(s.treasury.monthOperatingProfit, opProfitBefore, 'Incident loss must NOT reduce monthOperatingProfit');
+
+    // Finalize M12 entry and verify H2 annualizedRunRateProfit ignores the $70k one-time shocks
+    s.boardHistory.push({
+      month: 12,
+      quarter: 4,
+      targetProfit: 65000,
+      actualProfit: 30000,
+      operatingProfit: 100000,
+      missedTarget: false,
+    });
+    const valClean = computeFinalValuation(s, 'victory');
+    assert.equal(valClean.annualizedRunRateProfit, 1200000, 'H2 avg operatingProfit ($100k) * 12 must equal $1.2M');
+    assert.equal(valClean.annualizedMonth12Profit, valClean.annualizedRunRateProfit);
+
+    // 3. Tanking Q1-Q2 KPIs permanently lowers computeWeightedHealthMultiplier even if Q3-Q4 & Dec 31 are 100%
+    const pristine = structuredClone(s);
+    pristine.kpis = { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 };
+    pristine.quarterlyResults = [
+      { quarter: 1, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
+      { quarter: 2, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
+      { quarter: 3, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
+      { quarter: 4, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
+    ];
+    const tankedEarly = structuredClone(pristine);
+    tankedEarly.quarterlyResults[0].kpis = { productQuality: 10, securityPosture: 10, systemUptime: 10, customerTrust: 10 };
+    tankedEarly.quarterlyResults[1].kpis = { productQuality: 10, securityPosture: 10, systemUptime: 10, customerTrust: 10 };
+    assert.equal(computeWeightedHealthMultiplier(pristine), 1.8);
+    assert.ok(
+      computeWeightedHealthMultiplier(tankedEarly) < computeWeightedHealthMultiplier(pristine),
+      'Tanking Q1-Q2 must permanently lower weighted health even with 100% Dec 31 KPIs'
+    );
+  });
+
+  test('hallway transit caps burnout at 75% without resigning; crisis-room burnout triggers severance, KPI shock & health penalty', () => {
+    assert.equal(TRANSIT_BURNOUT_CAP, 75);
+    assert.equal(BURNOUT_HEALTH_PENALTY, 0.08);
+
+    // 1. Reversing human continuously in hallway for 120s caps at 75% and NEVER removes unit
+    let sTransit = createGame(DATA, { seed: 5102, startPhase: 'kickoff' });
+    sTransit.plannedIncidentMonths = [];
+    sTransit.plannedPoachingSlots = [];
+    sTransit = dispatch(sTransit, { type: 'START_QUARTER', speed: 1 }).state;
+    const alice0 = sTransit.staff.find((u) => u.id === 'st_1');
+    alice0.burnout = 70;
+    alice0.transitDurationSec = 4;
+
+    for (let i = 0; i < 120; i += 1) {
+      const a = sTransit.staff.find((u) => u.id === 'st_1');
+      assert.ok(a, 'Transit human must NEVER resign');
+      const nextTarget = a.targetRoom === 'dev' ? 'sec' : 'dev';
+      sTransit = dispatch(sTransit, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: nextTarget }).state;
+      sTransit = step(sTransit, 1.0).state;
+    }
+    const aliceAfter = sTransit.staff.find((u) => u.id === 'st_1');
+    assert.ok(aliceAfter, 'Alice must survive 120s of hallway reversals');
+    assert.closeTo(aliceAfter.burnout, TRANSIT_BURNOUT_CAP, 0.01, 'Transit burnout must cap at 75%');
+    assert.equal(sTransit.burnoutResignations, 0);
+
+    // 2. Crisis-room burnout resignation charges 1-month severance, KPI hits, increments burnoutResignations & lowers healthMultiplier
+    let sBurn = createGame(DATA, { seed: 5103, startPhase: 'kickoff' });
+    sBurn.plannedIncidentMonths = [];
+    sBurn.plannedPoachingSlots = [];
+    sBurn.kpis = { productQuality: 80, securityPosture: 80, systemUptime: 80, customerTrust: 80 };
+    sBurn = dispatch(sBurn, { type: 'START_QUARTER', speed: 1 }).state;
+    const alice = sBurn.staff.find((u) => u.id === 'st_1');
+    alice.burnout = 99;
+    const severanceExpected = alice.monthlySalary;
+    const cashBefore = sBurn.treasury.cash;
+    const opBefore = sBurn.treasury.monthOperatingProfit;
+    const actualBefore = sBurn.treasury.monthActualProfit;
+    const trustBefore = sBurn.kpis.customerTrust;
+    const secBefore = sBurn.kpis.securityPosture;
+    const hrBefore = sBurn.treasury.cumulativeSpend.hrFees || 0;
+
+    sBurn.departments.sec.activeEvent = {
+      id: 'evt_burn_pen',
+      incidentId: 'inc_burn_pen',
+      title: 'Nightmare Crunch',
+      room: 'sec',
+      workRemaining: 40,
+      workTotal: 40,
+      currentSpeed: 0.78,
+      drainPerMonth: { securityPosture: -10 },
+      resolutionMemo: 'Done.',
+    };
+    const rBurn = step(sBurn, 1.0);
+    sBurn = rBurn.state;
+
+    const depEvt = rBurn.events.find((e) => e.type === 'STAFF_DEPARTED' && e.staffId === 'st_1');
+    assert.ok(depEvt && depEvt.reason === 'burnout', 'Must emit STAFF_DEPARTED with reason burnout');
+    assert.equal(depEvt.severanceCost, severanceExpected);
+    assert.equal(sBurn.burnoutResignations, 1);
+    assert.ok(sBurn.treasury.cumulativeSpend.hrFees >= hrBefore + severanceExpected, 'Severance must log to hrFees');
+    assert.ok(sBurn.treasury.cash < cashBefore - severanceExpected * 0.5, 'Severance must deduct from cash');
+    assert.ok(
+      sBurn.treasury.monthActualProfit < sBurn.treasury.monthOperatingProfit - severanceExpected * 0.9,
+      'Severance must hit monthActualProfit without reducing monthOperatingProfit'
+    );
+    assert.ok(sBurn.treasury.monthOperatingProfit >= opBefore - 1000 || sBurn.treasury.monthActualProfit < actualBefore);
+    assert.ok(sBurn.kpis.customerTrust <= trustBefore - 5.5, 'Burnout resignation must reduce Customer Trust');
+    assert.ok(sBurn.kpis.securityPosture <= secBefore - 5.5, 'Burnout resignation must reduce room trait');
+
+    const zeroBurn = structuredClone(sBurn);
+    zeroBurn.burnoutResignations = 0;
+    const withBurn = structuredClone(sBurn);
+    withBurn.burnoutResignations = 1;
+    assert.closeTo(
+      computeWeightedHealthMultiplier(zeroBurn) - computeWeightedHealthMultiplier(withBurn),
+      BURNOUT_HEALTH_PENALTY,
+      0.01,
+      'Each burnout resignation must reduce healthMultiplier by 0.08x'
+    );
+  });
+
+  test('completed upgrade passive trait deltas scale by clamp(roomMult/0.5, 0, 1) while keeping Blue Options unlocked', () => {
+    const setupRoom = (roomStaff) => {
+      let s = createGame(DATA, { seed: 5104, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [];
+      s.kpis = { productQuality: 60, securityPosture: 60, systemUptime: 90, customerTrust: 70 };
+      s.departments.sec.capexOwned = ['capex_sec_zero_trust']; // +3.5/mo securityPosture, unlocks inc_phish_onboarding Blue Option
+      s.staff = roomStaff;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      return s;
+    };
+
+    const getSecDeltaWithoutUpgrade = (roomMult) => (roomMult - 1.0) * TRAIT_SCALE_PER_MONTH;
+
+    // 1. Deserted room (0.0x): 0% passive bonus (-4.0/mo), Blue Option still unlocked!
+    const sEmpty = setupRoom([]);
+    const surgeEmpty = sEmpty.activeSurges.includes('sec') ? -2.0 : 0;
+    assert.closeTo(sEmpty.kpiRates.securityPosture, getSecDeltaWithoutUpgrade(0.0) + surgeEmpty, 0.05);
+    const incDef = DATA.incidents.incidents.find((inc) => inc.id === 'inc_phish_onboarding');
+    const alert = buildPendingAlert(sEmpty, getData(sEmpty), incDef);
+    assert.equal(alert.blueOptionUnlocked, true, 'Blue Option must stay unlocked in deserted room');
+
+    // 2. Partial staffing (0.2x AI bot with 0 risk): 40% passive bonus (3.5 * 0.4 = +1.4/mo)
+    const sPartial = setupRoom([
+      {
+        id: 'bot_02',
+        kind: 'agent',
+        modelId: 'agent_intern_bot',
+        name: 'TinyBot',
+        initials: 'AI',
+        role: 'sec',
+        room: 'sec',
+        stationIndex: 0,
+        originRoom: null,
+        originStationIndex: null,
+        targetRoom: null,
+        targetStationIndex: null,
+        transitProgress: 0,
+        transitDurationSec: 1.5,
+        queuedWhilePaused: false,
+        departedFromDoor: false,
+        skill: 0.2,
+        baseSkill: 0.2,
+        driftMin: -0.05,
+        driftMax: 0.05,
+        aiRiskPerMonth: 0,
+        burnout: 0,
+        monthlyCompute: 4000,
+        hiredMonth: 1,
+      },
+    ]);
+    const surgePartial = sPartial.activeSurges.includes('sec') ? -2.0 : 0;
+    assert.closeTo(
+      sPartial.kpiRates.securityPosture,
+      getSecDeltaWithoutUpgrade(0.2) + surgePartial + 3.5 * 0.4,
+      0.05,
+      '0.2x staffing must deliver 40% of completed upgrade passive rate'
+    );
+
+    // 3. Threshold staffing (0.5x human): 100% passive bonus (+3.5/mo)
+    const sFull = setupRoom([
+      {
+        id: 'h_05',
+        kind: 'human',
+        name: 'SecHalf',
+        initials: 'SH',
+        role: 'sec',
+        room: 'sec',
+        stationIndex: 0,
+        originRoom: null,
+        originStationIndex: null,
+        targetRoom: null,
+        targetStationIndex: null,
+        transitProgress: 0,
+        transitDurationSec: 2,
+        queuedWhilePaused: false,
+        departedFromDoor: false,
+        skills: { dev: 0.4, sec: 0.5, infra: 0.4, cx: 0.4 },
+        initialSkills: { dev: 0.4, sec: 0.5, infra: 0.4, cx: 0.4 },
+        burnout: 0,
+        monthlySalary: 10000,
+        hiredMonth: 1,
+      },
+    ]);
+    const surgeFull = sFull.activeSurges.includes('sec') ? -2.0 : 0;
+    assert.closeTo(
+      sFull.kpiRates.securityPosture,
+      getSecDeltaWithoutUpgrade(0.5) + surgeFull + 3.5,
+      0.05,
+      '0.5x staffing must deliver 100% of completed upgrade passive rate'
+    );
+  });
+
+  test('Month-12 alerts clamp triggerProgress <= 0.48 across 20 seeds; remaining pendingAlerts auto-expire before victory/defeat', () => {
+    assert.equal(MONTH12_MAX_ALERT_PROGRESS, 0.48);
+
+    // 1. 20 seeds: every Month-12 incident & poaching slot <= 0.48
+    for (let seed = 1000; seed < 1020; seed += 1) {
+      const incPlan = planIncidentSchedule(seed * 7919);
+      for (const sl of incPlan.schedule) {
+        if (sl.month === 12) {
+          assert.ok(
+            sl.triggerProgress <= MONTH12_MAX_ALERT_PROGRESS,
+            `Seed ${seed} M12 incident triggerProgress=${sl.triggerProgress} exceeded ${MONTH12_MAX_ALERT_PROGRESS}`
+          );
+        }
+      }
+      const poachPlan = planPoachingSchedule(incPlan.rngState);
+      for (const sl of poachPlan.schedule) {
+        if (sl.month === 12) {
+          assert.ok(
+            sl.triggerProgress <= MONTH12_MAX_ALERT_PROGRESS,
+            `Seed ${seed} M12 poaching triggerProgress=${sl.triggerProgress} exceeded ${MONTH12_MAX_ALERT_PROGRESS}`
+          );
+        }
+      }
+    }
+
+    // 2. Non-fatal pendingAlert at end of Month 12 is auto-executed via isWorstDefault before victory
+    let sVic = createGame(DATA, { seed: 5105, startPhase: 'kickoff' });
+    sVic.plannedIncidentMonths = [];
+    sVic.plannedPoachingSlots = [];
+    sVic.month = 12;
+    sVic.quarter = 4;
+    sVic.monthProgress = 0.99;
+    sVic.treasury.cash = 500000;
+    sVic.treasury.monthActualProfit = 90000;
+    sVic.treasury.monthOperatingProfit = 90000;
+    sVic.kpis = { productQuality: 80, securityPosture: 60, systemUptime: 80, customerTrust: 80 };
+    sVic.boardHistory = [
+      { month: 10, quarter: 4, targetProfit: 50000, actualProfit: 80000, operatingProfit: 80000, missedTarget: false },
+      { month: 11, quarter: 4, targetProfit: 50000, actualProfit: 80000, operatingProfit: 80000, missedTarget: false },
+    ];
+    sVic = dispatch(sVic, { type: 'START_QUARTER', speed: 1 }).state;
+    sVic.pendingAlerts = [
+      {
+        id: 'alert_m12_ghost',
+        incidentId: 'inc_m12_ghost',
+        quarter: 4,
+        title: 'Last-Second Ransom',
+        category: 'ransomware',
+        severity: 2,
+        damageProfile: 'short_term',
+        remainingSec: 15,
+        totalSec: ALERT_TIMEOUT_SEC,
+        options: [
+          {
+            id: 'opt_safe',
+            label: 'Contain',
+            costRange: [1000, 1000],
+            isWorstDefault: false,
+            isBlue: false,
+            locked: false,
+            roomImpacts: [],
+          },
+          {
+            id: 'opt_worst',
+            label: 'Ignore & Bleed',
+            costRange: [25000, 25000],
+            isWorstDefault: true,
+            isBlue: false,
+            locked: false,
+            roomImpacts: [],
+          },
+        ],
+      },
+    ];
+    const cashBeforeVic = sVic.treasury.cash;
+    const rVic = step(sVic, 1.0);
+    assert.equal(rVic.state.phase, 'victory');
+    assert.equal(rVic.state.pendingAlerts.length, 0, 'Pending alerts must be emptied on M12 completion');
+    assert.ok(rVic.events.some((e) => e.type === 'ALERT_EXPIRED' && e.optionId === 'opt_worst'));
+    assert.ok(rVic.state.incidentHistory.some((h) => h.optionId === 'opt_worst' && h.autoExpired === true));
+    assert.ok(rVic.state.treasury.cash < cashBeforeVic - 15000, 'Worst-default penalty must deduct cash before victory');
+
+    // 3. Fatal pendingAlert at end of Month 12 triggers defeat instead of victory
+    let sDef = cloneState(sVic);
+    sDef.phase = 'running';
+    sDef.speed = 1;
+    sDef.month = 12;
+    sDef.monthProgress = 0.99;
+    sDef.treasury.cash = -35000;
+    sDef.incidentHistory = [];
+    sDef.pendingAlerts = [
+      {
+        id: 'alert_m12_fatal',
+        incidentId: 'inc_m12_fatal',
+        quarter: 4,
+        title: 'Fatal Breach',
+        category: 'ransomware',
+        severity: 3,
+        damageProfile: 'short_term',
+        remainingSec: 15,
+        totalSec: ALERT_TIMEOUT_SEC,
+        options: [
+          {
+            id: 'opt_fatal_worst',
+            label: 'Uncontained Loss',
+            costRange: [30000, 30000],
+            isWorstDefault: true,
+            isBlue: false,
+            locked: false,
+            roomImpacts: [],
+          },
+        ],
+      },
+    ];
+    const rDef = step(sDef, 1.0);
+    assert.equal(rDef.state.phase, 'defeat', 'Fatal M12 pending alert must trigger defeat');
+    assert.equal(rDef.state.defeatReason, 'insolvency');
+
+    // Direct helper sanity check
+    let sDirect = createGame(DATA, { seed: 5106, startPhase: 'running' });
+    sDirect.pendingAlerts = [structuredClone(sVic.pendingAlerts[0] || {
+      id: 'alert_direct',
+      incidentId: 'inc_direct',
+      quarter: 4,
+      title: 'Direct',
+      options: [{ id: 'opt_w', label: 'W', costRange: [5000, 5000], isWorstDefault: true, roomImpacts: [] }],
+    })];
+    const directEvts = resolveAllPendingAlertsAsExpired(sDirect, getData(sDirect));
+    assert.equal(sDirect.pendingAlerts.length, 0);
+    assert.ok(directEvts.some((e) => e.type === 'ALERT_EXPIRED'));
+  });
+
+  test('security live mechanics scale incident cost/work (Blue excluded), bleed Trust below 40%, and drag cash below 20%', () => {
+    assert.equal(getSecurityIncidentMultiplier(0), 2.0);
+    assert.equal(getSecurityIncidentMultiplier(60), 1.0);
+    assert.equal(getSecurityIncidentMultiplier(100), 0.75);
+    assert.equal(getLowSecurityMonthlyDrag(0), LOW_SECURITY_MAX_MONTHLY_DRAG);
+    assert.equal(getLowSecurityMonthlyDrag(20), 0);
+    assert.equal(getLowSecurityMonthlyDrag(60), 0);
+
+    // 1. Standard incident at 0% Security scales cost & room work ~2x vs 60%; Blue Option is NOT penalized
+    const runIncident = (secScore, useBlue = false) => {
+      let s = createGame(DATA, { seed: 5107, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [];
+      s.kpis.securityPosture = secScore;
+      s.treasury.cash = 500000;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      const cashBefore = s.treasury.cash;
+      s.pendingAlerts = [
+        {
+          id: 'alert_sec_scale',
+          incidentId: 'inc_sec_scale',
+          quarter: 1,
+          title: 'Ransom Probe',
+          category: 'ransomware',
+          severity: 2,
+          damageProfile: 'short_term',
+          remainingSec: ALERT_TIMEOUT_SEC,
+          totalSec: ALERT_TIMEOUT_SEC,
+          options: [
+            {
+              id: 'opt_std',
+              label: 'Contain manually',
+              costRange: [10000, 10000],
+              immediateKpiRanges: {},
+              isBlue: false,
+              locked: false,
+              isWorstDefault: false,
+              roomImpacts: [{ room: 'sec', title: 'Sweep', workRange: [20, 20], drainPerMonth: { securityPosture: -8 } }],
+            },
+            {
+              id: 'opt_blue',
+              label: 'Blue Shield',
+              costRange: [10000, 10000],
+              immediateKpiRanges: {},
+              isBlue: true,
+              locked: false,
+              isWorstDefault: false,
+              requiredUpgradeId: 'capex_sec_zero_trust',
+              roomImpacts: [{ room: 'sec', title: 'AutoContain', workRange: [20, 20], drainPerMonth: { securityPosture: -2 } }],
+            },
+          ],
+        },
+      ];
+      s = dispatch(s, { type: 'OPEN_ALERT', alertId: 'alert_sec_scale' }).state;
+      const res = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: useBlue ? 'opt_blue' : 'opt_std' });
+      const evt = res.events.find((e) => e.type === 'EVENT_EXECUTED');
+      return {
+        cost: cashBefore - res.state.treasury.cash,
+        work: res.state.departments.sec.activeEvent.workTotal,
+        secMult: evt.securityMultiplier,
+      };
+    };
+
+    const atZero = runIncident(0, false);
+    const atSixty = runIncident(60, false);
+    const blueAtZero = runIncident(0, true);
+    assert.equal(atZero.secMult, 2.0);
+    assert.equal(atSixty.secMult, 1.0);
+    assert.equal(atZero.cost, 20000);
+    assert.equal(atSixty.cost, 10000);
+    assert.equal(atZero.work, 40);
+    assert.equal(atSixty.work, 20);
+    assert.equal(blueAtZero.secMult, 1.0, 'Blue Option must NOT be penalized at 0% Security');
+    assert.equal(blueAtZero.cost, 10000);
+    assert.equal(blueAtZero.work, 20);
+
+    // 2. Security = 0% applies -6.0/mo Trust bleed into kpiRates.customerTrust and $18,000/mo monthlySecurityDrag into netMonthlyCashFlow
+    let sClean = createGame(DATA, { seed: 5108, startPhase: 'kickoff' });
+    sClean.plannedIncidentMonths = [];
+    sClean.plannedPoachingSlots = [];
+    sClean.kpis = { productQuality: 60, securityPosture: 60, systemUptime: 90, customerTrust: 70 };
+    sClean = dispatch(sClean, { type: 'START_QUARTER', speed: 1 }).state;
+
+    let sExposed = createGame(DATA, { seed: 5108, startPhase: 'kickoff' });
+    sExposed.plannedIncidentMonths = [];
+    sExposed.plannedPoachingSlots = [];
+    sExposed.kpis = { productQuality: 60, securityPosture: 0, systemUptime: 90, customerTrust: 70 };
+    sExposed = dispatch(sExposed, { type: 'START_QUARTER', speed: 1 }).state;
+
+    assert.equal(sClean.treasury.monthlySecurityDrag, 0);
+    assert.equal(sExposed.treasury.monthlySecurityDrag, 18000);
+    assert.closeTo(
+      sClean.kpiRates.customerTrust - sExposed.kpiRates.customerTrust,
+      6.0,
+      0.05,
+      'Security=0% must apply -6.0/mo Trust bleed'
+    );
+    assert.equal(
+      sClean.treasury.netMonthlyCashFlow - sExposed.treasury.netMonthlyCashFlow,
+      18000,
+      'Security=0% must subtract $18,000/mo monthlySecurityDrag from netMonthlyCashFlow'
+    );
   });
 });

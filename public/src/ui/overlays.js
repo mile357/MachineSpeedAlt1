@@ -156,6 +156,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       const d = state.departments[techTreeRoom];
       const hSpeed = state.roomHumanMultipliers?.[techTreeRoom] ?? 0;
       dynamicPart = `${techTreeRoom}:${hSpeed.toFixed(2)}:${d.capexOwned.join(',')}:${d.deployments.map((x) => `${x.nodeId}:${x.status}:${Math.floor(x.progressSec)}`).join(',')}:${Math.floor(state.treasury.cash / 1000)}`;
+    } else if (mode === 'incident') {
+      dynamicPart = `sec:${Math.round(state.kpis?.securityPosture ?? 60)}`;
     } else if (mode === 'quarterly_status') {
       const lastQ = state.quarterlyResults?.[state.quarterlyResults.length - 1];
       dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}`;
@@ -477,6 +479,13 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     }
     card.appendChild(speedBanner);
 
+    const staffingNote = makeEl(
+      'div',
+      'upgrade-staffing-note tabular',
+      'Note: Completed upgrades require ≥0.5× room staff for full passive trait boost (0% in deserted rooms; Blue Options stay unlocked).'
+    );
+    card.appendChild(staffingNote);
+
     if (activeDep) {
       const pct = Math.round((activeDep.progressSec / Math.max(1, activeDep.totalSec)) * 100);
       const busyNote = makeEl('div', 'spark-insight tabular',
@@ -583,6 +592,29 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       false
     ));
     card.appendChild(makeEl('p', 'overlay-body', inc.summary));
+
+    if (!isPoaching) {
+      const sec = Math.round(state.kpis?.securityPosture ?? 60);
+      if (sec < 50) {
+        const mult = (1 + ((50 - sec) / 50)).toFixed(2);
+        const banner = makeEl(
+          'div',
+          'sec-impact-banner is-exposed tabular',
+          `⚠ Low Security (${sec}%) amplifying standard incident cost & work by ${mult}× (Blue Option shielded)`
+        );
+        banner.setAttribute('data-testid', 'security-impact-banner');
+        card.appendChild(banner);
+      } else if (sec >= 75) {
+        const pct = Math.round(((sec - 75) / 25) * 25);
+        const banner = makeEl(
+          'div',
+          'sec-impact-banner is-shielded tabular',
+          `🛡 Strong Security (${sec}%) shielding standard incident cost & work (-${pct}%)`
+        );
+        banner.setAttribute('data-testid', 'security-impact-banner');
+        card.appendChild(banner);
+      }
+    }
 
     const grid = document.createElement('div');
     grid.className = 'options-grid';
@@ -734,17 +766,20 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     profitPanel.appendChild(makeEl('div', 'report-stat-label', 'How Your Numbers Drive Profit'));
     const rf = lastQ?.revenueFactors || state.treasury.revenueFactors || {};
     const baseRev = Math.round((rf.baseMonthlyRevenue ?? 100000) * (rf.seasonalMultiplier ?? 1));
+    const secDragPart = (ms.monthlySecurityDrag || 0) > 0
+      ? ` − Sec Drag ${formatMoney(ms.monthlySecurityDrag)}`
+      : '';
     const lines = [
       `Base × Seasonal (${(rf.seasonalMultiplier ?? 1).toFixed(2)}×): ${formatMoney(baseRev)}/mo`,
       `× Product (${(rf.productFactor ?? 1).toFixed(2)}×) · Uptime (${(rf.uptimeFactor ?? 1).toFixed(2)}×) · Customers (${(rf.trustFactor ?? 1).toFixed(2)}×)${(rf.upgradeRevenueBonus ?? 1) > 1.005 ? ` · Tech (${rf.upgradeRevenueBonus.toFixed(2)}×)` : ''}`,
       `= Gross Revenue: ${formatMoney(ms.grossMonthlyRevenue || 0)}/mo`,
-      `− People ${formatMoney(ms.monthlyPayroll || 0)} − Bots ${formatMoney(ms.monthlyAgentCompute || 0)} − Tech ${formatMoney(ms.monthlyCapexUpkeep || 0)} = ${formatMoney(ms.netMonthlyCashFlow || 0, { signed: true })}/mo`
+      `− People ${formatMoney(ms.monthlyPayroll || 0)} − Bots ${formatMoney(ms.monthlyAgentCompute || 0)} − Tech ${formatMoney(ms.monthlyCapexUpkeep || 0)}${secDragPart} = ${formatMoney(ms.netMonthlyCashFlow || 0, { signed: true })}/mo`
     ];
     for (let i = 0; i < lines.length; i++) {
       profitPanel.appendChild(makeEl('div', `profit-formula-line tabular${i >= 2 ? ' is-bold' : ''}`, lines[i]));
     }
     profitPanel.appendChild(makeEl('div', 'profit-sec-note',
-      `Security (${Math.round(kpis.securityPosture ?? 60)}%) shields against crisis drains & drives 25% of Year-End Valuation.`));
+      `Security (${Math.round(kpis.securityPosture ?? 60)}%) shields incident costs/work (≥75% bonus, <50% up to 2× penalty, <40% drains Trust) & drives 25% of FY26 Health.`));
 
     midGrid.append(statusPanel, profitPanel);
     card.appendChild(midGrid);
@@ -835,13 +870,14 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
 
     const hero = document.createElement('div');
     hero.className = 'report-hero';
+    const runRate = s?.annualizedRunRateProfit ?? s?.annualizedMonth12Profit ?? 0;
     const valBox = document.createElement('div');
     valBox.className = 'report-stat-box';
     valBox.append(
       makeEl('div', 'report-stat-label', 'Final Enterprise Valuation'),
       makeEl('div', 'report-stat-value tabular', formatMoney(s?.finalValuation || 0, { compact: false })),
       makeEl('div', 'report-stat-sub tabular', isWin
-        ? `Cash ${formatMoney(s.endingCash)} + Annualized ${formatMoney(s.annualizedMonth12Profit)} × ${s.healthMultiplier.toFixed(2)}× Health`
+        ? `Cash ${formatMoney(s.endingCash)} + H2 Run-Rate ${formatMoney(runRate)} × ${s.healthMultiplier.toFixed(2)}× FY26 Health`
         : `Survived ${s?.monthsSurvived || state.month} / 12 months`)
     );
     const kpiBox = document.createElement('div');
@@ -851,6 +887,13 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       makeEl('div', 'option-desc', `👤 ${s?.humanCount ?? 0} Humans · 🤖 ${s?.agentCount ?? 0} AI Agents · 🔧 ${s?.techsCompleted ?? 0} Upgrades Live`),
       makeEl('div', 'option-effects', `Incidents: ${s?.incidentsResolved || 0} · ✦ Blue Options: ${s?.blueOptionsUsed || 0}`)
     );
+    if ((s?.burnoutResignations || 0) > 0) {
+      kpiBox.appendChild(makeEl(
+        'div',
+        'report-burnout-note',
+        `🔥 ${s.burnoutResignations} Burnout ${s.burnoutResignations === 1 ? 'Resignation' : 'Resignations'} (-${(s.burnoutPenalty || 0).toFixed(2)}× Health)`
+      ));
+    }
     hero.append(valBox, kpiBox);
 
     const grid = document.createElement('div');
