@@ -143,6 +143,27 @@ class TestDataContracts(unittest.TestCase):
         fido = next(n for n in capex if n["id"] == "capex_sec_phish_keys")
         self.assertIn("sec_sso_mfa", fido.get("requires", []))
 
+        # Verify Security capex upgrades carry revenue payoff and leaked non-Security Sec delta stays trimmed
+        sec_rev_upgrades = [
+            n for n in capex
+            if n["department"] == "sec" and n.get("effects", {}).get("devRevenueMultiplierDelta", 0) > 0
+        ]
+        self.assertGreaterEqual(
+            len(sec_rev_upgrades),
+            3,
+            f"Security capex must include >= 3 upgrades with devRevenueMultiplierDelta > 0 (got {len(sec_rev_upgrades)})",
+        )
+        non_sec_delta_total = sum(
+            n.get("effects", {}).get("securityPostureMonthlyDelta", 0)
+            for n in capex
+            if n["department"] != "sec"
+        )
+        self.assertLessEqual(
+            non_sec_delta_total,
+            3.0,
+            f"Total securityPostureMonthlyDelta across non-Security upgrades must be <= 3.0 (got {non_sec_delta_total})",
+        )
+
         opex_depts = {item["department"] for item in opex}
         self.assertEqual(opex_depts, VALID_ROOMS)
 
@@ -170,7 +191,7 @@ class TestDataContracts(unittest.TestCase):
             self.assertGreater(m["setupCost"], 0)
             self.assertGreater(m["monthlyCompute"], 0)
             self.assertGreater(m["aiRiskPerMonth"], 0)
-            self.assertTrue(0.15 <= m["baseSkill"] <= 0.55, f"Agent {m['id']} baseSkill must be in 0.15..0.55")
+            self.assertTrue(0.15 <= m["baseSkill"] <= 1.25, f"Agent {m['id']} baseSkill must be in 0.15..1.25")
             self.assertLess(m["driftMin"], 0)
             self.assertGreater(m["driftMax"], 0)
 
@@ -178,9 +199,28 @@ class TestDataContracts(unittest.TestCase):
         self.assertEqual(self.candidates["humanGrowth"]["perMonthWorked"], 0.08)
         self.assertEqual(self.candidates["poolSize"], 3)
         self.assertGreater(self.candidates["refreshFee"], 0)
+        schedule = self.candidates.get("refreshFeeSchedule", [])
+        self.assertGreaterEqual(len(schedule), 3, "candidates.json must define refreshFeeSchedule with length >= 3")
+        for i in range(1, len(schedule)):
+            self.assertLess(
+                schedule[i - 1],
+                schedule[i],
+                f"refreshFeeSchedule must be strictly ascending: {schedule}",
+            )
         self.assertEqual(len(self.candidates["portraits"]), 6)
         self.assertGreaterEqual(len(self.candidates["names"]), 16)
-        self.assertGreaterEqual(len(self.candidates["archetypes"]), 5)
+        archetypes = self.candidates["archetypes"]
+        self.assertGreaterEqual(len(archetypes), 10)
+        by_role = {r: 0 for r in VALID_ROLES}
+        for arch in archetypes:
+            self.assertIn(arch["primaryRole"], VALID_ROLES)
+            by_role[arch["primaryRole"]] += 1
+        for role, count in by_role.items():
+            self.assertGreaterEqual(
+                count,
+                2,
+                f"candidates.json must have >= 2 archetypes for role '{role}' (got {count})",
+            )
 
         pools = self.candidates.get("portraitPools", {})
         self.assertIn("female", pools)

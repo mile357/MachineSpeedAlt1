@@ -568,11 +568,12 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       chromeKeyParts.push(
         meta.id,
         occ,
+        state.roomCrowdingActive?.[meta.id] ? 1 : 0,
         Math.round(state.kpis?.[meta.kpiKey] ?? 0),
         mult.toFixed(2),
         d.capexOwned.length,
         picked ? 1 : 0,
-        (d.deployments || []).map((x) => `${x.nodeId}:${x.status}:${(x.currentSpeed || 0).toFixed(1)}:${Math.round((x.progressSec / Math.max(1, x.totalSec)) * 40)}`).join(',')
+        (d.deployments || []).map((x) => `${x.nodeId}:${x.status}:${x.pausedReason || ''}:${(x.currentSpeed || 0).toFixed(1)}:${Math.round((x.progressSec / Math.max(1, x.totalSec)) * 40)}`).join(',')
       );
     }
     const chromeKey = chromeKeyParts.join('|');
@@ -680,6 +681,24 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           sTxt.textContent = '🔥 Surge · 1.5×';
         }
 
+        // Crowding badge cleanly on sub-row when >= 3 stationed units occupy the room
+        if (state.roomCrowdingActive?.[meta.id]) {
+          const crowdX = isSurged ? rb.x + 106 : rb.x + 8;
+          const cg = el('g', { 'data-testid': `crowd-badge-${meta.id}` }, chromeLayer);
+          el('rect', {
+            x: crowdX, y: rb.y + 30, width: 94, height: 20, rx: 10,
+            fill: darkTheme ? '#451A03' : '#FFFBEB',
+            stroke: darkTheme ? '#D97706' : '#B45309',
+            'stroke-width': 1.2
+          }, cg);
+          const cTxt = el('text', {
+            x: crowdX + 47, y: rb.y + 43.5, 'text-anchor': 'middle',
+            'font-size': '8.8', 'font-weight': '800',
+            fill: darkTheme ? '#FCD34D' : '#92400E'
+          }, cg);
+          cTxt.textContent = '👥 Crowded (3rd+)';
+        }
+
         // Right header action/status badge
         const ownedCount = (dept.capexOwned || []).length;
         const deps = dept.deployments || [];
@@ -714,7 +733,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           const d0 = deps[0];
           const pct = Math.max(0, Math.min(100, Math.round((d0.progressSec / Math.max(1, d0.totalSec)) * 100)));
           const speed = Number(d0.currentSpeed || 0);
-          const paused = d0.status === 'paused' || speed <= 0;
+          const crisisPaused = d0.pausedReason === 'active_event';
+          const paused = crisisPaused || d0.status === 'paused' || speed <= 0;
           const barX = rb.x + 8;
           const barY = rb.y + rb.h - 24;
           const barW = rb.w - 16;
@@ -727,24 +747,61 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
             'data-testid': `upgrade-bar-${meta.id}`
           }, chromeLayer);
 
+          const frameFill = crisisPaused
+            ? (darkTheme ? '#450A0A' : '#FEF2F2')
+            : paused
+              ? (darkTheme ? '#451A03' : '#FFFBEB')
+              : (darkTheme ? '#0F172A' : '#FFFFFF');
+          const frameStroke = crisisPaused
+            ? (darkTheme ? '#F87171' : '#B91C1C')
+            : paused
+              ? (darkTheme ? '#F59E0B' : '#B45309')
+              : '#1D4ED8';
+          const trackFill = crisisPaused
+            ? (darkTheme ? '#450A0A' : '#FEE2E2')
+            : paused
+              ? (darkTheme ? '#451A03' : '#FEF3C7')
+              : (darkTheme ? '#1E293B' : '#DBEAFE');
+          const progFill = crisisPaused
+            ? (darkTheme ? '#991B1B' : '#FCA5A5')
+            : paused
+              ? (darkTheme ? '#92400E' : '#D97706')
+              : '#2563EB';
+
           // Outer frame
           el('rect', {
             x: barX, y: barY, width: barW, height: barH, rx: 6,
-            fill: paused ? '#FFFBEB' : (darkTheme ? '#0F172A' : '#FFFFFF'),
-            stroke: paused ? '#B45309' : '#1D4ED8',
+            fill: frameFill,
+            stroke: frameStroke,
             'stroke-width': 1.8
           }, bgG);
           // Track + Progress Fill
-          el('rect', { x: barX + 2, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: paused ? '#FEF3C7' : (darkTheme ? '#1E293B' : '#DBEAFE') }, bgG);
+          el('rect', { x: barX + 2, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: trackFill }, bgG);
           if (fillW > 0) {
-            el('rect', { x: barX + 2, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: paused ? '#D97706' : '#2563EB' }, bgG);
+            el('rect', { x: barX + 2, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: progFill }, bgG);
           }
           // Left label + Right %/speed
-          const textColor = pct > 52 && !paused ? '#FFFFFF' : (paused ? '#92400E' : (darkTheme ? '#F8FAFC' : '#0F172A'));
+          const textColor = crisisPaused
+            ? (darkTheme ? '#FEE2E2' : '#7F1D1D')
+            : pct > 52 && !paused
+              ? '#FFFFFF'
+              : paused
+                ? (darkTheme ? '#FCD34D' : '#92400E')
+                : (darkTheme ? '#F8FAFC' : '#0F172A');
           const leftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: textColor }, bgG);
-          leftTxt.textContent = paused ? `⚠ ${d0.shortName} · Needs Human` : `🔧 ${d0.shortName}`;
+          leftTxt.textContent = crisisPaused
+            ? `🔥 ${d0.shortName} · Paused (Crisis)`
+            : paused
+              ? `⚠ ${d0.shortName} · Needs Human`
+              : `🔧 ${d0.shortName}`;
 
-          const rightColor = pct > 88 && !paused ? '#FFFFFF' : (paused ? '#92400E' : (darkTheme ? '#E2E8F0' : '#1E3A8A'));
+          const rightColor = crisisPaused
+            ? (darkTheme ? '#FEE2E2' : '#7F1D1D')
+            : pct > 88 && !paused
+              ? '#FFFFFF'
+              : paused
+                ? (darkTheme ? '#FCD34D' : '#92400E')
+                : (darkTheme ? '#E2E8F0' : '#1E3A8A');
           const rightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: rightColor }, bgG);
           rightTxt.textContent = paused ? `${pct}% · 0.0×` : `${pct}% · ${speed.toFixed(1)}×`;
 

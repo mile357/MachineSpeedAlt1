@@ -8,12 +8,15 @@ import {
   BURNOUT_HEALTH_PENALTY,
   DEPARTMENTS,
   HR_REFRESH_FEE,
+  HR_REFRESH_FEE_STEPS,
+  MISSED_QUARTER_HEALTH_PENALTY,
   MONTH12_MAX_ALERT_PROGRESS,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   QUARTERLY_DRIFT_MONTHS,
   QUARTERLY_REVIEW_MONTHS,
   ROOM_CAPACITY,
+  ROOM_CROWDING_WEIGHTS,
   STAFF_ROLES,
   TICK_DT,
   TRANSIT_BURNOUT_CAP,
@@ -74,8 +77,11 @@ export {
   ALERT_TIMEOUT_SEC,
   OVERDRAFT_LIMIT,
   ROOM_CAPACITY,
+  ROOM_CROWDING_WEIGHTS,
   TRANSIT_BURNOUT_CAP,
   BURNOUT_HEALTH_PENALTY,
+  MISSED_QUARTER_HEALTH_PENALTY,
+  HR_REFRESH_FEE_STEPS,
   MONTH12_MAX_ALERT_PROGRESS,
 };
 
@@ -106,6 +112,8 @@ export function getRunSummary(state) {
     healthMultiplier: valuationInfo.healthMultiplier,
     burnoutResignations: state.burnoutResignations || 0,
     burnoutPenalty: valuationInfo.burnoutPenalty || 0,
+    missedQuartersTotal: state.missedQuartersTotal || 0,
+    missedQuarterPenalty: valuationInfo.missedQuarterPenalty || 0,
     finalValuation: valuationInfo.finalValuation,
     archetype,
     kpis: {
@@ -197,9 +205,17 @@ function tickDeployments(state, data, dt) {
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
     const buildSpeed = computeHumanBuildSpeed(state, deptId, getEffectiveRoomOutput);
+    const hasCrisis = Boolean(dept.activeEvent);
     const remaining = [];
 
     for (const dep of dept.deployments) {
+      if (hasCrisis) {
+        dep.currentSpeed = 0;
+        dep.status = 'paused';
+        dep.pausedReason = 'active_event';
+        remaining.push(dep);
+        continue;
+      }
       dep.currentSpeed = buildSpeed;
       if (dep.status !== 'deploying' || buildSpeed <= 0) {
         remaining.push(dep);
@@ -376,9 +392,17 @@ function completeMonth(state, data) {
 
     if (qMissed) {
       state.missedQuarterStreak += 1;
+      state.missedQuartersTotal = (state.missedQuartersTotal || 0) + 1;
     } else {
       state.missedQuarterStreak = 0;
     }
+
+    const refreshSteps =
+      Array.isArray(data.candidates?.refreshFeeSchedule) && data.candidates.refreshFeeSchedule.length > 0
+        ? data.candidates.refreshFeeSchedule
+        : HR_REFRESH_FEE_STEPS;
+    state.hr.refreshesThisQuarter = 0;
+    state.hr.refreshFee = refreshSteps[0];
 
     if (state.missedQuarterStreak >= 2) {
       events.push(...finalizeDefeat(state, 'missed_quarters'));
@@ -1106,7 +1130,11 @@ export function dispatch(state, action) {
       if (next.phase === 'victory' || next.phase === 'defeat') {
         return reject('GAME_OVER', 'Game has ended');
       }
-      const fee = next.hr.refreshFee ?? HR_REFRESH_FEE;
+      const steps =
+        Array.isArray(data.candidates?.refreshFeeSchedule) && data.candidates.refreshFeeSchedule.length > 0
+          ? data.candidates.refreshFeeSchedule
+          : HR_REFRESH_FEE_STEPS;
+      const fee = next.hr.refreshFee ?? steps[0];
       if (next.treasury.cash < fee) {
         return reject('INSUFFICIENT_CASH', `Need $${fee.toLocaleString()} to refresh HR candidates`);
       }
@@ -1115,10 +1143,18 @@ export function dispatch(state, action) {
       if (next.treasury.quarterSpend) {
         next.treasury.quarterSpend.hrFees += fee;
       }
+      next.hr.refreshesThisQuarter = (next.hr.refreshesThisQuarter || 0) + 1;
+      next.hr.refreshFee = steps[Math.min(next.hr.refreshesThisQuarter, steps.length - 1)];
       next.hr.candidates = [];
       fillHrCandidates(next, data);
       pushMemo(next, `HR refreshed the desk with 3 new candidates (-$${Math.round(fee / 1000)}k).`, 'info');
-      events.push({ type: 'CANDIDATES_REFRESHED', fee, count: next.hr.candidates.length });
+      events.push({
+        type: 'CANDIDATES_REFRESHED',
+        fee,
+        nextRefreshFee: next.hr.refreshFee,
+        refreshesThisQuarter: next.hr.refreshesThisQuarter,
+        count: next.hr.candidates.length,
+      });
       break;
     }
 
@@ -1223,11 +1259,29 @@ export function dispatch(state, action) {
         return reject('AGENT_NOT_FOUND', `AI Agent not found: ${action.agentId}`);
       }
       const [removed] = next.staff.splice(idx, 1);
-      pushMemo(next, `Decommissioned ${removed.name} (saved compute & Security drag).`, 'info');
+      const terminationFee = roundMoney(removed.monthlyCompute || removed.monthlySalary || 0);
+      if (terminationFee > 0) {
+        next.treasury.cash -= terminationFee;
+        next.treasury.monthActualProfit -= terminationFee;
+        next.treasury.cumulativeSpend.agentCompute =
+          (next.treasury.cumulativeSpend.agentCompute || 0) + terminationFee;
+        if (next.treasury.quarterSpend) {
+          next.treasury.quarterSpend.agentCompute =
+            (next.treasury.quarterSpend.agentCompute || 0) + terminationFee;
+        }
+      }
+      const feeNote =
+        terminationFee > 0 ? ` (-$${terminationFee.toLocaleString()} wind-down fee)` : '';
+      pushMemo(
+        next,
+        `Decommissioned ${removed.name}${feeNote}; saved compute & Security drag.`,
+        'info'
+      );
       events.push({
         type: 'AGENT_DECOMMISSIONED',
         agentId: removed.id,
         name: removed.name,
+        terminationFee,
       });
       break;
     }

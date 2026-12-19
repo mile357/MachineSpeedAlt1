@@ -30,8 +30,11 @@ export const HR_REFRESH_FEE = 10000;
 export const MAX_INCIDENTS_PER_RUN = 14;
 export const MAX_MEMO_LOG = 20;
 export const ROOM_CAPACITY = 6;
+export const ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40];
 export const TRANSIT_BURNOUT_CAP = 75;
 export const BURNOUT_HEALTH_PENALTY = 0.08;
+export const MISSED_QUARTER_HEALTH_PENALTY = 0.06;
+export const HR_REFRESH_FEE_STEPS = [10000, 20000, 35000, 50000];
 export const UPGRADE_STAFFING_THRESHOLD = 0.5;
 export const LOW_SECURITY_TRUST_THRESHOLD = 40;
 export const LOW_SECURITY_DRAG_THRESHOLD = 20;
@@ -67,6 +70,23 @@ export function round2(val) {
 export function roundMoney(val) {
   if (!Number.isFinite(val)) return 0;
   return Math.round(val);
+}
+
+/**
+ * Diminishing returns for crowding more than 2 units into one room.
+ * Sorts descending so adding a weaker unit never penalizes a stronger lead.
+ */
+export function applyCrowdingCurve(outputs) {
+  if (!Array.isArray(outputs) || outputs.length === 0) return 0;
+  const sorted = outputs
+    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort((a, b) => b - a);
+  let sum = 0;
+  for (let i = 0; i < sorted.length; i += 1) {
+    const weight = ROOM_CROWDING_WEIGHTS[Math.min(i, ROOM_CROWDING_WEIGHTS.length - 1)];
+    sum += sorted[i] * weight;
+  }
+  return round2(sum);
 }
 
 export function attachData(state, data) {
@@ -275,8 +295,32 @@ export function generateCandidate(state, data, preferredRole = null) {
     skills[deptId] = round2(clamp(raw, bounds.min, bounds.max));
   }
 
-  const hireFee = roundToNearest(rollFloat(state, arch.hireFeeRange[0], arch.hireFeeRange[1]), 1000);
-  const monthlySalary = roundToNearest(rollFloat(state, arch.salaryRange[0], arch.salaryRange[1]), 500);
+  let skillRatio;
+  if (arch.primaryRole === 'generalist' || !DEPARTMENTS.includes(arch.primaryRole)) {
+    const avgAll = DEPARTMENTS.reduce((sum, d) => sum + skills[d], 0) / DEPARTMENTS.length;
+    const minExp = arch.otherSkillRange[0];
+    const maxExp = arch.primarySkillRange[1];
+    skillRatio = maxExp > minExp ? (avgAll - minExp) / (maxExp - minExp) : 0.5;
+  } else {
+    const otherDepts = DEPARTMENTS.filter((d) => d !== arch.primaryRole);
+    const avgOther3 = otherDepts.reduce((sum, d) => sum + skills[d], 0) / otherDepts.length;
+    const weighted = skills[arch.primaryRole] * 0.65 + avgOther3 * 0.35;
+    const minExp = arch.primarySkillRange[0] * 0.65 + arch.otherSkillRange[0] * 0.35;
+    const maxExp = arch.primarySkillRange[1] * 0.65 + arch.otherSkillRange[1] * 0.35;
+    skillRatio = maxExp > minExp ? (weighted - minExp) / (maxExp - minExp) : 0.5;
+  }
+  skillRatio = clamp(skillRatio, 0, 1);
+
+  const feeNorm = clamp(skillRatio * 0.80 + rollFloat(state, 0, 1) * 0.20, 0, 1);
+  const salNorm = clamp(skillRatio * 0.80 + rollFloat(state, 0, 1) * 0.20, 0, 1);
+  const hireFee = roundToNearest(
+    arch.hireFeeRange[0] + feeNorm * (arch.hireFeeRange[1] - arch.hireFeeRange[0]),
+    1000
+  );
+  const monthlySalary = roundToNearest(
+    arch.salaryRange[0] + salNorm * (arch.salaryRange[1] - arch.salaryRange[0]),
+    500
+  );
   const seq = state.hr.nextCandidateSeq;
   state.hr.nextCandidateSeq += 1;
 
@@ -331,14 +375,16 @@ function defaultHumanEffectiveOutput(unit, deptId) {
 
 export function computeHumanBuildSpeed(state, deptId, getEffectiveOutput = null) {
   const data = getData(state);
-  let total = 0;
+  const humanOutputs = [];
   for (const unit of state.staff) {
     if (unit.kind !== 'human' || unit.targetRoom || unit.room !== deptId) continue;
-    total += getEffectiveOutput
-      ? getEffectiveOutput(state, unit, deptId, data)
-      : defaultHumanEffectiveOutput(unit, deptId);
+    humanOutputs.push(
+      getEffectiveOutput
+        ? getEffectiveOutput(state, unit, deptId, data)
+        : defaultHumanEffectiveOutput(unit, deptId)
+    );
   }
-  return round2(total);
+  return applyCrowdingCurve(humanOutputs);
 }
 
 export function getRoomOccupiedSlots(state, deptId, excludeUnitId = null) {
@@ -416,6 +462,7 @@ export function syncHumanDeploySlots(state, getEffectiveOutput = null) {
     const dept = state.departments[deptId];
     const slots = countStationedHumans(state, deptId);
     const buildSpeed = computeHumanBuildSpeed(state, deptId, getEffectiveOutput);
+    const hasCrisis = Boolean(dept.activeEvent);
     dept.maxConcurrentDeploys = slots;
     if (state.roomHumanMultipliers) {
       state.roomHumanMultipliers[deptId] = buildSpeed;
@@ -423,8 +470,21 @@ export function syncHumanDeploySlots(state, getEffectiveOutput = null) {
 
     dept.deployments.forEach((dep) => {
       const prevStatus = dep.status;
-      dep.currentSpeed = buildSpeed;
-      if (buildSpeed <= 0) {
+      if (hasCrisis) {
+        dep.currentSpeed = 0;
+        dep.status = 'paused';
+        dep.pausedReason = 'active_event';
+        if (prevStatus === 'deploying') {
+          events.push({
+            type: 'TECH_PAUSED',
+            departmentId: deptId,
+            nodeId: dep.nodeId,
+            shortName: dep.shortName,
+            reason: 'active_event',
+          });
+        }
+      } else if (buildSpeed <= 0) {
+        dep.currentSpeed = buildSpeed;
         dep.status = 'paused';
         dep.pausedReason = 'needs_human';
         if (prevStatus === 'deploying') {
@@ -437,6 +497,7 @@ export function syncHumanDeploySlots(state, getEffectiveOutput = null) {
           });
         }
       } else {
+        dep.currentSpeed = buildSpeed;
         dep.status = 'deploying';
         dep.pausedReason = null;
       }
@@ -758,6 +819,13 @@ export function createInitialState(rawData, options = {}) {
       cx: 0,
     },
 
+    roomCrowdingActive: {
+      dev: false,
+      sec: false,
+      infra: false,
+      cx: false,
+    },
+
     modifiers: {
       devRevenueMultiplier: 1.0,
       securityDrainBonus: 0,
@@ -770,7 +838,9 @@ export function createInitialState(rawData, options = {}) {
     departments,
     hr: {
       candidates: [],
-      refreshFee: data.candidates.refreshFee ?? HR_REFRESH_FEE,
+      refreshFee:
+        data.candidates?.refreshFeeSchedule?.[0] ?? data.candidates?.refreshFee ?? HR_REFRESH_FEE,
+      refreshesThisQuarter: 0,
       nextCandidateSeq: 1,
     },
     staff,
@@ -780,6 +850,7 @@ export function createInitialState(rawData, options = {}) {
     quarterlyResults: [],
     quarterlyDriftLog: [],
     missedQuarterStreak: 0,
+    missedQuartersTotal: 0,
     burnoutResignations: 0,
     reviewPickedRooms: [],
     activeInitiatives: [],
@@ -890,6 +961,7 @@ export function cloneState(state) {
 
   const next = {
     ...state,
+    missedQuartersTotal: state.missedQuartersTotal || 0,
     burnoutResignations: state.burnoutResignations || 0,
     treasury: {
       ...state.treasury,
@@ -906,10 +978,12 @@ export function cloneState(state) {
     roomMultipliers: state.roomMultipliers ? { ...state.roomMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
     roomHumanMultipliers: state.roomHumanMultipliers ? { ...state.roomHumanMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
     roomOccupancy: state.roomOccupancy ? { ...state.roomOccupancy } : { dev: 0, sec: 0, infra: 0, cx: 0 },
+    roomCrowdingActive: state.roomCrowdingActive ? { ...state.roomCrowdingActive } : { dev: false, sec: false, infra: false, cx: false },
     modifiers: { ...state.modifiers },
     departments,
     hr: {
       ...state.hr,
+      refreshesThisQuarter: state.hr?.refreshesThisQuarter || 0,
       candidates: (state.hr?.candidates || []).map((c) => ({
         ...c,
         skills: { ...c.skills },

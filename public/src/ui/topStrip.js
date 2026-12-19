@@ -22,7 +22,13 @@ export function formatMoney(n, { signed = false, compact = true } = {}) {
   const sign = n < 0 ? '-' : (signed && n > 0 ? '+' : '');
   if (compact) {
     if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2)}M`;
-    if (abs >= 1000) return `${sign}$${Math.round(abs / 1000)}k`;
+    if (abs >= 1000) {
+      if (abs < 20000 && abs % 1000 !== 0) {
+        const k = (abs / 1000).toFixed(1).replace(/\.0$/, '');
+        return `${sign}$${k}k`;
+      }
+      return `${sign}$${Math.round(abs / 1000)}k`;
+    }
   }
   return `${sign}$${abs.toLocaleString('en-US')}`;
 }

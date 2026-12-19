@@ -16,8 +16,8 @@
       "description": "Fast automated smoke checks improve product quality and keep releases from crashing customer apps.",
       "effects": {
         "productQualityMonthlyDelta": 1.5,
-        "devRevenueMultiplierDelta": 0.04,
-        "securityPostureMonthlyDelta": 0.5,
+        "devRevenueMultiplierDelta": 0.03,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 0.5,
         "customerTrustMonthlyDelta": 0.5
       },
@@ -38,8 +38,8 @@
       "description": "Pre-vetted system prompts boost pet polish and trim embarrassing hallucination drift.",
       "effects": {
         "productQualityMonthlyDelta": 2.0,
-        "devRevenueMultiplierDelta": 0.03,
-        "securityPostureMonthlyDelta": 1.0,
+        "devRevenueMultiplierDelta": 0.02,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 0.5
       },
@@ -60,8 +60,8 @@
       "description": "Cryptographic build provenance stops tampered SDKs from reaching prod. Requires Automated Pet Tests.",
       "effects": {
         "productQualityMonthlyDelta": 2.0,
-        "devRevenueMultiplierDelta": 0.05,
-        "securityPostureMonthlyDelta": 2.0,
+        "devRevenueMultiplierDelta": 0.03,
+        "securityPostureMonthlyDelta": 0.5,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 0
       },
@@ -82,8 +82,8 @@
       "description": "Automated red-prompt checks keep virtual pets from going rogue on release day. Requires Safe Prompt Library.",
       "effects": {
         "productQualityMonthlyDelta": 2.5,
-        "devRevenueMultiplierDelta": 0.07,
-        "securityPostureMonthlyDelta": 1.5,
+        "devRevenueMultiplierDelta": 0.05,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 1.0
       },
@@ -104,8 +104,8 @@
       "description": "Your own compact fine-tune delights fans and lifts revenue margin. Requires AI Eval & Guardrail Harness.",
       "effects": {
         "productQualityMonthlyDelta": 3.5,
-        "devRevenueMultiplierDelta": 0.14,
-        "securityPostureMonthlyDelta": 2.0,
+        "devRevenueMultiplierDelta": 0.08,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 1.0,
         "customerTrustMonthlyDelta": 1.5
       },
@@ -123,10 +123,10 @@
       "monthlyUpkeep": 1500,
       "deploySeconds": 128,
       "summary": "Ends shared passwords across the team.",
-      "description": "Central sign-on locks down admin dashboards and slashes simple account takeovers.",
+      "description": "Central sign-on locks down admin dashboards, slashes takeovers, and unlocks B2B accounts.",
       "effects": {
         "productQualityMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0,
+        "devRevenueMultiplierDelta": 0.03,
         "securityPostureMonthlyDelta": 2.0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 0.5
@@ -167,10 +167,10 @@
       "monthlyUpkeep": 3500,
       "deploySeconds": 128,
       "summary": "Traps breaches inside a single room.",
-      "description": "Microsegmentation walls staging off from production billing.",
+      "description": "Microsegmentation walls staging off from production billing and unlocks Fortune 500 deals.",
       "effects": {
         "productQualityMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0,
+        "devRevenueMultiplierDelta": 0.06,
         "securityPostureMonthlyDelta": 3.5,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 0
@@ -189,10 +189,10 @@
       "monthlyUpkeep": 2500,
       "deploySeconds": 128,
       "summary": "Blocks spoofed CFO wires & OAuth lures.",
-      "description": "Phishing-resistant hardware keys make fake login portals harmless. Requires Company SSO & App MFA.",
+      "description": "Phishing-resistant hardware keys block fake login portals and pass enterprise vendor reviews. Requires Company SSO & App MFA.",
       "effects": {
         "productQualityMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0,
+        "devRevenueMultiplierDelta": 0.04,
         "securityPostureMonthlyDelta": 3.0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 1.0
@@ -211,10 +211,10 @@
       "monthlyUpkeep": 4000,
       "deploySeconds": 128,
       "summary": "Auto-freezes rogue logins in seconds.",
-      "description": "Automated SOAR rules crush lateral spread while you sip espresso. Requires 24/7 Endpoint Alerts.",
+      "description": "Automated SOC2/ISO containment crushes lateral spread and boosts enterprise retention. Requires 24/7 Endpoint Alerts.",
       "effects": {
         "productQualityMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0,
+        "devRevenueMultiplierDelta": 0.05,
         "securityPostureMonthlyDelta": 4.5,
         "systemUptimeMonthlyDelta": 0.5,
         "customerTrustMonthlyDelta": 1.0
@@ -259,7 +259,7 @@
       "effects": {
         "productQualityMonthlyDelta": 0,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 0.5,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 2.0,
         "customerTrustMonthlyDelta": 0.5
       },
@@ -280,8 +280,8 @@
       "description": "Global anycast scrubbing stops scrapers and extortion floods cold.",
       "effects": {
         "productQualityMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 1.5,
+        "devRevenueMultiplierDelta": 0.02,
+        "securityPostureMonthlyDelta": 0.5,
         "systemUptimeMonthlyDelta": 2.5,
         "customerTrustMonthlyDelta": 0
       },
@@ -303,7 +303,7 @@
       "effects": {
         "productQualityMonthlyDelta": 0,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 2.0,
+        "securityPostureMonthlyDelta": 0.5,
         "systemUptimeMonthlyDelta": 2.0,
         "customerTrustMonthlyDelta": 0
       },
@@ -325,7 +325,7 @@
       "effects": {
         "productQualityMonthlyDelta": 0.5,
         "devRevenueMultiplierDelta": 0.05,
-        "securityPostureMonthlyDelta": 1.0,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 4.0,
         "customerTrustMonthlyDelta": 1.5
       },
@@ -369,7 +369,7 @@
       "effects": {
         "productQualityMonthlyDelta": 0,
         "devRevenueMultiplierDelta": 0,
-        "securityPostureMonthlyDelta": 0.5,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 2.5
       },
@@ -412,8 +412,8 @@
       "description": "Continuous compliance evidence calms board audits in one click.",
       "effects": {
         "productQualityMonthlyDelta": 0,
-        "devRevenueMultiplierDelta": 0.04,
-        "securityPostureMonthlyDelta": 1.5,
+        "devRevenueMultiplierDelta": 0.03,
+        "securityPostureMonthlyDelta": 0.5,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 2.5
       },
@@ -434,8 +434,8 @@
       "description": "White-glove support boosts retention and protects pricing power. Requires Fast Refund & Triage Macros.",
       "effects": {
         "productQualityMonthlyDelta": 0.5,
-        "devRevenueMultiplierDelta": 0.07,
-        "securityPostureMonthlyDelta": 0.5,
+        "devRevenueMultiplierDelta": 0.05,
+        "securityPostureMonthlyDelta": 0,
         "systemUptimeMonthlyDelta": 0,
         "customerTrustMonthlyDelta": 4.0
       },

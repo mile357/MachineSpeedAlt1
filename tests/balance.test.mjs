@@ -92,15 +92,35 @@ function manageActiveRooms(state) {
       s = dispatch(s, { type: 'MOVE_STAFF', staffId: h.id, targetRoom: target }).state;
     }
   }
-  // 2. If any room has an active event and speed < 0.8x, rush the best calm human
-  const urgentRoom = depts.find((d) => s.departments[d].activeEvent && (s.roomMultipliers[d] || 0) < 0.8);
+  // 2. If any room has an active event and speed < 1.0x, rush the best calm human
+  const urgentRoom = depts
+    .filter((d) => s.departments[d].activeEvent && (s.roomMultipliers[d] || 0) < 1.0)
+    .sort((a, b) => s.departments[b].activeEvent.workRemaining - s.departments[a].activeEvent.workRemaining)[0];
   if (urgentRoom) {
     const helper = humans
-      .filter((h) => !h.targetRoom && h.room !== urgentRoom && !s.departments[h.room]?.activeEvent && h.burnout < 60)
+      .filter((h) => !h.targetRoom && h.room !== urgentRoom && !s.departments[h.room]?.activeEvent && h.burnout < 60 && (s.roomOccupancy[h.room] > 1 || s.kpis[DEPT_TO_TRAIT[h.room]] >= 45))
       .sort((a, b) => (b.skills[urgentRoom] || 0) - (a.skills[urgentRoom] || 0))[0];
     if (helper) {
       s = dispatch(s, { type: 'MOVE_STAFF', staffId: helper.id, targetRoom: urgentRoom }).state;
       return s;
+    }
+  }
+  // 2b. Rescue any critically low room (< 38%) or slipping Customers (< 45%) from the healthiest calm room
+  const criticalRoom = depts
+    .filter((d) => !s.departments[d].activeEvent && (s.roomMultipliers[d] || 0) < 1.1 && (s.kpis[DEPT_TO_TRAIT[d]] < 38 || (d === 'cx' && s.kpis.customerTrust < 45)))
+    .sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+  if (criticalRoom) {
+    const donor = depts
+      .filter((d) => d !== criticalRoom && !s.departments[d].activeEvent && s.kpis[DEPT_TO_TRAIT[d]] >= 55 && (s.roomMultipliers[d] || 0) >= 0.7)
+      .sort((a, b) => s.kpis[DEPT_TO_TRAIT[b]] - s.kpis[DEPT_TO_TRAIT[a]])[0];
+    if (donor) {
+      const mover = humans
+        .filter((h) => !h.targetRoom && h.room === donor && h.burnout < 60)
+        .sort((a, b) => (b.skills[criticalRoom] || 0) - (a.skills[criticalRoom] || 0))[0];
+      if (mover) {
+        s = dispatch(s, { type: 'MOVE_STAFF', staffId: mover.id, targetRoom: criticalRoom }).state;
+        return s;
+      }
     }
   }
   // 3. Proactively rebalance surplus staff from strong rooms (>= 72% & not surging) to weakest room (< 50% or surging)
@@ -129,10 +149,10 @@ function playActiveRun(seed) {
   s = dispatch(s, { type: 'START_GAME' }).state;
   assert.equal(s.phase, 'kickoff');
 
-  // Kickoff: hire a Dev + CX human to pair/cover empty rooms + deploy 1 FetchBot Lite in CX + start 2 Q1 upgrades
+  // Kickoff: hire a Dev + CX human to cover empty rooms + deploy PromptPaw Pro in CX + start Q1 upgrades
   s = hireBestForRoom(s, 'dev', 60000);
   s = hireBestForRoom(s, 'cx', 60000);
-  s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+  s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'cx' }).state;
   s = tryPickQuarterlyUpgrades(s, ['sec_sso_mfa', 'infra_autoscale', 'dev_auto_tests'], 95000);
   s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
 

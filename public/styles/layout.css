@@ -381,13 +381,14 @@ button:focus-visible,
 .profile-decomm-btn {
   width: 100%;
   min-height: 24px;
+  padding: 4px 6px;
   border-radius: 6px;
   border: 1.5px solid var(--crimson-border);
   background: var(--crimson-bg);
   color: var(--crimson);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
-  line-height: 1.1;
+  line-height: 1.2;
 }
 
 .profile-decomm-btn:hover {
@@ -1640,6 +1641,7 @@ button:focus-visible,
 .report-stat-value { font-size: 28px; font-weight: 800; letter-spacing: -0.025em; color: var(--ink-primary); }
 .report-stat-sub { font-size: 11.5px; font-weight: 700; color: var(--emerald); }
 .report-burnout-note { font-size: 11px; font-weight: 800; color: var(--crimson); }
+.report-missed-note { font-size: 11px; font-weight: 800; color: var(--amber-text); }
 .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .report-panel { border: 1px solid var(--border-default); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .spend-row { display: grid; grid-template-columns: 102px 1fr 68px; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; }

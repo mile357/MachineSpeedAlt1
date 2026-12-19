@@ -7,10 +7,13 @@ import { assert, describe, test } from './assert.mjs';
 import {
   ALERT_TIMEOUT_SEC,
   BURNOUT_HEALTH_PENALTY,
+  HR_REFRESH_FEE_STEPS,
+  MISSED_QUARTER_HEALTH_PENALTY,
   MONTH12_MAX_ALERT_PROGRESS,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   ROOM_CAPACITY,
+  ROOM_CROWDING_WEIGHTS,
   TRANSIT_BURNOUT_CAP,
   UPGRADE_QUARTER_WORK,
   createGame,
@@ -26,17 +29,21 @@ import {
   SKILL_MIN,
   STARTING_CASH,
   TRAIT_SCALE_PER_MONTH,
+  applyCrowdingCurve,
   cloneState,
+  generateCandidate,
   getData,
   planIncidentSchedule,
   planPoachingSchedule,
 } from '../public/src/engine/state.js';
 import { createRng } from '../public/src/engine/rng.js';
 import {
+  applyQuarterlyAgentDrift,
   computeFinalValuation,
   computeHealthMultiplier,
   computeWeightedHealthMultiplier,
   getLowSecurityMonthlyDrag,
+  getProductFactor,
   getSecurityIncidentMultiplier,
 } from '../public/src/engine/economics.js';
 import { getBurnoutFactor } from '../public/src/engine/staff.js';
@@ -186,16 +193,16 @@ describe('proportional room traits (1.0x flat, >1.0x up, <1.0x down) & AI bots',
     // Deploy AI agent into empty Product/Dev room (0 humans there!)
     const depRes = dispatch(s, {
       type: 'DEPLOY_AGENT',
-      modelId: 'agent_copilot_pro', // baseSkill 0.28, aiRiskPerMonth 1.8
+      modelId: 'agent_copilot_pro', // baseSkill 0.55, aiRiskPerMonth 1.4
       targetRoom: 'dev',
     });
     s = depRes.state;
     const bot = s.staff.find((u) => u.kind === 'agent');
     assert.ok(bot);
     assert.equal(bot.room, 'dev', 'During kickoff, agent places immediately');
-    assert.equal(s.roomMultipliers.dev, 0.28, 'AI Agent must NOT be clamped to 0.5 (SKILL_MIN=0.15)');
+    assert.equal(s.roomMultipliers.dev, 0.55, 'AI Agent reports exact baseSkill (0.55x)');
     assert.equal(s.roomHumanMultipliers.dev, 0, 'AI Agent must NEVER contribute to Human upgrade build speed');
-    assert.ok(s.kpiRates.productQuality < 0, '0.28x AI Agent alone holds Product below 1.0x break-even');
+    assert.ok(s.kpiRates.productQuality < 0, '0.55x AI Agent alone holds Product below 1.0x break-even');
 
     // Queue upgrade in dev -> must be paused (needs_human) despite AI agent in room!
     const buyRes = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
@@ -366,7 +373,7 @@ describe('economics, revenue factors, burnout & defeat invariants', () => {
     s3.monthProgress = 0.99;
     s3.missedQuarterStreak = 1;
     s3.plannedIncidentMonths.forEach((p) => { p.triggered = true; });
-    s3.quarterlyResults = [{ quarter: 1, targetProfit: 68000, actualProfit: 10000, missed: true }];
+    s3.quarterlyResults = [{ quarter: 1, targetProfit: 60000, actualProfit: 10000, missed: true }];
     s3.boardHistory = [
       { month: 4, quarter: 2, targetProfit: 54000, actualProfit: -10000, missedTarget: true },
       { month: 5, quarter: 2, targetProfit: 76000, actualProfit: -10000, missedTarget: true },
@@ -661,11 +668,11 @@ describe('iteration 3: scarcity, surges, escalating cadence & talent attrition',
       assert.inRange(v, 40, 60);
     }
 
-    // Verify off-role human (<0.5x) and FetchBot Lite (0.20x) are NOT clamped to 0.5
+    // Verify off-role human (<0.5x) and FetchBot Lite (0.35x) are NOT clamped to 0.5
     const alice = a1.staff.find((u) => u.id === 'st_1');
     assert.inRange(alice.skills.cx, 0.35, 0.50);
     const sBot = dispatch(a1, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
-    assert.equal(sBot.roomMultipliers.cx, 0.20, 'FetchBot Lite must report exact 0.20x');
+    assert.equal(sBot.roomMultipliers.cx, 0.35, 'FetchBot Lite must report exact 0.35x');
     assert.equal(sBot.roomMultipliers.sec, alice.skills.sec, 'Alice reports exact sub-1.0x home skill');
   });
 
@@ -1554,5 +1561,303 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
       18000,
       'Security=0% must subtract $18,000/mo monthlySecurityDrag from netMonthlyCashFlow'
     );
+  });
+});
+
+describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused builds, correlated HR & missed-quarter penalty', () => {
+  test('bot 4-tier curve, 1-month decommission wind-down fee, and SKILL_MIN drift floor (no upward bounce)', () => {
+    const expectedSkills = {
+      agent_intern_bot: 0.35,
+      agent_copilot_pro: 0.55,
+      agent_turbo_swarm: 0.80,
+      agent_frontier_oracle: 1.10,
+    };
+    const models = DATA.agents.models;
+    assert.equal(models.length, 4);
+    for (const m of models) {
+      assert.equal(m.baseSkill, expectedSkills[m.id], `Unexpected baseSkill for ${m.id}`);
+    }
+
+    // Compressed ProductFactor bounds [0.75, 1.35]
+    assert.equal(getProductFactor(0), 0.75);
+    assert.equal(getProductFactor(100), 1.35);
+
+    // Decommission charges 1-month compute fee from cash & monthActualProfit (NOT monthOperatingProfit)
+    let s = createGame(DATA, { seed: 6101, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: 'cx' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    const bot = s.staff.find((u) => u.kind === 'agent');
+    const fee = bot.monthlyCompute;
+    assert.equal(fee, 6500);
+    const cashBefore = s.treasury.cash;
+    const opBefore = s.treasury.monthOperatingProfit;
+    const actualBefore = s.treasury.monthActualProfit;
+    const computeSpendBefore = s.treasury.cumulativeSpend.agentCompute;
+
+    const decRes = dispatch(s, { type: 'DECOMMISSION_AGENT', agentId: bot.id });
+    s = decRes.state;
+    const decEvt = decRes.events.find((e) => e.type === 'AGENT_DECOMMISSIONED');
+    assert.ok(decEvt);
+    assert.equal(decEvt.terminationFee, fee);
+    assert.equal(s.treasury.cash, cashBefore - fee, 'Termination fee must deduct from cash');
+    assert.equal(s.treasury.monthOperatingProfit, opBefore, 'Termination fee must NOT reduce monthOperatingProfit');
+    assert.equal(s.treasury.monthActualProfit, actualBefore - fee, 'Termination fee must hit monthActualProfit');
+    assert.equal(s.treasury.cumulativeSpend.agentCompute, computeSpendBefore + fee);
+
+    // Bot at SKILL_MIN (0.15) receiving negative drift stays at 0.15 (never bounces upward!)
+    let sFloor = createGame(DATA, { seed: 6102, startPhase: 'running' });
+    sFloor.month = 4;
+    sFloor.quarter = 2;
+    sFloor.staff = [
+      {
+        id: 'ag_floor',
+        kind: 'agent',
+        modelId: 'agent_intern_bot',
+        name: 'FloorBot',
+        initials: 'AI',
+        room: 'cx',
+        stationIndex: 0,
+        originRoom: null,
+        originStationIndex: null,
+        targetRoom: null,
+        targetStationIndex: null,
+        transitProgress: 0,
+        transitDurationSec: 1.5,
+        queuedWhilePaused: false,
+        departedFromDoor: false,
+        skill: SKILL_MIN,
+        aiRiskPerMonth: 1.2,
+        driftMin: -0.25,
+        driftMax: -0.05,
+        lastDriftDelta: 0,
+        burnout: 0,
+        monthlyCompute: 2500,
+        monthlySalary: 2500,
+        hiredMonth: 1,
+      },
+    ];
+    const driftEvents = applyQuarterlyAgentDrift(sFloor);
+    assert.equal(driftEvents.length, 1);
+    assert.equal(driftEvents[0].newSkill, SKILL_MIN, 'Bot at SKILL_MIN drifting negative must remain at SKILL_MIN');
+    assert.equal(driftEvents[0].delta, 0);
+    assert.equal(sFloor.staff[0].skill, SKILL_MIN);
+  });
+
+  test('room crowding applies [1, 1, 0.80, 0.65, 0.50, 0.40] sorted descending across roomMultipliers & crowding flag', () => {
+    assert.deepEqual(ROOM_CROWDING_WEIGHTS, [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]);
+    assert.equal(applyCrowdingCurve([1.0, 1.0]), 2.0);
+    assert.equal(applyCrowdingCurve([1.0, 1.0, 1.0]), 2.8);
+    assert.equal(applyCrowdingCurve([0.4, 1.0, 1.0]), 2.32, 'Weak unit must be weighted 0.80, never penalizing 1.0 leads');
+    assert.equal(applyCrowdingCurve([1, 1, 1, 1, 1, 1]), 4.35);
+
+    const makeHuman = (id, idx, skill) => ({
+      id,
+      kind: 'human',
+      name: id,
+      initials: id.slice(0, 2).toUpperCase(),
+      role: 'dev',
+      room: 'dev',
+      stationIndex: idx,
+      originRoom: null,
+      originStationIndex: null,
+      targetRoom: null,
+      targetStationIndex: null,
+      transitProgress: 0,
+      transitDurationSec: 2,
+      queuedWhilePaused: false,
+      departedFromDoor: false,
+      skills: { dev: skill, sec: 0.4, infra: 0.4, cx: 0.4 },
+      initialSkills: { dev: skill, sec: 0.4, infra: 0.4, cx: 0.4 },
+      burnout: 0,
+      monthlySalary: 12000,
+      hiredMonth: 1,
+    });
+
+    // 2 units -> no crowding
+    let s2 = createGame(DATA, { seed: 6103, startPhase: 'kickoff' });
+    s2.staff = [makeHuman('h1', 0, 1.0), makeHuman('h2', 1, 1.0)];
+    s2 = dispatch(s2, { type: 'START_QUARTER', speed: 1 }).state;
+    assert.equal(s2.roomMultipliers.dev, 2.0);
+    assert.equal(s2.roomHumanMultipliers.dev, 2.0);
+    assert.equal(s2.roomCrowdingActive.dev, false);
+
+    // 3 units (weak unit added first in array!) -> 1.0*1 + 1.0*1 + 0.5*0.80 = 2.40, crowding active
+    let s3 = createGame(DATA, { seed: 6103, startPhase: 'kickoff' });
+    s3.staff = [makeHuman('h_weak', 0, 0.5), makeHuman('h1', 1, 1.0), makeHuman('h2', 2, 1.0)];
+    s3 = dispatch(s3, { type: 'START_QUARTER', speed: 1 }).state;
+    assert.equal(s3.roomMultipliers.dev, 2.4);
+    assert.equal(s3.roomHumanMultipliers.dev, 2.4);
+    assert.equal(s3.roomCrowdingActive.dev, true);
+
+    // 6 units at 1.0x -> 1 + 1 + 0.8 + 0.65 + 0.5 + 0.4 = 4.35
+    let s6 = createGame(DATA, { seed: 6103, startPhase: 'kickoff' });
+    s6.staff = Array.from({ length: 6 }, (_, i) => makeHuman(`h${i}`, i, 1.0));
+    s6 = dispatch(s6, { type: 'START_QUARTER', speed: 1 }).state;
+    assert.equal(s6.roomMultipliers.dev, 4.35);
+    assert.equal(s6.roomHumanMultipliers.dev, 4.35);
+    assert.equal(s6.roomCrowdingActive.dev, true);
+  });
+
+  test('active room crisis pauses upgrade construction (pausedReason: active_event) and resumes when cleared', () => {
+    let s = createGame(DATA, { seed: 6104, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+
+    // Build cleanly for 5s
+    s = step(s, 5.0).state;
+    const progressBeforeCrisis = s.departments.sec.deployments[0].progressSec;
+    assert.ok(progressBeforeCrisis > 0, 'Upgrade should build before crisis hits');
+
+    // Inject active room crisis in sec
+    s.departments.sec.activeEvent = {
+      id: 'evt_pause_test',
+      incidentId: 'inc_pause_test',
+      title: 'Live Breach',
+      room: 'sec',
+      workRemaining: 3.0,
+      workTotal: 3.0,
+      currentSpeed: 0.78,
+      drainPerMonth: { securityPosture: -8 },
+      resolutionMemo: 'Cleared!',
+    };
+
+    // During crisis, progress freezes and pausedReason === 'active_event'
+    s = step(s, 2.0).state;
+    const depDuring = s.departments.sec.deployments[0];
+    assert.equal(depDuring.status, 'paused');
+    assert.equal(depDuring.pausedReason, 'active_event');
+    assert.equal(depDuring.currentSpeed, 0);
+    assert.equal(depDuring.progressSec, progressBeforeCrisis, 'Upgrade progress must stay frozen while room crisis is active');
+
+    // Clear the crisis and verify upgrade resumes building automatically
+    const rAfter = step(s, 6.0);
+    s = rAfter.state;
+    assert.equal(s.departments.sec.activeEvent, null, 'Crisis should have cleared');
+    const depAfter = s.departments.sec.deployments[0];
+    assert.equal(depAfter.status, 'deploying');
+    assert.equal(depAfter.pausedReason, null);
+    assert.ok(depAfter.progressSec > progressBeforeCrisis, 'Upgrade must resume building once crisis clears');
+  });
+
+  test('correlated HR pricing (top-half skill costs more) and escalating refresh fees reset on quarter rollover', () => {
+    assert.deepEqual(HR_REFRESH_FEE_STEPS, [10000, 20000, 35000, 50000]);
+
+    // 1. Sample 30 generated specialists & check top-half skill vs bottom-half salary/hireFee
+    const sGen = createGame(DATA, { seed: 6105, startPhase: 'kickoff' });
+    const data = getData(sGen);
+    const pool = [];
+    for (let i = 0; i < 30; i += 1) {
+      const c = generateCandidate(sGen, data);
+      let skillScore;
+      if (c.primaryRole === 'generalist') {
+        const vals = Object.values(c.skills);
+        skillScore = vals.reduce((a, b) => a + b, 0) / vals.length;
+      } else {
+        const primary = c.skills[c.primaryRole] || 0;
+        const others = Object.entries(c.skills)
+          .filter(([k]) => k !== c.primaryRole)
+          .map(([, v]) => v);
+        skillScore = primary * 0.65 + (others.reduce((a, b) => a + b, 0) / others.length) * 0.35;
+      }
+      pool.push({ c, skillScore });
+    }
+    const specialists = pool.filter((p) => p.c.primaryRole !== 'generalist').sort((a, b) => a.skillScore - b.skillScore);
+    const half = Math.floor(specialists.length / 2);
+    const avg = (arr, fn) => arr.reduce((sum, x) => sum + fn(x), 0) / arr.length;
+    const lowSal = avg(specialists.slice(0, half), (p) => p.c.monthlySalary);
+    const highSal = avg(specialists.slice(specialists.length - half), (p) => p.c.monthlySalary);
+    const lowFee = avg(specialists.slice(0, half), (p) => p.c.hireFee);
+    const highFee = avg(specialists.slice(specialists.length - half), (p) => p.c.hireFee);
+    assert.ok(highSal > lowSal, `Expected top-half avg salary (${highSal}) > bottom-half (${lowSal})`);
+    assert.ok(highFee > lowFee, `Expected top-half avg hireFee (${highFee}) > bottom-half (${lowFee})`);
+
+    // 2. Refresh fee escalates $10k -> $20k -> $35k -> $50k and resets to $10k on quarter rollover
+    let s = createGame(DATA, { seed: 6106, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s.treasury.cash = 500000;
+    assert.equal(s.hr.refreshFee, 10000);
+    assert.equal(s.hr.refreshesThisQuarter, 0);
+
+    for (const [idx, expectedFee] of HR_REFRESH_FEE_STEPS.entries()) {
+      const cashBefore = s.treasury.cash;
+      const res = dispatch(s, { type: 'REFRESH_CANDIDATES' });
+      s = res.state;
+      const ev = res.events.find((e) => e.type === 'CANDIDATES_REFRESHED');
+      assert.equal(ev.fee, expectedFee, `Refresh #${idx + 1} should charge ${expectedFee}`);
+      assert.equal(s.treasury.cash, cashBefore - expectedFee);
+      assert.equal(s.hr.refreshesThisQuarter, idx + 1);
+      const nextExpected = HR_REFRESH_FEE_STEPS[Math.min(idx + 1, HR_REFRESH_FEE_STEPS.length - 1)];
+      assert.equal(s.hr.refreshFee, nextExpected);
+    }
+
+    // Extra refresh caps at $50k
+    const capRes = dispatch(s, { type: 'REFRESH_CANDIDATES' });
+    s = capRes.state;
+    assert.equal(capRes.events.find((e) => e.type === 'CANDIDATES_REFRESHED').fee, 50000);
+
+    // Quarter rollover resets refreshFee back to $10k and refreshesThisQuarter to 0
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s.month = 3;
+    s.quarter = 1;
+    s.monthProgress = 0.99;
+    s.boardHistory = [
+      { month: 1, quarter: 1, targetProfit: 16000, actualProfit: 40000, operatingProfit: 40000, missedTarget: false },
+      { month: 2, quarter: 1, targetProfit: 20000, actualProfit: 40000, operatingProfit: 40000, missedTarget: false },
+    ];
+    s.treasury.monthActualProfit = 40000;
+    s.treasury.monthOperatingProfit = 40000;
+    s = step(s, 2.0).state;
+    assert.equal(s.phase, 'quarterly_review');
+    assert.equal(s.hr.refreshesThisQuarter, 0);
+    assert.equal(s.hr.refreshFee, 10000);
+  });
+
+  test('missing Q1 increments missedQuartersTotal and applies -0.06x health penalty even after hitting Q2-Q4', () => {
+    assert.equal(MISSED_QUARTER_HEALTH_PENALTY, 0.06);
+
+    let s = createGame(DATA, { seed: 6107, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s.treasury.cash = 500000;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s.month = 3;
+    s.quarter = 1;
+    s.monthProgress = 0.99;
+    s.boardHistory = [
+      { month: 1, quarter: 1, targetProfit: 16000, actualProfit: 5000, operatingProfit: 5000, missedTarget: true },
+      { month: 2, quarter: 1, targetProfit: 20000, actualProfit: 5000, operatingProfit: 5000, missedTarget: true },
+    ];
+    s.treasury.monthActualProfit = 5000;
+    s.treasury.monthOperatingProfit = 5000;
+    s = step(s, 2.0).state;
+    assert.equal(s.phase, 'quarterly_review');
+    assert.equal(s.missedQuartersTotal, 1);
+
+    // Hit Q2-Q4 with identical KPIs and compare penalty directly
+    const withMiss = cloneState(s);
+    withMiss.phase = 'victory';
+    withMiss.kpis = { productQuality: 85, securityPosture: 85, systemUptime: 85, customerTrust: 85 };
+    withMiss.quarterlyResults = [
+      { quarter: 1, kpis: { ...withMiss.kpis } },
+      { quarter: 2, kpis: { ...withMiss.kpis } },
+      { quarter: 3, kpis: { ...withMiss.kpis } },
+      { quarter: 4, kpis: { ...withMiss.kpis } },
+    ];
+    const withoutMiss = cloneState(withMiss);
+    withoutMiss.missedQuartersTotal = 0;
+
+    assert.closeTo(
+      computeWeightedHealthMultiplier(withoutMiss) - computeWeightedHealthMultiplier(withMiss),
+      MISSED_QUARTER_HEALTH_PENALTY,
+      0.001,
+      'One missed quarter must reduce weighted healthMultiplier by 0.06x'
+    );
+    assert.equal(getRunSummary(withMiss).missedQuartersTotal, 1);
+    assert.equal(getRunSummary(withMiss).missedQuarterPenalty, 0.06);
   });
 });

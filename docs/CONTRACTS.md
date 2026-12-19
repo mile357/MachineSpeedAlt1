@@ -3,6 +3,13 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Gameplay Refinements Iteration 6 (2026-12-19 — Adversarial Hardening Pass 2: Core Economic Balance)**:
+> 1. **4-Tier AI Bot Economics, Wind-Down Fee & `SKILL_MIN` Floor Fix**: Rebalanced `agents.json` across `0.35×..1.10×` (`$10k/$2.5k` to `$45k/$8.5k`, Security drag `0.8..3.2/mo`). `DECOMMISSION_AGENT` charges a 1-month compute termination fee against `cash`, `monthActualProfit` (NOT `monthOperatingProfit`), and `agentCompute` spend. Fixed quarterly drift bounce bug so a bot already at `SKILL_MIN (0.15)` receiving negative drift stays cleanly at `0.15`.
+> 2. **Room Crowding Diminishing Returns (`ROOM_CROWDING_WEIGHTS`)**: `applyCrowdingCurve` sorts stationed room outputs descending and applies `[1.0, 1.0, 0.80, 0.65, 0.50, 0.40]` so adding a weaker unit never hurts the strongest lead. Applies uniformly to `roomMultipliers`, `roomHumanMultipliers`, and active-event clearance speed; `state.roomCrowdingActive[dept]` flags rooms with `>= 3` stationed units.
+> 3. **Crisis-Paused Upgrade Construction**: Active room crises (`dept.activeEvent`) pause upgrade construction (`status: 'paused'`, `pausedReason: 'active_event'`, `currentSpeed: 0`, `progressSec` frozen) until cleared, resuming automatically when the crisis resolves.
+> 4. **Correlated HR Pricing, Balanced Archetypes & Escalating Refresh Fee**: Expanded `candidates.json` to 10 archetypes (2 each for `dev`, `sec`, `infra`, `cx`, `generalist`). Candidate `hireFee` and `monthlySalary` correlate 80/20 with normalized skill (generalists averaged; specialists 65/35 weighted). `REFRESH_CANDIDATES` escalates along `HR_REFRESH_FEE_STEPS` (`$10k → $20k → $35k → $50k`) via `hr.refreshesThisQuarter`, resetting to `$10k` at each quarter rollover.
+> 5. **Missed-Quarter Health Penalty & Calibrated FY26 Targets**: Every missed quarter increments `state.missedQuartersTotal` and permanently subtracts `0.06×` (`MISSED_QUARTER_HEALTH_PENALTY`) from `computeWeightedHealthMultiplier`. Compressed `ProductFactor` to `0.75..1.35`, gave Security capex upgrades meaningful enterprise revenue payoffs (`+18%` total across 4 upgrades), trimmed leaked non-Security `securityPostureMonthlyDelta` to `+2.0` total, and calibrated FY26 profit targets to `$60k/$90k/$108k/$195k`.
+>
 > **Gameplay Refinements Iteration 5 (2026-12-19 — Adversarial Hardening Pass 1: Valuation Integrity, Burnout & Staffing Guardrails, Alert Settlement & Live Security Mechanics)**:
 > 1. **Valuation Integrity (H2 Run-Rate & Multi-Quarter Weighted Health)**: `annualizedRunRateProfit` averages H2 (`month 7..12`) `operatingProfit` (isolating one-time incident losses, retention bonuses, and burnout severance from the run-rate multiplier while still hitting `endingCash` at `1×`). `computeWeightedHealthMultiplier` weights quarterly KPIs (`Q1 15%`, `Q2 20%`, `Q3 25%`, `Q4 40%`) and subtracts `0.08×` per burnout resignation (`BURNOUT_HEALTH_PENALTY`), preventing Q1–Q2 tank-and-recover exploits.
 > 2. **Hallway Death March Blocked & Burnout Resignation Penalties**: Transit burnout caps at `75%` (`TRANSIT_BURNOUT_CAP`) and never triggers resignation. Crisis-room burnout resignation at `100%` charges 1 month's salary severance (`cash`, `monthActualProfit`, `hrFees` — not `monthOperatingProfit`), deals `-6` Customer Trust and `-6` room trait (`-4` Product if `cx`), increments `state.burnoutResignations`, and cuts final `healthMultiplier` by `0.08×`.
@@ -96,7 +103,7 @@ type SpeedSetting = 0 | 1 | 2;
 
 | `RoomId` | Friendly Label | Type | 1-to-1 Trait (`0..100`, Higher is Better) | Start | Role in Profit & Valuation |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `'dev'` | Product / Dev | Operating | `productQuality` *(Product)* | `40..60` *(seeded)* | Directly scales Revenue (`0.70×..1.60×`) + 25% of Valuation Health |
+| `'dev'` | Product / Dev | Operating | `productQuality` *(Product)* | `40..60` *(seeded)* | Directly scales Revenue (`0.75×..1.35×`) + 25% of Valuation Health |
 | `'sec'` | Security | Operating | `securityPosture` *(Security)* | `40..60` *(seeded)* | Incident resilience + 25% of Valuation Health (AI Bots apply visible drag) |
 | `'infra'` | Servers & Cloud | Operating | `systemUptime` *(Uptime)* | `40..60` *(seeded)* | Directly scales Revenue (`0.60×..1.00×`) + 25% of Valuation Health |
 | `'cx'` | Help Desk | Operating | `customerTrust` *(Customers)* | `40..60` *(seeded)* | Directly scales Revenue (`0.55×..1.00×`) + 25% of Valuation Health (`0%` = Defeat) |
@@ -120,10 +127,13 @@ type SpeedSetting = 0 | 1 | 2;
 - `SKILL_MIN = 0.15`, `SKILL_MAX = 2.0`.
 - `HR_CANDIDATE_COUNT = 3`.
 - `HR_REFRESH_FEE = 10000`.
+- `HR_REFRESH_FEE_STEPS = [10000, 20000, 35000, 50000]` (escalates per `REFRESH_CANDIDATES` within a quarter; resets to `$10k` at quarter rollover).
 - `MAX_INCIDENTS_PER_RUN = 14` (escalating deterministic schedule: `Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` drawn from the 20-incident quarter-matched pool; plus up to 1 deterministic Talent Poaching alert per quarter in Q2–Q4).
 - `ROOM_CAPACITY = 6` (maximum combined Humans + AI Agents per operating room `dev`/`sec`/`infra`/`cx`, including inbound units in transit).
+- `ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]` (diminishing returns sorted descending by unit output so adding a weaker unit never penalizes a stronger lead).
 - `TRANSIT_BURNOUT_CAP = 75` (hallway transit burnout cap; reversing in transit never resigns a unit).
 - `BURNOUT_HEALTH_PENALTY = 0.08` (permanent `healthMultiplier` confidence penalty per burnout resignation).
+- `MISSED_QUARTER_HEALTH_PENALTY = 0.06` (permanent `healthMultiplier` penalty per missed quarter tracked in `missedQuartersTotal`).
 - `UPGRADE_STAFFING_THRESHOLD = 0.5` (minimum room multiplier for `100%` passive monthly upgrade bonuses).
 - `LOW_SECURITY_TRUST_THRESHOLD = 40` (below this Security score, Customer Trust bleeds `(40 - sec) * 0.15` pts/mo, up to `-6.0/mo`).
 - `LOW_SECURITY_DRAG_THRESHOLD = 20` (below this Security score, low-Security cash drag ramps linearly up to `LOW_SECURITY_MAX_MONTHLY_DRAG`).
@@ -225,6 +235,13 @@ type SpeedSetting = 0 | 1 | 2;
     cx: 0
   },
 
+  roomCrowdingActive: {             // True when >= 3 stationed units occupy the room (triggers diminishing returns)
+    dev: false,
+    sec: false,
+    infra: false,
+    cx: false
+  },
+
   modifiers: {
     devRevenueMultiplier: 1.0,      // Permanent upgrade revenue multiplier bonus (1.0 + sum of upgrade bonuses)
     securityDrainBonus: 0,
@@ -243,7 +260,8 @@ type SpeedSetting = 0 | 1 | 2;
 
   hr: {
     candidates: [],                 // ALWAYS length 3 (HR_CANDIDATE_COUNT)
-    refreshFee: 10000,
+    refreshFee: 10000,              // Active fee from HR_REFRESH_FEE_STEPS / refreshFeeSchedule
+    refreshesThisQuarter: 0,        // Resets to 0 at quarter rollover
     nextCandidateSeq: 4
   },
 
@@ -274,6 +292,7 @@ type SpeedSetting = 0 | 1 | 2;
   ],
   quarterlyDriftLog: [],
   missedQuarterStreak: 0,
+  missedQuartersTotal: 0,           // Cumulative missed quarters (each applies -0.06x healthMultiplier)
   burnoutResignations: 0,           // Count of humans lost to 100% crisis-room burnout (each applies -0.08x healthMultiplier)
   reviewPickedRooms: [],            // Dept IDs that already selected an upgrade in the current kickoff/review
 
@@ -320,7 +339,7 @@ type SpeedSetting = 0 | 1 | 2;
       totalSec: 128,                // UPGRADE_QUARTER_WORK (finishes right before next quarter at 1.0x)
       currentSpeed: 1.5,            // combined Human multiplier in this room
       status: 'deploying' | 'paused',
-      pausedReason: null | 'needs_human'
+      pausedReason: null | 'needs_human' | 'active_event'
     }
   ],
   maxConcurrentDeploys: 1,          // derived = count of stationed humans (>0 means can advance)
@@ -336,10 +355,11 @@ type SpeedSetting = 0 | 1 | 2;
 **Quarterly Upgrade & Human Build-Speed Rules**:
 - Upgrades can **only** be selected during `'kickoff'` or `'quarterly_review'` (`BUY_TECH` outside those phases returns `ACTION_REJECTED` with `code: 'REVIEW_ONLY'`).
 - A room can have **at most 1 active upgrade** (`deployments.length === 0`). If a room's previous upgrade has not finished by the next Quarterly Review, it continues building into the next quarter and that room cannot start a second upgrade (`code: 'UPGRADE_IN_PROGRESS'`).
-- Only **non-transiting Humans** stationed in `deptId` contribute to upgrade build speed:
-  - `buildSpeed = Sum(getEffectiveRoomOutput(human, deptId))`
+- Only **non-transiting Humans** stationed in `deptId` contribute to upgrade build speed (through `applyCrowdingCurve`):
+  - `buildSpeed = applyCrowdingCurve(humanOutputs)`
   - **AI Agents (`kind === 'agent'`) NEVER contribute to upgrade build speed.**
-  - If `buildSpeed <= 0`, the upgrade pauses (`status: 'paused', pausedReason: 'needs_human'`).
+  - If `dept.activeEvent` is non-null, construction pauses immediately (`status: 'paused', pausedReason: 'active_event', currentSpeed: 0`, `progressSec` frozen) until the room crisis is cleared.
+  - Otherwise if `buildSpeed <= 0`, the upgrade pauses (`status: 'paused', pausedReason: 'needs_human'`).
   - Otherwise `progressSec += dt * buildSpeed`. At `1.0×`, `128` work-seconds finishes right before the `135s` quarter boundary; at `1.2× + 0.8× = 2.0×`, it finishes in `64s`!
 - When `progressSec >= totalSec`, the upgrade moves into `capexOwned`, permanently applies its passive buffs & unlocks its `✦ Blue Option`, and logs a memo.
 
@@ -348,7 +368,7 @@ type SpeedSetting = 0 | 1 | 2;
 ## 3. Core Economic, Trait Rate & Valuation Equations
 
 ```text
-ProductFactor = clamp(0.70 + 0.90 * (productQuality / 100), 0.70, 1.60)
+ProductFactor = clamp(0.75 + 0.60 * (productQuality / 100), 0.75, 1.35)
 UptimeFactor  = clamp(0.60 + 0.40 * (systemUptime / 100), 0.60, 1.00)
 TrustFactor   = clamp(0.55 + 0.45 * (customerTrust / 100), 0.55, 1.00)
 UpgradeBonus  = clamp(modifiers.devRevenueMultiplier, 0.50, 3.00)
@@ -386,14 +406,16 @@ ActiveHazardDrain    = Sum(activeHazards.perSecDrain.cash)
   - `planIncidentSchedule` and `planPoachingSchedule` clamp Month-12 `triggerProgress <= 0.48` (`single: [0.14, 0.48]`, `double: [0.12, 0.24] & [0.34, 0.48]`, `poaching: [0.15, 0.45]`).
   - At Month-12 completion, `resolveAllPendingAlertsAsExpired` auto-executes all remaining `pendingAlerts` via `isWorstDefault` and re-checks immediate defeat conditions before recording final profit, `quarterRecord`, and `finalizeVictory()`.
 - **Human Skill Growth**: Every month, each human working inside an operating room gains `+0.08` (scaled by `dt / monthDurationSec`) to `human.skills[room]`, clamped to `[0.15, 2.0]`.
+- **Room Crowding Diminishing Returns**:
+  - `applyCrowdingCurve(outputs)` filters finite positive outputs, sorts descending, and multiplies each index by `ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`. Adding a weaker unit never reduces the strongest lead's contribution. Applied uniformly to `roomMultipliers`, `roomHumanMultipliers`, and active-event clearance speed (`computeRoomSpeed`).
 - **Quarterly AI Agent Skill Drift** (at start of Q2, Q3, Q4 — months `4, 7, 10`):
-  - Deterministic PRNG swing in `[driftMin, driftMax]` (min magnitude `0.04`), clamped to `[0.15, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
+  - Deterministic PRNG swing in `[driftMin, driftMax]` (min magnitude `0.04`, only nudging when not already at the boundary in `delta`'s direction so a bot at `SKILL_MIN = 0.15` receiving negative drift stays at `0.15`), clamped to `[0.15, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
 - **Victory Valuation Formula** (end of Month 12, anti-exploit):
   ```text
   QuarterlyHealth(kpis)   = clamp(0.5 + ((P + S + U + C) / 400) * 1.3, 0.5, 1.8)
   WeightedBaseHealth      = weighted average of QuarterlyHealth across Q1 (0.15), Q2 (0.20), Q3 (0.25), Q4 (0.40)
                             (falls back to current state.kpis if quarterlyResults is empty)
-  HealthMultiplier        = clamp(WeightedBaseHealth - burnoutResignations * 0.08, 0.5, 1.8)
+  HealthMultiplier        = clamp(WeightedBaseHealth - burnoutResignations * 0.08 - missedQuartersTotal * 0.06, 0.5, 1.8)
   AnnualizedRunRateProfit = H2 (months 7..12) average operatingProfit * 12  (fallback: M12 profit * 12 if <2 H2 entries)
   FinalValuation          = Math.round(endingCash + Math.max(0, AnnualizedRunRateProfit) * HealthMultiplier)
   ```
@@ -412,15 +434,18 @@ export const UPGRADE_QUARTER_WORK = 128;
 export const ALERT_TIMEOUT_SEC = 20;
 export const OVERDRAFT_LIMIT = -50000;
 export const ROOM_CAPACITY = 6;
+export const ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40];
 export const TRANSIT_BURNOUT_CAP = 75;
 export const BURNOUT_HEALTH_PENALTY = 0.08;
+export const MISSED_QUARTER_HEALTH_PENALTY = 0.06;
+export const HR_REFRESH_FEE_STEPS = [10000, 20000, 35000, 50000];
 export const MONTH12_MAX_ALERT_PROGRESS = 0.48;
 
 export function createGame(data, options = {})
 export function step(state, dtSeconds)
 export function dispatch(state, action)
 export function getPreview(state, action)
-export function getRunSummary(state) // includes annualizedRunRateProfit, annualizedMonth12Profit, burnoutResignations, burnoutPenalty
+export function getRunSummary(state) // includes annualizedRunRateProfit, annualizedMonth12Profit, burnoutResignations, burnoutPenalty, missedQuartersTotal, missedQuarterPenalty
 ```
 
 #### Canonical `SimAction` Union
@@ -430,10 +455,10 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 - `{ type: 'BUY_TECH', nodeId: string }` *(alias: `BUY_CAPEX`)* — Valid only during `'kickoff'` or `'quarterly_review'`; requires `dept.deployments.length === 0`, prerequisites in `capexOwned`, and sufficient cash. Deducts `capexCost` and starts building the upgrade (`totalSec = up.deploySeconds || UPGRADE_QUARTER_WORK`).
 - `{ type: 'TOGGLE_OPEX', departmentId: DepartmentId, active?: boolean }` *(retained in engine for future iterations; not surfaced in UI during Iteration 1)*
 - `{ type: 'HIRE_CANDIDATE', candidateId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`, including inbound). During `'kickoff'`/`'quarterly_review'`, places hire immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'hr'` doorway (`queuedWhilePaused: true`, `departedFromDoor: true`); otherwise walks out of `'hr'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }` and reports `valid: false` at capacity.
-- `{ type: 'REFRESH_CANDIDATES' }`
+- `{ type: 'REFRESH_CANDIDATES' }` — Charges current `hr.refreshFee` (stepping through `refreshFeeSchedule` / `HR_REFRESH_FEE_STEPS`: `$10k → $20k → $35k → $50k`), increments `hr.refreshesThisQuarter`, emits `CANDIDATES_REFRESHED` with `{ fee, nextRefreshFee, refreshesThisQuarter, count }`. Resets to `$10k` at quarter rollover.
 - `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if target room is at `ROOM_CAPACITY` (`6/6`). When `'running'` and `speed === 0`, queues at `'hr'` doorway; `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
 - `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, places bot immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'ai_lab'` doorway; otherwise rolls out of `'ai_lab'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
-- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`.
+- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`, charges a 1-month compute termination fee (`terminationFee`) from `cash`, `monthActualProfit` (NOT `monthOperatingProfit`), and `agentCompute` spend, and emits `AGENT_DECOMMISSIONED` with `{ agentId, name, terminationFee }`.
 - `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, moves immediately so room multipliers preview live; during `'running'` with `speed === 0`, queues at origin doorway (`queuedWhilePaused: true`, `departedFromDoor: true`) and reserves `targetStationIndex` (redirecting swaps reservations; dispatching back to origin at `transitProgress <= 0` cancels with `STAFF_MOVE_CANCELLED` and restores `originStationIndex`). Mid-hallway return reverses (`1 - transitProgress`). Quarter rollover (`month % 3 === 0`) settles all in-flight transits before snapshot unless defeated by `missed_quarters`.
 - `{ type: 'OPEN_ALERT', alertId: string }` — Valid during `'running'` when `alertId` exists in `state.pendingAlerts`. Saves `preIncidentSpeed`, sets `state.activeIncident = { ...alert }`, transitions to `'incident_call'` at `speed: 0`, and emits `ALERT_OPENED`.
 - `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }` — Valid during `'incident_call'`. Removes the matching alert from `pendingAlerts`, rolls deterministic cost (`costRange`), immediate KPI deltas (`immediateKpiRanges`), and room work (`workRange`), creates/stacks `departments[room].activeEvent`, clears `activeIncident`, and resumes straight into `'running'` at `preIncidentSpeed || 1`.
@@ -457,10 +482,10 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 
 ## 5. Data Pack JSON Schemas (`public/src/data/*.json`)
 
-- **`fiscalCalendar.json`**: 12 months (`1..12`), `baseMonthlyRevenue: 175000`, `monthDurationSec: 45`, 4 quarters (`1..4`: Q1 `54000`, Q2 `96000`, Q3 `105000`, Q4 `195000`) with `targetProfit` matching sum of constituent months.
-- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
-- **`agents.json`**: 4 AI Agent models scaled as `0.20–0.45×` gap-fillers (`setupCost`, `monthlyCompute`, `baseSkill`, `aiRiskPerMonth`, `driftMin`, `driftMax`).
-- **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, `skillBounds: { min: 0.15, max: 2.0 }`, `humanGrowth.perMonthWorked: 0.08`, specialists `0.62–0.85×`/`0.35–0.50×`, generalists `0.58–0.72×`/`0.55–0.68×`).
+- **`fiscalCalendar.json`**: 12 months (`1..12`), `baseMonthlyRevenue: 175000`, `monthDurationSec: 45`, 4 quarters (`1..4`: Q1 `60000` [16/20/24], Q2 `90000` [26/34/30], Q3 `108000` [32/36/40], Q4 `195000` [55/65/75]) with `targetProfit` matching sum of constituent months.
+- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Security capex upgrades carry enterprise revenue payoffs (`+18%` total across 4 upgrades), while leaked non-Security `securityPostureMonthlyDelta` totals `+2.0`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
+- **`agents.json`**: 4-tier AI Agent curve (`0.35–1.10×`: `agent_intern_bot` `$10k/$2.5k` `0.35×` risk `0.8`, `agent_copilot_pro` `$18k/$4.5k` `0.55×` risk `1.4`, `agent_turbo_swarm` `$30k/$6.5k` `0.80×` risk `2.2`, `agent_frontier_oracle` `$45k/$8.5k` `1.10×` risk `3.2`; 1-month compute wind-down fee on decommission).
+- **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, `refreshFee: 10000`, `refreshFeeSchedule: [10000, 20000, 35000, 50000]`, `skillBounds: { min: 0.15, max: 2.0 }`, `humanGrowth.perMonthWorked: 0.08`, **10 balanced archetypes** — 2 each for `dev`, `sec`, `infra`, `cx`, `generalist`; specialists `0.62–0.85×`/`0.35–0.50×`, generalists `0.58–0.72×`/`0.55–0.68×`; `hireFee` & `monthlySalary` correlated 80/20 with normalized skill).
 - **`incidents.json`** (`version: 3`): **20 quarter-specific incidents** (exact `5` per quarter Q1..Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
   - `id`, `title`, `category`, `severity` (`1..3`), `isOnboarding` (boolean), `quarter` (`1..4`), `minMonth`/`maxMonth` (matching quarter: Q1 `1–3`, Q2 `4–6`, Q3 `7–9`, Q4 `10–12`), `damageProfile` (`'short_term' | 'long_term' | 'both'`), `summary`.
   - `options`: exact `2` standard options (exact `1` with `isWorstDefault: true`, executed if unanswered after `20s`), plus `blueOption` (`isWorstDefault: false`, `requiredUpgradeId`).
@@ -497,3 +522,8 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
   - Capped hallway transit burnout at `75%` (preventing transit-reverse death marches) while enforcing 1-month severance + `-6` Trust / `-6` room trait morale shock on `100%` crisis-room burnout resignations; scaled completed upgrade passive trait deltas by `clamp(roomMult / 0.5, 0, 1)` (preserving unlocked Blue Options).
   - Clamped Month-12 incident & poaching alert windows to `triggerProgress <= 0.48` and settled all remaining `pendingAlerts` via `isWorstDefault` before `finalizeVictory()`.
   - Made Security live every month via `getSecurityIncidentMultiplier` (`0.75×..2.0×` on standard incident cost & work, Blue Options excluded), `<40%` Security-to-Trust bleed (`-6.0/mo` at `0%`), and `<20%` Security cash drag (`$18,000/mo` max).
+- **2026-12-19 (Gameplay Refinements Iteration 6 — Adversarial Hardening Pass 2: Core Economic Balance)**:
+  - Rebalanced AI agents into a viable 4-tier curve (`0.35–1.10×`, risk `0.8–3.2/mo`) with a 1-month compute wind-down fee on `DECOMMISSION_AGENT` (charged to `cash`/`monthActualProfit`, not `monthOperatingProfit`) and fixed the `SKILL_MIN (0.15)` upward bounce drift bug.
+  - Added descending-sorted room crowding diminishing returns (`ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`, `roomCrowdingActive` at `>= 3` units) across traits, upgrade build speeds, and crisis clearance; paused upgrade construction (`pausedReason: 'active_event'`) during active room crises.
+  - Expanded HR to 10 balanced archetypes (2/role), correlated `hireFee`/`monthlySalary` 80/20 with skill, and introduced escalating quarterly refresh fees (`$10k → $20k → $35k → $50k`, reset at quarter rollover).
+  - Compressed `ProductFactor` (`0.75..1.35`), added Security capex enterprise revenue payoffs (`+18%`), trimmed leaked non-Security `securityPostureMonthlyDelta` (`+2.0`), calibrated FY26 profit targets (`$60k/$90k/$108k/$195k`), and enforced `-0.06×` `MISSED_QUARTER_HEALTH_PENALTY` per missed quarter.

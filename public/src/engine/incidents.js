@@ -8,6 +8,7 @@ import { nextFloat } from './rng.js';
 import {
   ALERT_TIMEOUT_SEC,
   DEPARTMENTS,
+  applyCrowdingCurve,
   applyKpiDeltas,
   clamp,
   cloneAlert,
@@ -239,12 +240,12 @@ export function pickWorstDefaultOption(alert) {
 }
 
 function computeRoomSpeed(state, deptId, data) {
-  let total = 0;
+  const outputs = [];
   for (const unit of state.staff) {
     if (unit.targetRoom || unit.room !== deptId) continue;
-    total += getEffectiveRoomOutput(state, unit, deptId, data);
+    outputs.push(getEffectiveRoomOutput(state, unit, deptId, data));
   }
-  return round2(total);
+  return applyCrowdingCurve(outputs);
 }
 
 function recordHrFee(state, amount) {

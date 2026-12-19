@@ -219,6 +219,7 @@ async function boot() {
       }
       else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Upgrade'} is now live!`);
       else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Upgrade'} paused — send a Human to build!`);
+      else if (ev.type === 'TECH_PAUSED' && ev.reason === 'active_event') showToast(`🔥 ${ev.shortName || 'Upgrade'} paused — clear the room crisis to resume!`);
       else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
 
       if (ev.type === 'KICKOFF_STARTED') {
@@ -881,7 +882,7 @@ async function boot() {
       db.type = 'button';
       db.className = 'profile-decomm-btn';
       db.setAttribute('data-testid', 'profile-decomm');
-      db.textContent = `Decommission (${formatMoney(u.monthlyCompute)}/mo saved)`;
+      db.textContent = `Decommission (-${formatMoney(u.monthlyCompute)} fee · saves ${formatMoney(u.monthlyCompute)}/mo)`;
       db.addEventListener('click', (e) => {
         e.stopPropagation();
         const id = u.id;

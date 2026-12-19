@@ -11,12 +11,14 @@ import {
   LOW_SECURITY_DRAG_THRESHOLD,
   LOW_SECURITY_MAX_MONTHLY_DRAG,
   LOW_SECURITY_TRUST_THRESHOLD,
+  MISSED_QUARTER_HEALTH_PENALTY,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   SKILL_MAX,
   SKILL_MIN,
   TRAIT_SCALE_PER_MONTH,
   UPGRADE_STAFFING_THRESHOLD,
+  applyCrowdingCurve,
   clamp,
   getMonthConfig,
   pushMemo,
@@ -46,7 +48,7 @@ export function getLowSecurityMonthlyDrag(securityPosture) {
 }
 
 export function getProductFactor(productQuality) {
-  return clamp(0.70 + 0.90 * (clamp(productQuality, 0, 100) / 100), 0.70, 1.60);
+  return clamp(0.75 + 0.60 * (clamp(productQuality, 0, 100) / 100), 0.75, 1.35);
 }
 
 export function getUptimeFactor(systemUptime) {
@@ -162,8 +164,8 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
   const monthCfg = getMonthConfig(data, state.month);
   const surgeDepts = monthCfg?.surgeActive ? monthCfg.surgeDepartments || [] : [];
 
-  const roomMult = { dev: 0, sec: 0, infra: 0, cx: 0 };
-  const humanMult = { dev: 0, sec: 0, infra: 0, cx: 0 };
+  const unitOutputs = { dev: [], sec: [], infra: [], cx: [] };
+  const humanOutputs = { dev: [], sec: [], infra: [], cx: [] };
   let totalAgentSecurityDrag = 0;
 
   for (const unit of state.staff) {
@@ -172,11 +174,30 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
     }
     if (unit.targetRoom || !DEPARTMENTS.includes(unit.room)) continue;
     const out = getEffectiveRoomOutput(state, unit, unit.room, data);
-    roomMult[unit.room] += out;
+    unitOutputs[unit.room].push(out);
     if (unit.kind === 'human') {
-      humanMult[unit.room] += out;
+      humanOutputs[unit.room].push(out);
     }
   }
+
+  const roomMult = {
+    dev: applyCrowdingCurve(unitOutputs.dev),
+    sec: applyCrowdingCurve(unitOutputs.sec),
+    infra: applyCrowdingCurve(unitOutputs.infra),
+    cx: applyCrowdingCurve(unitOutputs.cx),
+  };
+  const humanMult = {
+    dev: applyCrowdingCurve(humanOutputs.dev),
+    sec: applyCrowdingCurve(humanOutputs.sec),
+    infra: applyCrowdingCurve(humanOutputs.infra),
+    cx: applyCrowdingCurve(humanOutputs.cx),
+  };
+  state.roomCrowdingActive = {
+    dev: unitOutputs.dev.length >= 3,
+    sec: unitOutputs.sec.length >= 3,
+    infra: unitOutputs.infra.length >= 3,
+    cx: unitOutputs.cx.length >= 3,
+  };
 
   let productRate = (roomMult.dev - 1.0) * TRAIT_SCALE_PER_MONTH;
   let securityRate = (roomMult.sec - 1.0) * TRAIT_SCALE_PER_MONTH - totalAgentSecurityDrag;
@@ -398,7 +419,11 @@ export function applyQuarterlyAgentDrift(state) {
     const oldSkill = round2(unit.skill);
     let newSkill = round2(clamp(oldSkill + delta, SKILL_MIN, SKILL_MAX));
     if (newSkill === oldSkill) {
-      newSkill = oldSkill >= SKILL_MAX ? round2(oldSkill - 0.05) : round2(oldSkill + 0.05);
+      if (delta > 0 && oldSkill < SKILL_MAX) {
+        newSkill = round2(clamp(oldSkill + 0.04, SKILL_MIN, SKILL_MAX));
+      } else if (delta < 0 && oldSkill > SKILL_MIN) {
+        newSkill = round2(clamp(oldSkill - 0.04, SKILL_MIN, SKILL_MAX));
+      }
     }
     const appliedDelta = round2(newSkill - oldSkill);
     unit.skill = newSkill;
@@ -482,7 +507,8 @@ export function computeWeightedHealthMultiplier(state) {
   }
 
   const burnoutPenalty = round2((state?.burnoutResignations || 0) * BURNOUT_HEALTH_PENALTY);
-  return Number(clamp(baseMult - burnoutPenalty, 0.5, 1.8).toFixed(2));
+  const missedQuarterPenalty = round2((state?.missedQuartersTotal || 0) * MISSED_QUARTER_HEALTH_PENALTY);
+  return Number(clamp(baseMult - burnoutPenalty - missedQuarterPenalty, 0.5, 1.8).toFixed(2));
 }
 
 export function computeFinalValuation(state, outcomeOverride = null) {
@@ -490,6 +516,7 @@ export function computeFinalValuation(state, outcomeOverride = null) {
   const endingCash = roundMoney(state.treasury.cash);
   const healthMultiplier = computeWeightedHealthMultiplier(state);
   const burnoutPenalty = round2((state.burnoutResignations || 0) * BURNOUT_HEALTH_PENALTY);
+  const missedQuarterPenalty = round2((state.missedQuartersTotal || 0) * MISSED_QUARTER_HEALTH_PENALTY);
 
   const h2Entries = (state.boardHistory || []).filter((h) => h.month >= 7 && h.month <= 12);
   let annualizedRunRateProfit;
@@ -524,6 +551,7 @@ export function computeFinalValuation(state, outcomeOverride = null) {
     annualizedMonth12Profit: annualizedRunRateProfit,
     healthMultiplier,
     burnoutPenalty,
+    missedQuarterPenalty,
     finalValuation,
   };
 }

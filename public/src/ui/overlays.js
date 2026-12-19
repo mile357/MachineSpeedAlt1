@@ -148,7 +148,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     const occKey = DEPTS.map((d) => getRoomOccupancy(state, d)).join(',');
     let dynamicPart = '';
     if (mode === 'hr') {
-      dynamicPart = `${(state.hr?.candidates || []).map((c) => c.id).join(',')}:${Math.floor(state.treasury.cash / 1000)}:${occKey}`;
+      dynamicPart = `${(state.hr?.candidates || []).map((c) => c.id).join(',')}:${state.hr?.refreshFee || 10000}:${Math.floor(state.treasury.cash / 1000)}:${occKey}`;
     } else if (mode === 'ai_lab') {
       const agents = state.staff.filter((u) => u.kind === 'agent');
       dynamicPart = `${agents.map((a) => `${a.id}:${a.room}:${a.skill.toFixed(2)}`).join(',')}:${Math.floor(state.treasury.cash / 1000)}:${occKey}`;
@@ -310,7 +310,9 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     refreshBtn.className = 'cta-secondary tabular';
     refreshBtn.setAttribute('data-testid', 'btn-refresh-candidates');
     refreshBtn.disabled = state.treasury.cash < refreshFee;
-    refreshBtn.textContent = `↻ Refresh Candidates (${formatMoney(refreshFee)})`;
+    refreshBtn.textContent = state.quarter < 4
+      ? `↻ Refresh Candidates (${formatMoney(refreshFee)} · resets Q${Math.min(4, state.quarter + 1)})`
+      : `↻ Refresh Candidates (${formatMoney(refreshFee)})`;
     refreshBtn.addEventListener('click', () => callbacks.onRefreshCandidates());
     subRow.appendChild(refreshBtn);
     card.appendChild(subRow);
@@ -429,7 +431,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
 
     const activeAgents = state.staff.filter((u) => u.kind === 'agent');
     if (activeAgents.length > 0) {
-      const hdr = makeEl('div', 'report-stat-label', `Active AI Fleet (${activeAgents.length}) — Decommission to shed Compute & Security drag`);
+      const hdr = makeEl('div', 'report-stat-label', `Active AI Fleet (${activeAgents.length}) — 1-mo wind-down fee; sheds Compute & Security drag`);
       card.appendChild(hdr);
       const list = document.createElement('div');
       list.className = 'active-agents-list';
@@ -442,7 +444,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
         db.type = 'button';
         db.className = 'decomm-btn';
         db.setAttribute('data-testid', `decomm-${a.id}`);
-        db.textContent = 'Decommission';
+        db.textContent = `Decommission (-${formatMoney(a.monthlyCompute)})`;
         db.addEventListener('click', () => callbacks.onDecommissionAgent(a.id));
         pill.appendChild(db);
         list.appendChild(pill);
@@ -482,7 +484,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     const staffingNote = makeEl(
       'div',
       'upgrade-staffing-note tabular',
-      'Note: Completed upgrades require ≥0.5× room staff for full passive trait boost (0% in deserted rooms; Blue Options stay unlocked).'
+      'Note: Room crises pause construction until cleared. Completed upgrades require ≥0.5× room staff for full passive trait boost (0% in deserted rooms; Blue Options stay unlocked).'
     );
     card.appendChild(staffingNote);
 
@@ -892,6 +894,13 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
         'div',
         'report-burnout-note',
         `🔥 ${s.burnoutResignations} Burnout ${s.burnoutResignations === 1 ? 'Resignation' : 'Resignations'} (-${(s.burnoutPenalty || 0).toFixed(2)}× Health)`
+      ));
+    }
+    if ((s?.missedQuartersTotal || 0) > 0) {
+      kpiBox.appendChild(makeEl(
+        'div',
+        'report-missed-note',
+        `▲ ${s.missedQuartersTotal} Missed ${s.missedQuartersTotal === 1 ? 'Quarter' : 'Quarters'} (-${(s.missedQuarterPenalty || 0).toFixed(2)}× Health)`
       ));
     }
     hero.append(valBox, kpiBox);
