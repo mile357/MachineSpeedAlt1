@@ -29,6 +29,7 @@ export const HR_CANDIDATE_COUNT = 3;
 export const HR_REFRESH_FEE = 10000;
 export const MAX_INCIDENTS_PER_RUN = 14;
 export const MAX_MEMO_LOG = 20;
+export const ROOM_CAPACITY = 6;
 
 export function createEmptyQuarterSpend() {
   return {
@@ -333,11 +334,76 @@ export function computeHumanBuildSpeed(state, deptId, getEffectiveOutput = null)
   return round2(total);
 }
 
+export function getRoomOccupiedSlots(state, deptId, excludeUnitId = null) {
+  const occupied = new Set();
+  for (const u of state.staff || []) {
+    if (excludeUnitId && u.id === excludeUnitId) continue;
+    if (!u.targetRoom && u.room === deptId && Number.isInteger(u.stationIndex) && u.stationIndex >= 0 && u.stationIndex < ROOM_CAPACITY) {
+      occupied.add(u.stationIndex);
+    } else if (u.targetRoom === deptId && Number.isInteger(u.targetStationIndex) && u.targetStationIndex >= 0 && u.targetStationIndex < ROOM_CAPACITY) {
+      occupied.add(u.targetStationIndex);
+    }
+  }
+  return occupied;
+}
+
+export function getRoomHeadcount(state, deptId, excludeUnitId = null) {
+  let count = 0;
+  for (const u of state.staff || []) {
+    if (excludeUnitId && u.id === excludeUnitId) continue;
+    if (!u.targetRoom && u.room === deptId) {
+      count += 1;
+    } else if (u.targetRoom === deptId) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function findFirstFreeStation(state, deptId, preferredIndex = null, excludeUnitId = null) {
+  if (getRoomHeadcount(state, deptId, excludeUnitId) >= ROOM_CAPACITY) {
+    return -1;
+  }
+  const occupied = getRoomOccupiedSlots(state, deptId, excludeUnitId);
+  if (
+    Number.isInteger(preferredIndex) &&
+    preferredIndex >= 0 &&
+    preferredIndex < ROOM_CAPACITY &&
+    !occupied.has(preferredIndex)
+  ) {
+    return preferredIndex;
+  }
+  for (let i = 0; i < ROOM_CAPACITY; i += 1) {
+    if (!occupied.has(i)) return i;
+  }
+  return -1;
+}
+
+export function normalizeStaffStations(state) {
+  for (const u of state.staff || []) {
+    if (
+      !u.targetRoom &&
+      DEPARTMENTS.includes(u.room) &&
+      (!Number.isInteger(u.stationIndex) || u.stationIndex < 0 || u.stationIndex >= ROOM_CAPACITY)
+    ) {
+      const slot = findFirstFreeStation(state, u.room, null, u.id);
+      u.stationIndex = slot >= 0 ? slot : null;
+    }
+  }
+  state.roomOccupancy = {
+    dev: getRoomHeadcount(state, 'dev'),
+    sec: getRoomHeadcount(state, 'sec'),
+    infra: getRoomHeadcount(state, 'infra'),
+    cx: getRoomHeadcount(state, 'cx'),
+  };
+}
+
 /**
  * Derive per-room Human build speed and active deployment paused/deploying status.
  * Only non-transiting HUMANS contribute to upgrade build speed (AI Agents NEVER do).
  */
 export function syncHumanDeploySlots(state, getEffectiveOutput = null) {
+  normalizeStaffStations(state);
   const events = [];
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
@@ -559,11 +625,20 @@ export function createInitialState(rawData, options = {}) {
     },
   ];
 
+  const roomSlotCounts = { dev: 0, sec: 0, infra: 0, cx: 0 };
   const staff = starterStaffRaw.map((member, idx) => {
     const arch = data.archetypeByRole.get(member.role);
     const sprintSpeed = arch?.sprintSpeed ?? (member.role === 'generalist' ? 1.35 : 1.0);
     const skills = member.skills ? { ...member.skills } : defaultSkillsForRole(member.role);
     const portraitId = member.portraitId || `portrait_${(idx % 6) + 1}`;
+    const startRoom = member.room || arch?.homeRoom || 'dev';
+    let stationIndex = null;
+    if (DEPARTMENTS.includes(startRoom)) {
+      if (roomSlotCounts[startRoom] < ROOM_CAPACITY) {
+        stationIndex = roomSlotCounts[startRoom];
+        roomSlotCounts[startRoom] += 1;
+      }
+    }
     return {
       id: member.id || `st_${idx + 1}`,
       kind: member.kind === 'agent' ? 'agent' : 'human',
@@ -574,11 +649,16 @@ export function createInitialState(rawData, options = {}) {
       portraitId,
       avatarId: member.avatarId || portraitId,
       role: member.role,
-      room: member.room || arch?.homeRoom || 'dev',
+      room: startRoom,
+      stationIndex,
       originRoom: null,
+      originStationIndex: null,
       targetRoom: null,
+      targetStationIndex: null,
       transitProgress: 0,
       transitDurationSec: Number((STANDARD_TRANSIT_SEC / sprintSpeed).toFixed(2)),
+      queuedWhilePaused: false,
+      departedFromDoor: false,
       skills,
       initialSkills: { ...skills },
       burnout: 0,
@@ -656,6 +736,13 @@ export function createInitialState(rawData, options = {}) {
     },
 
     roomHumanMultipliers: {
+      dev: 0,
+      sec: 0,
+      infra: 0,
+      cx: 0,
+    },
+
+    roomOccupancy: {
       dev: 0,
       sec: 0,
       infra: 0,
@@ -805,6 +892,7 @@ export function cloneState(state) {
     kpiRates: state.kpiRates ? { ...state.kpiRates } : { productQuality: 0, securityPosture: 0, systemUptime: 0, customerTrust: 0 },
     roomMultipliers: state.roomMultipliers ? { ...state.roomMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
     roomHumanMultipliers: state.roomHumanMultipliers ? { ...state.roomHumanMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
+    roomOccupancy: state.roomOccupancy ? { ...state.roomOccupancy } : { dev: 0, sec: 0, infra: 0, cx: 0 },
     modifiers: { ...state.modifiers },
     departments,
     hr: {

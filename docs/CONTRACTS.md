@@ -3,6 +3,12 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Gameplay Refinements Iteration 4 (2026-12-19 — Movement, 6-Station Room Capacity, Persistent Desks, Paused Door Staging & Quarter-End Choreography)**:
+> 1. **6-Station Room Capacity (`ROOM_CAPACITY = 6`)**: Operating rooms (`dev`, `sec`, `infra`, `cx`) hold at most **6 units** combined (Humans + AI Agents, counting inbound units in transit via `state.roomOccupancy`). Overflow attempts via `MOVE_STAFF`, `HIRE_CANDIDATE`, `HIRE_STAFF`, or `DEPLOY_AGENT` reject with `code: 'ROOM_FULL'` without deducting cash, and `getPreview` reports `valid: false` / `isFull: true` / `roomFull: true`.
+> 2. **Persistent Station Desks (`stationIndex`)**: Units occupy fixed desk slots `0..5` inside their room and never rearrange when a neighbor moves out, is decommissioned, or resigns; newly arriving units claim the lowest open slot (or their reserved `targetStationIndex`).
+> 3. **Paused Door-Lineup Staging, Redirect & Cancel**: Dispatching moves/hires/deploys while `'running'` with `speed === 0` holds the unit at the origin doorway (`queuedWhilePaused: true`, `departedFromDoor: true`, `transitProgress: 0`), immediately frees the origin room occupancy, and reserves `targetStationIndex`. Redirecting while paused swaps reservations; sending back to the origin room cancels the move (`STAFF_MOVE_CANCELLED`) and restores `originStationIndex`. Unpausing clears `queuedWhilePaused` while preserving `departedFromDoor` until arrival.
+> 4. **Hover Summary vs. Click-to-Move & Quarter-End Choreography**: Hovering a unit shows a quick Profile Summary card without entering move mode; clicking opens the move card with live occupancy counts. Quarter rollover settles any in-flight transits before the Review/Victory snapshot, accompanies an End-of-Quarter banner + 4-note arpeggio chime, and gathers up to the **8 most senior Humans** in the Conference Room.
+>
 > **Gameplay Refinements Iteration 3 (2026-12-19 — Scarcity, Visible Surges, Escalating Cadence & Talent Attrition)**:
 > 1. **Scarcity Start & Sub-1.0× Units**: `STARTING_CASH = 320000`, randomized `40..60%` starting room traits (seeded deterministically per run), **2 starter humans** (`Alice` in `sec` `0.78×`, `Marcus` in `infra` `0.76×`), sub-1.0× candidate skills (`0.62–0.85×` home / `0.35–0.50×` away), and `0.20–0.45×` AI Agent gap-fillers (`SKILL_MIN = 0.15`, `HUMAN_SKILL_GROWTH_PER_MONTH = 0.08`, `TRAIT_SCALE_PER_MONTH = 4.0`). CapEx costs trimmed ~25–35% (`$35k–$135k`).
 > 2. **Visible Seasonal Surges**: `state.activeSurges[]` tracks surged departments for the active month, subtracting `2.0/mo` (raising break-even from `1.0×` → `1.5×`) with an amber `🔥 Surge` room badge.
@@ -54,7 +60,8 @@
   - Regenerated deterministically via `python3 scripts/generate_building_art.py` (pure Python 3 stdlib `zlib`+`struct`, zero pip deps).
 - **Unified Pixel-Art Avatars**: **HR Hiring Desk**, **In-Room Office Sprites**, and the **In-Room Profile Summary Card** share one deterministic code-drawn shaded pixel-art avatar renderer (`renderUnitAvatarSvg`).
 - **Bottom-of-Room Upgrade & Active Event Bars**: When an operating room is building an upgrade, a blue progress bar appears along the bottom edge (`🔧 Auto Tests · 48% (1.5×)` or `⚠ Auto Tests · Needs Human`). When a room has an `activeEvent`, a crimson countdown bar (`◆ <title>`) sits at the bottom slot (or directly above the blue upgrade bar if both are active), draining `drainPerMonth` until cleared by room staff.
-- **In-Room Profile Summary Card**: Clicking a person or AI bot opens a compact Profile Summary Card anchored inside their current room with `+0.XX×` skill growth badges and hover-synced room highlights.
+- **Hover Summary vs. Click-to-Move Card**: Hovering a person or AI bot displays a lightweight Profile Summary Card anchored inside their current room with `+0.XX×` skill growth badges and hover-synced room highlights. Clicking a unit locks selection into the **click-to-move card** displaying per-room multipliers, occupancy (`x/6`), and full/queued status.
+- **Paused Door Staging & Quarter-End Choreography**: Moves/hires/deploys queued while paused (`speed === 0`) stage sprites in an orderly lineup outside the origin doorway until unpaused. At each quarter boundary (`month % 3 === 0`), in-flight transits settle cleanly, an End-of-Quarter banner accompanies the `quarter` arpeggio fanfare, and up to the **8 most senior Humans** gather inside the Conference Room during Quarterly Board Reviews & Victory.
 
 ---
 
@@ -107,6 +114,7 @@ type SpeedSetting = 0 | 1 | 2;
 - `HR_CANDIDATE_COUNT = 3`.
 - `HR_REFRESH_FEE = 10000`.
 - `MAX_INCIDENTS_PER_RUN = 14` (escalating deterministic schedule: `Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` drawn from the 20-incident quarter-matched pool; plus up to 1 deterministic Talent Poaching alert per quarter in Q2–Q4).
+- `ROOM_CAPACITY = 6` (maximum combined Humans + AI Agents per operating room `dev`/`sec`/`infra`/`cx`, including inbound units in transit).
 
 ### 2.3 Canonical `GameState` Shape (JSON-Serializable)
 ```js
@@ -194,6 +202,13 @@ type SpeedSetting = 0 | 1 | 2;
     cx: 1.5
   },
 
+  roomOccupancy: {                  // Stationed + inbound-in-transit headcount per room (0..ROOM_CAPACITY)
+    dev: 0,
+    sec: 1,
+    infra: 1,
+    cx: 0
+  },
+
   modifiers: {
     devRevenueMultiplier: 1.0,      // Permanent upgrade revenue multiplier bonus (1.0 + sum of upgrade bonuses)
     securityDrainBonus: 0,
@@ -217,6 +232,15 @@ type SpeedSetting = 0 | 1 | 2;
   },
 
   staff: [],                        // Unit[] — BOTH humans (kind: 'human') AND AI agents (kind: 'agent')
+  // Unit station/transit fields (persistent desk slots 0..5, paused door staging):
+  //   stationIndex: number | null          // fixed desk slot (0..ROOM_CAPACITY-1) while stationed
+  //   originRoom: RoomId | null
+  //   originStationIndex: number | null    // preserved for cancel-at-door restoration
+  //   targetRoom: DepartmentId | null      // non-null while queued at door or walking in hallway
+  //   targetStationIndex: number | null    // reserved slot in targetRoom (counts toward roomOccupancy)
+  //   transitProgress: number              // 0.0..1.0
+  //   queuedWhilePaused: boolean           // true while queued at speed === 0 with transitProgress === 0
+  //   departedFromDoor: boolean            // true from paused dispatch until arrival (survives unpause)
   nextStaffSeq: 4,
 
   boardHistory: [],                 // { month, quarter, targetProfit, actualProfit, missedTarget }
@@ -358,6 +382,7 @@ export const MONTH_DURATION_SEC = 45;
 export const UPGRADE_QUARTER_WORK = 128;
 export const ALERT_TIMEOUT_SEC = 20;
 export const OVERDRAFT_LIMIT = -50000;
+export const ROOM_CAPACITY = 6;
 
 export function createGame(data, options = {})
 export function step(state, dtSeconds)
@@ -372,12 +397,12 @@ export function getRunSummary(state)
 - `{ type: 'SET_SPEED', speed: 0 | 1 | 2 }`
 - `{ type: 'BUY_TECH', nodeId: string }` *(alias: `BUY_CAPEX`)* — Valid only during `'kickoff'` or `'quarterly_review'`; requires `dept.deployments.length === 0`, prerequisites in `capexOwned`, and sufficient cash. Deducts `capexCost` and starts building the upgrade (`totalSec = up.deploySeconds || UPGRADE_QUARTER_WORK`).
 - `{ type: 'TOGGLE_OPEX', departmentId: DepartmentId, active?: boolean }` *(retained in engine for future iterations; not surfaced in UI during Iteration 1)*
-- `{ type: 'HIRE_CANDIDATE', candidateId: string, targetRoom: DepartmentId }` — During `'kickoff'`, places hire immediately in `targetRoom`; otherwise walks out of `'hr'`.
+- `{ type: 'HIRE_CANDIDATE', candidateId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`, including inbound). During `'kickoff'`/`'quarterly_review'`, places hire immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'hr'` doorway (`queuedWhilePaused: true`, `departedFromDoor: true`); otherwise walks out of `'hr'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }` and reports `valid: false` at capacity.
 - `{ type: 'REFRESH_CANDIDATES' }`
-- `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }`
-- `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — During `'kickoff'`, places bot immediately in `targetRoom`; otherwise rolls out of `'ai_lab'`.
-- `{ type: 'DECOMMISSION_AGENT', agentId: string }`
-- `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — During `'kickoff'`, moves immediately so room multipliers preview live; otherwise walks via hallway.
+- `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if target room is at `ROOM_CAPACITY` (`6/6`). When `'running'` and `speed === 0`, queues at `'hr'` doorway; `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
+- `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, places bot immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'ai_lab'` doorway; otherwise rolls out of `'ai_lab'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
+- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`.
+- `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, moves immediately so room multipliers preview live; during `'running'` with `speed === 0`, queues at origin doorway (`queuedWhilePaused: true`, `departedFromDoor: true`) and reserves `targetStationIndex` (redirecting swaps reservations; dispatching back to origin at `transitProgress <= 0` cancels with `STAFF_MOVE_CANCELLED` and restores `originStationIndex`). Mid-hallway return reverses (`1 - transitProgress`). Quarter rollover (`month % 3 === 0`) settles all in-flight transits before snapshot unless defeated by `missed_quarters`.
 - `{ type: 'OPEN_ALERT', alertId: string }` — Valid during `'running'` when `alertId` exists in `state.pendingAlerts`. Saves `preIncidentSpeed`, sets `state.activeIncident = { ...alert }`, transitions to `'incident_call'` at `speed: 0`, and emits `ALERT_OPENED`.
 - `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }` — Valid during `'incident_call'`. Removes the matching alert from `pendingAlerts`, rolls deterministic cost (`costRange`), immediate KPI deltas (`immediateKpiRanges`), and room work (`workRange`), creates/stacks `departments[room].activeEvent`, clears `activeIncident`, and resumes straight into `'running'` at `preIncidentSpeed || 1`.
 - `{ type: 'DEPLOY_AND_RESUME', speed?: 1 | 2 }`
@@ -390,7 +415,7 @@ export function getRunSummary(state)
 - `'OPEX_TOGGLED'`, `'OPEX_IDLE_WARNING'`
 - `'CANDIDATE_HIRED'`, `'CANDIDATES_REFRESHED'`, `'STAFF_HIRED'`
 - `'AGENT_DEPLOYED'`, `'AGENT_DECOMMISSIONED'`, `'AGENT_DRIFTED'`
-- `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`, `'STAFF_DEPARTED'`
+- `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`, `'STAFF_MOVE_CANCELLED'`, `'STAFF_DEPARTED'`
 - `'ALERT_ADDED'`, `'ALERT_OPENED'`, `'ALERT_EXPIRED'`, `'EVENT_EXECUTED'`, `'EVENT_CLEARED'`
 - `'INCIDENT_TRIGGERED'`, `'INCIDENT_OPTION_CHOSEN'`, `'BLUE_OPTION_USED'`, `'HAZARD_CLEARED'`, `'HAZARD_EXPIRED'`, `'INCIDENT_RESOLVED'`
 - `'MONTH_ADVANCED'`, `'QUARTERLY_REVIEW_STARTED'`, `'BOARD_MEMO'`
@@ -432,3 +457,6 @@ export function getRunSummary(state)
 - **2026-12-19 (Gameplay Refinements Iteration 3 — Scarcity, Visible Surges, Escalating Cadence & Talent Attrition)**:
   - Tuned scarcity opening: `$320k` starting cash, 2 starter humans (`0.78×`/`0.76×`), randomized `40–60%` starting traits, sub-1.0× hires & `0.20–0.45×` AI bots (`SKILL_MIN = 0.15`, `+0.08×/mo` growth), and ~25–35% cheaper CapEx (`$35k–$135k`).
   - Added visible seasonal surge pressure (`state.activeSurges[]`, `-2.0/mo`, `1.5×` break-even), escalating incident cadence (`Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` from 20-incident pool), Talent Poaching alerts (`kind: 'poaching'`), and `100%` burnout resignation (`STAFF_DEPARTED`).
+- **2026-12-19 (Gameplay Refinements Iteration 4 — Movement, 6-Station Room Capacity, Persistent Desks, Paused Door Staging & Quarter-End Choreography)**:
+  - Enforced `ROOM_CAPACITY = 6` across operating rooms via `state.roomOccupancy` (counting stationed + inbound units), rejecting overflow with `ROOM_FULL` on `MOVE_STAFF`/`HIRE_CANDIDATE`/`HIRE_STAFF`/`DEPLOY_AGENT` without deducting cash, and keeping `stationIndex` persistent (no slot compaction on departure).
+  - Split unit hover summary vs. click-to-move card, added paused door-lineup staging (`queuedWhilePaused`/`departedFromDoor`, redirect & `STAFF_MOVE_CANCELLED` cancel), and settled in-flight transits at quarter rollover alongside an End-of-Quarter banner and 8-most-senior-humans Conference Room choreography.

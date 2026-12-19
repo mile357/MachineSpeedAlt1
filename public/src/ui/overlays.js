@@ -40,6 +40,14 @@ const DEPT_FULL = {
 };
 
 const DEPTS = ['dev', 'sec', 'infra', 'cx'];
+const ROOM_CAPACITY = 6;
+
+function getRoomOccupancy(state, deptId) {
+  if (state.roomOccupancy && typeof state.roomOccupancy[deptId] === 'number') {
+    return state.roomOccupancy[deptId];
+  }
+  return state.staff.filter((u) => (!u.targetRoom && u.room === deptId) || u.targetRoom === deptId).length;
+}
 
 export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, callbacks }) {
   let lastRenderKey = '';
@@ -51,6 +59,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     techTreeRoom,
     kickoffIntroOpen,
     quarterlySlideOpen,
+    victoryReportReady = true,
+    hidePlanningBar = false,
     showScoresModal,
     leaderboardEntries,
     personalBest
@@ -61,7 +71,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     if (planningBarEl) {
       const inKickoff = state.phase === 'kickoff';
       const inReview = state.phase === 'quarterly_review';
-      if (inKickoff || inReview) {
+      if ((inKickoff || inReview) && !hidePlanningBar) {
         const queuedCount = DEPTS.filter((d) => (state.departments[d].deployments || []).length > 0).length;
         const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
         const pKey = `${state.phase}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}`;
@@ -120,7 +130,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     if (showScoresModal) mode = 'scores';
     else if (state.phase === 'title') mode = 'title';
     else if (state.phase === 'incident_call' && state.activeIncident) mode = 'incident';
-    else if (state.phase === 'victory' || state.phase === 'defeat') mode = 'report';
+    else if (state.phase === 'defeat' || (state.phase === 'victory' && victoryReportReady)) mode = 'report';
     else if (activeModal === 'hr') mode = 'hr';
     else if (activeModal === 'ai_lab') mode = 'ai_lab';
     else if (activeModal === 'tech_tree' && techTreeRoom) mode = 'tech_tree';
@@ -130,16 +140,18 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     if (mode === 'none') {
       overlayEl.classList.add('hidden');
       overlayEl.classList.remove('is-quarterly');
+      overlayEl.textContent = '';
       lastRenderKey = 'none';
       return;
     }
 
+    const occKey = DEPTS.map((d) => getRoomOccupancy(state, d)).join(',');
     let dynamicPart = '';
     if (mode === 'hr') {
-      dynamicPart = `${(state.hr?.candidates || []).map((c) => c.id).join(',')}:${Math.floor(state.treasury.cash / 1000)}`;
+      dynamicPart = `${(state.hr?.candidates || []).map((c) => c.id).join(',')}:${Math.floor(state.treasury.cash / 1000)}:${occKey}`;
     } else if (mode === 'ai_lab') {
       const agents = state.staff.filter((u) => u.kind === 'agent');
-      dynamicPart = `${agents.map((a) => `${a.id}:${a.room}:${a.skill.toFixed(2)}`).join(',')}:${Math.floor(state.treasury.cash / 1000)}`;
+      dynamicPart = `${agents.map((a) => `${a.id}:${a.room}:${a.skill.toFixed(2)}`).join(',')}:${Math.floor(state.treasury.cash / 1000)}:${occKey}`;
     } else if (mode === 'tech_tree') {
       const d = state.departments[techTreeRoom];
       const hSpeed = state.roomHumanMultipliers?.[techTreeRoom] ?? 0;
@@ -149,7 +161,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}`;
     }
 
-    const renderKey = `${mode}|${state.seed}|${state.phase}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${dynamicPart}`;
+    const renderKey = `${mode}|${state.seed}|${state.phase}|${victoryReportReady ? 1 : 0}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${dynamicPart}`;
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
 
@@ -341,12 +353,14 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       const assign = document.createElement('div');
       assign.className = 'dept-assign-row';
       for (const d of DEPTS) {
+        const occ = getRoomOccupancy(state, d);
+        const isFull = occ >= ROOM_CAPACITY;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'assign-btn';
-        btn.disabled = !affordable;
+        btn.disabled = !affordable || isFull;
         btn.setAttribute('data-testid', `hire-${cand.id}-${d}`);
-        btn.textContent = `→ ${DEPT_LABEL[d]}`;
+        btn.textContent = isFull ? `${DEPT_LABEL[d]} (${ROOM_CAPACITY}/${ROOM_CAPACITY})` : `→ ${DEPT_LABEL[d]}`;
         btn.addEventListener('click', () => callbacks.onHireCandidate(cand.id, d));
         assign.appendChild(btn);
       }
@@ -395,12 +409,14 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       const assign = document.createElement('div');
       assign.className = 'dept-assign-row';
       for (const d of DEPTS) {
+        const occ = getRoomOccupancy(state, d);
+        const isFull = occ >= ROOM_CAPACITY;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'assign-btn';
-        btn.disabled = !affordable;
+        btn.disabled = !affordable || isFull;
         btn.setAttribute('data-testid', `deploy-${model.id}-${d}`);
-        btn.textContent = `Deploy → ${DEPT_LABEL[d]}`;
+        btn.textContent = isFull ? `Full (${ROOM_CAPACITY}/${ROOM_CAPACITY})` : `Deploy → ${DEPT_LABEL[d]}`;
         btn.addEventListener('click', () => callbacks.onDeployAgent(model.id, d));
         assign.appendChild(btn);
       }

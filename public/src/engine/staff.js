@@ -8,10 +8,13 @@ import {
   DEPARTMENTS,
   HUMAN_SKILL_GROWTH_PER_MONTH,
   MONTH_DURATION_SEC,
+  ROOM_CAPACITY,
   SKILL_MAX,
   SKILL_MIN,
   STANDARD_TRANSIT_SEC,
   clamp,
+  findFirstFreeStation,
+  getRoomHeadcount,
   pushMemo,
   round2,
 } from './state.js';
@@ -81,17 +84,36 @@ export function previewStaffSelection(state, staffId, data) {
     const mult = round2(getRoomMultiplier(unit, deptId, data));
     const isHome = !isAgent && (unit.role === deptId || mult >= 0.70);
     const isCurrent = !unit.targetRoom && unit.room === deptId;
+    const isQueuedTarget = unit.targetRoom === deptId;
+    const isOriginRoom = Boolean(unit.targetRoom) && (unit.originRoom || unit.room) === deptId;
+    const occupancy = getRoomHeadcount(state, deptId);
+    const isFull = occupancy >= ROOM_CAPACITY;
     const hasActiveEvent = Boolean(state.departments[deptId].activeEvent);
     const slotTag = isAgent ? 'Trait only' : '+Build Speed';
-    const timeTag = isCurrent ? 'Here' : state.phase === 'kickoff' ? 'Instant' : `${transitSec.toFixed(1)}s`;
+    const instantWindow = state.phase === 'kickoff' || state.phase === 'quarterly_review';
+    const timeTag = isCurrent
+      ? 'Here'
+      : isQueuedTarget
+        ? 'Queued'
+        : isFull && !isOriginRoom
+          ? `Full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+          : instantWindow
+            ? 'Instant'
+            : `${transitSec.toFixed(1)}s`;
     const prefix = isAgent ? '🤖' : mult >= 1.25 ? '✓' : mult >= 1.0 ? '●' : '▲';
     const label = `${prefix} ${mult.toFixed(2)}× · ${slotTag} · ${timeTag}`;
 
     rooms[deptId] = {
       multiplier: mult,
       label,
-      transitSec: isCurrent ? 0 : state.phase === 'kickoff' ? 0 : transitSec,
+      transitSec: isCurrent || isQueuedTarget || instantWindow ? 0 : transitSec,
       isHome,
+      isCurrent,
+      isQueuedTarget,
+      isOriginRoom,
+      occupancy,
+      capacity: ROOM_CAPACITY,
+      isFull,
       hasHazard: hasActiveEvent,
       hasActiveEvent,
       burnoutFactor,
@@ -131,11 +153,85 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
 
   const origin = unit.targetRoom ? unit.originRoom || unit.room : unit.room;
 
+  // Cancel (if queued at door) or reverse (if mid-hallway) back to origin operating room
+  if (unit.targetRoom && targetRoom === origin && DEPARTMENTS.includes(targetRoom)) {
+    const slot = findFirstFreeStation(state, targetRoom, unit.originStationIndex, unit.id);
+    if (slot === -1) {
+      return {
+        ok: false,
+        code: 'ROOM_FULL',
+        reason: `${targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`,
+      };
+    }
+
+    if ((unit.transitProgress || 0) <= 0) {
+      unit.room = targetRoom;
+      unit.stationIndex = slot;
+      unit.originRoom = null;
+      unit.originStationIndex = null;
+      unit.targetRoom = null;
+      unit.targetStationIndex = null;
+      unit.transitProgress = 0;
+      unit.queuedWhilePaused = false;
+      unit.departedFromDoor = false;
+      return {
+        ok: true,
+        event: {
+          type: 'STAFF_MOVE_CANCELLED',
+          staffId: unit.id,
+          kind: unit.kind,
+          name: unit.name,
+          room: targetRoom,
+        },
+      };
+    }
+
+    const prevTarget = unit.targetRoom;
+    const prevTargetSlot = unit.targetStationIndex ?? null;
+    unit.originRoom = prevTarget;
+    unit.originStationIndex = prevTargetSlot;
+    unit.targetRoom = targetRoom;
+    unit.targetStationIndex = slot;
+    unit.transitProgress = clamp(1 - unit.transitProgress, 0, 1);
+    unit.queuedWhilePaused = false;
+    unit.departedFromDoor = false;
+
+    return {
+      ok: true,
+      event: {
+        type: 'STAFF_DISPATCHED',
+        staffId: unit.id,
+        kind: unit.kind,
+        name: unit.name,
+        fromRoom: prevTarget,
+        targetRoom,
+        transitSec: unit.transitDurationSec,
+        queuedWhilePaused: false,
+        targetStationIndex: slot,
+      },
+    };
+  }
+
+  // Normal move or redirect
+  const slot = findFirstFreeStation(state, targetRoom, null, unit.id);
+  if (slot === -1) {
+    return {
+      ok: false,
+      code: 'ROOM_FULL',
+      reason: `${targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`,
+    };
+  }
+
   if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
     unit.room = targetRoom;
+    unit.stationIndex = slot;
     unit.originRoom = null;
+    unit.originStationIndex = null;
     unit.targetRoom = null;
+    unit.targetStationIndex = null;
     unit.transitProgress = 0;
+    unit.queuedWhilePaused = false;
+    unit.departedFromDoor = false;
     return {
       ok: true,
       event: {
@@ -146,15 +242,31 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
         fromRoom: origin,
         room: targetRoom,
         targetRoom,
+        stationIndex: slot,
         transitSec: 0,
       },
     };
   }
 
-  unit.originRoom = origin;
-  unit.targetRoom = targetRoom;
-  unit.transitProgress = 0;
-  unit.transitDurationSec = getTransitDuration(unit, data);
+  const isPaused = state.speed === 0;
+  if (unit.targetRoom) {
+    unit.targetRoom = targetRoom;
+    unit.targetStationIndex = slot;
+    if ((unit.transitProgress || 0) <= 0) {
+      unit.queuedWhilePaused = isPaused;
+      unit.departedFromDoor = isPaused;
+    }
+  } else {
+    unit.originRoom = unit.room;
+    unit.originStationIndex = Number.isInteger(unit.stationIndex) ? unit.stationIndex : null;
+    unit.stationIndex = null;
+    unit.targetRoom = targetRoom;
+    unit.targetStationIndex = slot;
+    unit.transitProgress = 0;
+    unit.transitDurationSec = getTransitDuration(unit, data);
+    unit.queuedWhilePaused = isPaused;
+    unit.departedFromDoor = isPaused;
+  }
 
   return {
     ok: true,
@@ -163,9 +275,11 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
       staffId: unit.id,
       kind: unit.kind,
       name: unit.name,
-      fromRoom: origin,
+      fromRoom: unit.originRoom || origin,
       targetRoom,
       transitSec: unit.transitDurationSec,
+      queuedWhilePaused: unit.queuedWhilePaused,
+      targetStationIndex: slot,
     },
   };
 }
@@ -186,6 +300,9 @@ export function tickStaff(state, dt, data) {
     if (unit.targetRoom) {
       const dur = Math.max(0.2, unit.transitDurationSec || STANDARD_TRANSIT_SEC);
       unit.transitProgress = clamp(unit.transitProgress + dt / dur, 0, 1);
+      if (unit.transitProgress > 0) {
+        unit.queuedWhilePaused = false;
+      }
       if (unit.kind === 'human') {
         unit.burnout = clamp(unit.burnout + 1.2 * dt, 0, 100);
         if (unit.burnout >= 100) {
@@ -202,16 +319,25 @@ export function tickStaff(state, dt, data) {
       }
       if (unit.transitProgress >= 1) {
         const arrivedRoom = unit.targetRoom;
+        const arrivedSlot = Number.isInteger(unit.targetStationIndex)
+          ? unit.targetStationIndex
+          : findFirstFreeStation(state, arrivedRoom, null, unit.id);
         unit.room = arrivedRoom;
+        unit.stationIndex = arrivedSlot >= 0 ? arrivedSlot : null;
         unit.originRoom = null;
+        unit.originStationIndex = null;
         unit.targetRoom = null;
+        unit.targetStationIndex = null;
         unit.transitProgress = 0;
+        unit.queuedWhilePaused = false;
+        unit.departedFromDoor = false;
         events.push({
           type: 'STAFF_ARRIVED',
           staffId: unit.id,
           kind: unit.kind,
           name: unit.name,
           room: arrivedRoom,
+          stationIndex: unit.stationIndex,
         });
       }
       continue;

@@ -1,5 +1,5 @@
 /**
- * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 3)
+ * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 4)
  * Zero-dependency ES module — executed via tests/runner.html.
  */
 
@@ -8,6 +8,7 @@ import {
   ALERT_TIMEOUT_SEC,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
+  ROOM_CAPACITY,
   UPGRADE_QUARTER_WORK,
   createGame,
   dispatch,
@@ -17,6 +18,7 @@ import {
 } from '../public/src/engine/sim.js';
 import {
   HUMAN_SKILL_GROWTH_PER_MONTH,
+  ROOM_CAPACITY as STATE_ROOM_CAPACITY,
   SKILL_MIN,
   STARTING_CASH,
   TRAIT_SCALE_PER_MONTH,
@@ -776,5 +778,234 @@ describe('iteration 3: scarcity, surges, escalating cadence & talent attrition',
     s = r.state;
     assert.ok(!s.staff.some((u) => u.id === 'st_1'), 'Burned-out human must be removed');
     assert.ok(r.events.some((e) => e.type === 'STAFF_DEPARTED' && e.staffId === 'st_1' && e.reason === 'burnout'));
+  });
+});
+
+describe('iteration 4: 6-station cap, persistent desks, paused door-queuing & quarter rollover', () => {
+  test('ROOM_CAPACITY === 6 is exported from sim.js and state.js', () => {
+    assert.equal(ROOM_CAPACITY, 6);
+    assert.equal(STATE_ROOM_CAPACITY, 6);
+  });
+
+  test('6-station cap counts humans, bots, and inbound transits; rejects 7th with ROOM_FULL without charging cash', () => {
+    let s = createGame(DATA, { seed: 4101, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s.treasury.cash = 1000000;
+
+    // Fill dev with 3 humans + 2 AI bots immediately during kickoff (5/6)
+    s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: s.hr.candidates[0].id, targetRoom: 'dev' }).state;
+    s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: s.hr.candidates[0].id, targetRoom: 'dev' }).state;
+    s = dispatch(s, { type: 'HIRE_STAFF', role: 'dev', departmentId: 'dev' }).state;
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'dev' }).state;
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'dev' }).state;
+    assert.equal(s.roomOccupancy.dev, 5);
+
+    // Start Q1 and send a 6th unit (Marcus, infra -> dev) in transit -> must count toward 6/6 immediately!
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    const marcusMove = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_2', targetRoom: 'dev' });
+    s = marcusMove.state;
+    const marcus = s.staff.find((u) => u.id === 'st_2');
+    assert.equal(marcus.targetRoom, 'dev');
+    assert.equal(s.roomOccupancy.dev, 6, 'Inbound unit in transit must count toward roomOccupancy');
+    assert.equal(s.roomOccupancy.infra, 0, 'Origin room occupancy must release on departure');
+
+    const cashBefore = s.treasury.cash;
+    const cand = s.hr.candidates[0];
+
+    // getPreview must report invalid / full for all 4 entry paths
+    const prevMove = getPreview(s, { type: 'SELECT_STAFF', staffId: 'st_1' });
+    assert.equal(prevMove.valid, true);
+    assert.equal(prevMove.rooms.dev.occupancy, 6);
+    assert.equal(prevMove.rooms.dev.capacity, 6);
+    assert.equal(prevMove.rooms.dev.isFull, true);
+
+    const prevCand = getPreview(s, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: 'dev' });
+    assert.equal(prevCand.valid, false);
+    assert.equal(prevCand.isFull, true);
+    assert.equal(prevCand.roomFull, true);
+    assert.equal(prevCand.occupancy, 6);
+
+    const prevStaff = getPreview(s, { type: 'HIRE_STAFF', role: 'generalist', departmentId: 'dev' });
+    assert.equal(prevStaff.valid, false);
+    assert.equal(prevStaff.isFull, true);
+    assert.equal(prevStaff.roomFull, true);
+
+    const prevAgent = getPreview(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'dev' });
+    assert.equal(prevAgent.valid, false);
+    assert.equal(prevAgent.isFull, true);
+    assert.equal(prevAgent.roomFull, true);
+
+    // Attempting a 7th unit via MOVE_STAFF, HIRE_CANDIDATE, HIRE_STAFF, DEPLOY_AGENT rejects with ROOM_FULL
+    const rejMove = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'dev' });
+    assert.equal(rejMove.events[0].type, 'ACTION_REJECTED');
+    assert.equal(rejMove.events[0].code, 'ROOM_FULL');
+
+    const rejCand = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: 'dev' });
+    assert.equal(rejCand.events[0].type, 'ACTION_REJECTED');
+    assert.equal(rejCand.events[0].code, 'ROOM_FULL');
+    assert.equal(rejCand.state.treasury.cash, cashBefore, 'Rejected HIRE_CANDIDATE must not deduct cash');
+
+    const rejStaff = dispatch(s, { type: 'HIRE_STAFF', role: 'generalist', departmentId: 'dev' });
+    assert.equal(rejStaff.events[0].type, 'ACTION_REJECTED');
+    assert.equal(rejStaff.events[0].code, 'ROOM_FULL');
+    assert.equal(rejStaff.state.treasury.cash, cashBefore, 'Rejected HIRE_STAFF must not deduct cash');
+
+    const rejAgent = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'dev' });
+    assert.equal(rejAgent.events[0].type, 'ACTION_REJECTED');
+    assert.equal(rejAgent.events[0].code, 'ROOM_FULL');
+    assert.equal(rejAgent.state.treasury.cash, cashBefore, 'Rejected DEPLOY_AGENT must not deduct cash');
+  });
+
+  test('persistent stationIndex: departures and burnout never rearrange neighbors; new arrival claims lowest open slot', () => {
+    let s = createGame(DATA, { seed: 4102, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s.staff = [
+      { id: 'u0', kind: 'agent', modelId: 'agent_intern_bot', name: 'Bot0', initials: 'AI', role: 'dev', room: 'dev', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 1.5, queuedWhilePaused: false, departedFromDoor: false, skill: 0.25, aiRiskPerMonth: 1.0, driftMin: -0.05, driftMax: 0.05, burnout: 0, monthlyCompute: 4000, hiredMonth: 1 },
+      { id: 'u1', kind: 'human', name: 'H1', initials: 'H1', role: 'dev', room: 'dev', stationIndex: 1, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.75, sec: 0.4, infra: 0.4, cx: 0.4 }, initialSkills: { dev: 0.75, sec: 0.4, infra: 0.4, cx: 0.4 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'u2', kind: 'human', name: 'H2', initials: 'H2', role: 'dev', room: 'dev', stationIndex: 2, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.75, sec: 0.4, infra: 0.4, cx: 0.4 }, initialSkills: { dev: 0.75, sec: 0.4, infra: 0.4, cx: 0.4 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'u3', kind: 'human', name: 'H3', initials: 'H3', role: 'dev', room: 'dev', stationIndex: 3, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.75, sec: 0.4, infra: 0.4, cx: 0.4 }, initialSkills: { dev: 0.75, sec: 0.4, infra: 0.4, cx: 0.4 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'u_cx', kind: 'human', name: 'CXer', initials: 'CX', role: 'cx', room: 'cx', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.4, sec: 0.4, infra: 0.4, cx: 0.75 }, initialSkills: { dev: 0.4, sec: 0.4, infra: 0.4, cx: 0.75 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+    ];
+
+    // Move unit at slot 1 out and decommission bot at slot 0
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'u1', targetRoom: 'sec' }).state;
+    s = dispatch(s, { type: 'DECOMMISSION_AGENT', agentId: 'u0' }).state;
+
+    assert.equal(s.staff.find((u) => u.id === 'u2').stationIndex, 2, 'Slot 2 must not shift after slot 0/1 departures');
+    assert.equal(s.staff.find((u) => u.id === 'u3').stationIndex, 3, 'Slot 3 must not shift after slot 0/1 departures');
+
+    // Newly arriving unit must claim lowest open slot (0)
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'u_cx', targetRoom: 'dev' }).state;
+    assert.equal(s.staff.find((u) => u.id === 'u_cx').stationIndex, 0, 'New arrival must claim lowest free slot 0');
+
+    // Burnout departure at slot 2 must not shift slot 3
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s.staff.find((u) => u.id === 'u2').burnout = 98;
+    s.departments.dev.activeEvent = {
+      id: 'evt_slot_burn',
+      incidentId: 'inc_slot_burn',
+      title: 'Crunch',
+      room: 'dev',
+      workRemaining: 40,
+      workTotal: 40,
+      currentSpeed: 1.5,
+      drainPerMonth: { productQuality: -10 },
+      resolutionMemo: 'Done.',
+    };
+    const rBurn = step(s, 2.0);
+    s = rBurn.state;
+    assert.ok(!s.staff.some((u) => u.id === 'u2'), 'u2 should resign at 100% burnout');
+    assert.equal(s.staff.find((u) => u.id === 'u3').stationIndex, 3, 'Slot 3 must remain at 3 after burnout resignation');
+    assert.equal(s.staff.find((u) => u.id === 'u_cx').stationIndex, 0, 'Slot 0 must remain at 0 after burnout resignation');
+  });
+
+  test('paused move queues at door, supports redirect & cancel (STAFF_MOVE_CANCELLED), and unpause keeps departedFromDoor until arrival', () => {
+    let s = createGame(DATA, { seed: 4103, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s = dispatch(s, { type: 'SET_SPEED', speed: 0 }).state;
+    assert.equal(s.speed, 0);
+
+    const aliceInitSlot = s.staff.find((u) => u.id === 'st_1').stationIndex;
+    assert.equal(s.roomOccupancy.sec, 1);
+    assert.equal(s.roomOccupancy.dev, 0);
+
+    // 1. Paused move sec -> dev
+    const moveRes = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'dev' });
+    s = moveRes.state;
+    let alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.queuedWhilePaused, true);
+    assert.equal(alice.departedFromDoor, true);
+    assert.equal(alice.transitProgress, 0);
+    assert.equal(alice.originRoom, 'sec');
+    assert.equal(alice.originStationIndex, aliceInitSlot);
+    assert.equal(alice.targetRoom, 'dev');
+    assert.ok(Number.isInteger(alice.targetStationIndex) && alice.targetStationIndex >= 0 && alice.targetStationIndex < ROOM_CAPACITY);
+    assert.equal(s.roomOccupancy.sec, 0);
+    assert.equal(s.roomOccupancy.dev, 1);
+    assert.equal(moveRes.events[0].type, 'STAFF_DISPATCHED');
+    assert.equal(moveRes.events[0].queuedWhilePaused, true);
+
+    // 2. Redirect while paused dev -> infra
+    const redirRes = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'infra' });
+    s = redirRes.state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.targetRoom, 'infra');
+    assert.equal(alice.queuedWhilePaused, true);
+    assert.equal(alice.departedFromDoor, true);
+    assert.equal(s.roomOccupancy.dev, 0, 'Redirect must release dev reservation');
+    assert.equal(s.roomOccupancy.infra, 2, 'Redirect must reserve slot in infra alongside Marcus');
+    assert.ok(Number.isInteger(alice.targetStationIndex));
+
+    // 3. Cancel by dispatching back to sec while paused at door
+    const cancelRes = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'sec' });
+    s = cancelRes.state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.ok(cancelRes.events.some((e) => e.type === 'STAFF_MOVE_CANCELLED' && e.staffId === 'st_1'));
+    assert.equal(alice.room, 'sec');
+    assert.equal(alice.stationIndex, aliceInitSlot);
+    assert.equal(alice.originRoom, null);
+    assert.equal(alice.originStationIndex, null);
+    assert.equal(alice.targetRoom, null);
+    assert.equal(alice.targetStationIndex, null);
+    assert.equal(alice.queuedWhilePaused, false);
+    assert.equal(alice.departedFromDoor, false);
+    assert.equal(s.roomOccupancy.sec, 1);
+    assert.equal(s.roomOccupancy.infra, 1);
+
+    // 4. Queue again paused (sec -> dev), unpause: departedFromDoor stays true mid-transit, clears on arrival
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'dev' }).state;
+    const reservedDevSlot = s.staff.find((u) => u.id === 'st_1').targetStationIndex;
+    s = dispatch(s, { type: 'SET_SPEED', speed: 1 }).state;
+    s = step(s, 0.5).state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.targetRoom, 'dev');
+    assert.ok(alice.transitProgress > 0 && alice.transitProgress < 1);
+    assert.equal(alice.queuedWhilePaused, false, 'queuedWhilePaused clears once walking');
+    assert.equal(alice.departedFromDoor, true, 'departedFromDoor must remain true until arrival');
+
+    const arriveRes = step(s, 2.5);
+    s = arriveRes.state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.room, 'dev');
+    assert.equal(alice.stationIndex, reservedDevSlot);
+    assert.equal(alice.targetRoom, null);
+    assert.equal(alice.targetStationIndex, null);
+    assert.equal(alice.departedFromDoor, false, 'departedFromDoor must clear on arrival');
+    assert.ok(arriveRes.events.some((e) => e.type === 'STAFF_ARRIVED' && e.staffId === 'st_1' && e.room === 'dev'));
+  });
+
+  test('quarter rollover settles in-flight transits cleanly before entering quarterly_review', () => {
+    let s = createGame(DATA, { seed: 4104, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s.month = 3;
+    s.quarter = 1;
+    s.monthProgress = 0.99;
+    s.boardHistory = [
+      { month: 1, quarter: 1, targetProfit: 16000, actualProfit: 40000, missedTarget: false },
+      { month: 2, quarter: 1, targetProfit: 22000, actualProfit: 40000, missedTarget: false },
+    ];
+    s.treasury.monthActualProfit = 40000;
+
+    // Dispatch Alice right before month 3 rollover (0.45s left < 2.0s transit)
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'dev' }).state;
+    const reservedSlot = s.staff.find((u) => u.id === 'st_1').targetStationIndex;
+    assert.equal(s.staff.find((u) => u.id === 'st_1').targetRoom, 'dev');
+
+    const r = step(s, 1.0);
+    s = r.state;
+    assert.equal(s.phase, 'quarterly_review');
+    const alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.room, 'dev', 'In-flight unit must settle into targetRoom at quarter rollover');
+    assert.equal(alice.targetRoom, null);
+    assert.equal(alice.stationIndex, reservedSlot);
+    assert.equal(alice.queuedWhilePaused, false);
+    assert.equal(alice.departedFromDoor, false);
+    assert.ok(r.events.some((e) => e.type === 'STAFF_ARRIVED' && e.staffId === 'st_1' && e.room === 'dev'));
   });
 });

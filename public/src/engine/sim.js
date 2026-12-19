@@ -11,6 +11,7 @@ import {
   OVERDRAFT_LIMIT,
   QUARTERLY_DRIFT_MONTHS,
   QUARTERLY_REVIEW_MONTHS,
+  ROOM_CAPACITY,
   STAFF_ROLES,
   TICK_DT,
   UPGRADE_QUARTER_WORK,
@@ -20,10 +21,12 @@ import {
   createEmptyQuarterSpend,
   createInitialState,
   fillHrCandidates,
+  findFirstFreeStation,
   generateCandidate,
   getData,
   getMonthConfig,
   getQuarterConfig,
+  getRoomHeadcount,
   hasOwnedUpgrade,
   indexData,
   isDeployingUpgrade,
@@ -60,7 +63,7 @@ import {
   tickPendingAlerts,
 } from './incidents.js';
 
-export { TICK_DT, MONTH_DURATION_SEC, UPGRADE_QUARTER_WORK, ALERT_TIMEOUT_SEC, OVERDRAFT_LIMIT };
+export { TICK_DT, MONTH_DURATION_SEC, UPGRADE_QUARTER_WORK, ALERT_TIMEOUT_SEC, OVERDRAFT_LIMIT, ROOM_CAPACITY };
 
 /**
  * Build RunSummary payload suitable for Board Report Card and LeaderboardAdapter.submitRun.
@@ -266,6 +269,40 @@ function completeMonth(state, data) {
     const qActual = qMonths.reduce((sum, h) => sum + h.actualProfit, 0);
     const qTarget = qCfg?.targetProfit ?? qMonths.reduce((sum, h) => sum + h.targetProfit, 0);
     const qMissed = qActual < qTarget;
+    const nextMissedStreak = qMissed ? state.missedQuarterStreak + 1 : 0;
+
+    // Settle any in-flight transits into destination rooms before Quarter Review / Victory snapshot
+    if (nextMissedStreak < 2) {
+      let settledAny = false;
+      for (const unit of state.staff) {
+        if (!unit.targetRoom) continue;
+        const arrivedRoom = unit.targetRoom;
+        const arrivedSlot = Number.isInteger(unit.targetStationIndex)
+          ? unit.targetStationIndex
+          : findFirstFreeStation(state, arrivedRoom, null, unit.id);
+        unit.room = arrivedRoom;
+        unit.stationIndex = arrivedSlot >= 0 ? arrivedSlot : null;
+        unit.originRoom = null;
+        unit.originStationIndex = null;
+        unit.targetRoom = null;
+        unit.targetStationIndex = null;
+        unit.transitProgress = 0;
+        unit.queuedWhilePaused = false;
+        unit.departedFromDoor = false;
+        settledAny = true;
+        events.push({
+          type: 'STAFF_ARRIVED',
+          staffId: unit.id,
+          kind: unit.kind,
+          name: unit.name,
+          room: arrivedRoom,
+          stationIndex: unit.stationIndex,
+        });
+      }
+      if (settledAny) {
+        syncHumanDeploySlots(state, getEffectiveRoomOutput);
+      }
+    }
 
     // Capture full Status Report snapshot before rolling into next quarter
     const totals = computeMonthlyTotals(state, data);
@@ -590,16 +627,24 @@ export function getPreview(state, action) {
         targetRoom: action.targetRoom || null,
         candidateName: '',
         skills: null,
+        occupancy: 0,
+        capacity: ROOM_CAPACITY,
+        isFull: false,
+        roomFull: false,
       };
     }
     const targetRoom = DEPARTMENTS.includes(action.targetRoom) ? action.targetRoom : 'dev';
+    const occupancy = getRoomHeadcount(state, targetRoom);
+    const roomFull = occupancy >= ROOM_CAPACITY;
     const affordable = state.treasury.cash >= cand.hireFee;
     const burnDelta = -cand.monthlySalary;
     return {
-      valid: affordable,
-      reason: affordable
-        ? `Hire ${cand.name} → ${targetRoom.toUpperCase()}`
-        : `Short $${(cand.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
+      valid: affordable && !roomFull,
+      reason: roomFull
+        ? `Room full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+        : affordable
+          ? `Hire ${cand.name} → ${targetRoom.toUpperCase()}`
+          : `Short $${(cand.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
       cashDelta: -cand.hireFee,
       newCash: roundMoney(state.treasury.cash - cand.hireFee),
       monthlyBurnDelta: burnDelta,
@@ -607,6 +652,10 @@ export function getPreview(state, action) {
       targetRoom,
       candidateName: cand.name,
       skills: { ...cand.skills },
+      occupancy,
+      capacity: ROOM_CAPACITY,
+      isFull: roomFull,
+      roomFull,
     };
   }
 
@@ -623,16 +672,24 @@ export function getPreview(state, action) {
         aiRiskPerMonth: 0,
         targetRoom: action.targetRoom || null,
         modelName: '',
+        occupancy: 0,
+        capacity: ROOM_CAPACITY,
+        isFull: false,
+        roomFull: false,
       };
     }
     const targetRoom = DEPARTMENTS.includes(action.targetRoom) ? action.targetRoom : 'dev';
+    const occupancy = getRoomHeadcount(state, targetRoom);
+    const roomFull = occupancy >= ROOM_CAPACITY;
     const affordable = state.treasury.cash >= model.setupCost;
     const burnDelta = -model.monthlyCompute;
     return {
-      valid: affordable,
-      reason: affordable
-        ? `Deploy ${model.shortName} → ${targetRoom.toUpperCase()}`
-        : `Short $${(model.setupCost - roundMoney(state.treasury.cash)).toLocaleString()}`,
+      valid: affordable && !roomFull,
+      reason: roomFull
+        ? `Room full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+        : affordable
+          ? `Deploy ${model.shortName} → ${targetRoom.toUpperCase()}`
+          : `Short $${(model.setupCost - roundMoney(state.treasury.cash)).toLocaleString()}`,
       cashDelta: -model.setupCost,
       newCash: roundMoney(state.treasury.cash - model.setupCost),
       monthlyBurnDelta: burnDelta,
@@ -640,6 +697,10 @@ export function getPreview(state, action) {
       aiRiskPerMonth: model.aiRiskPerMonth,
       targetRoom,
       modelName: model.name,
+      occupancy,
+      capacity: ROOM_CAPACITY,
+      isFull: roomFull,
+      roomFull,
     };
   }
 
@@ -655,24 +716,36 @@ export function getPreview(state, action) {
         newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
         role: action.role,
         targetRoom: null,
+        occupancy: 0,
+        capacity: ROOM_CAPACITY,
+        isFull: false,
+        roomFull: false,
       };
     }
     const targetRoom = DEPARTMENTS.includes(action.departmentId)
       ? action.departmentId
       : arch.homeRoom || 'dev';
+    const occupancy = getRoomHeadcount(state, targetRoom);
+    const roomFull = occupancy >= ROOM_CAPACITY;
     const affordable = state.treasury.cash >= arch.hireFee;
     const burnDelta = -arch.monthlySalary;
     return {
-      valid: affordable,
-      reason: affordable
-        ? `Hire ${arch.shortLabel}`
-        : `Short $${(arch.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
+      valid: affordable && !roomFull,
+      reason: roomFull
+        ? `Room full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+        : affordable
+          ? `Hire ${arch.shortLabel}`
+          : `Short $${(arch.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
       cashDelta: -arch.hireFee,
       newCash: roundMoney(state.treasury.cash - arch.hireFee),
       monthlyBurnDelta: burnDelta,
       newNetMonthlyCashFlow: roundMoney(currentTotals.netMonthlyCashFlow + burnDelta),
       role: arch.role,
       targetRoom,
+      occupancy,
+      capacity: ROOM_CAPACITY,
+      isFull: roomFull,
+      roomFull,
     };
   }
 
@@ -908,11 +981,16 @@ export function dispatch(state, action) {
         return reject('CANDIDATE_NOT_FOUND', `Candidate not found: ${action.candidateId}`);
       }
       const cand = next.hr.candidates[idx];
+      const slot = findFirstFreeStation(next, action.targetRoom);
+      if (slot === -1) {
+        return reject('ROOM_FULL', `${action.targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
+      }
       if (next.treasury.cash < cand.hireFee) {
         return reject('INSUFFICIENT_CASH', `Need $${cand.hireFee.toLocaleString()} to hire ${cand.name}`);
       }
 
       const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
+      const queuedWhilePaused = !instantPlace && next.speed === 0;
       const unit = {
         id: `st_${next.nextStaffSeq}`,
         kind: 'human',
@@ -924,10 +1002,15 @@ export function dispatch(state, action) {
         avatarId: cand.avatarId || cand.portraitId,
         role: cand.primaryRole,
         room: instantPlace ? action.targetRoom : 'hr',
+        stationIndex: instantPlace ? slot : null,
         originRoom: instantPlace ? null : 'hr',
+        originStationIndex: null,
         targetRoom: instantPlace ? null : action.targetRoom,
+        targetStationIndex: instantPlace ? null : slot,
         transitProgress: 0,
         transitDurationSec: getTransitDuration({ kind: 'human', role: cand.primaryRole }, data),
+        queuedWhilePaused,
+        departedFromDoor: queuedWhilePaused,
         skills: { ...cand.skills },
         initialSkills: { ...cand.skills },
         burnout: 0,
@@ -973,6 +1056,9 @@ export function dispatch(state, action) {
         fromRoom: 'hr',
         room: action.targetRoom,
         targetRoom: action.targetRoom,
+        stationIndex: instantPlace ? slot : null,
+        targetStationIndex: instantPlace ? null : slot,
+        queuedWhilePaused,
         transitSec: instantPlace ? 0 : unit.transitDurationSec,
       });
       break;
@@ -1009,6 +1095,10 @@ export function dispatch(state, action) {
       if (!model) {
         return reject('UNKNOWN_AGENT', `Unknown AI agent model: ${action.modelId}`);
       }
+      const slot = findFirstFreeStation(next, action.targetRoom);
+      if (slot === -1) {
+        return reject('ROOM_FULL', `${action.targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
+      }
       if (next.treasury.cash < model.setupCost) {
         return reject('INSUFFICIENT_CASH', `Need $${model.setupCost.toLocaleString()} for ${model.shortName}`);
       }
@@ -1017,6 +1107,7 @@ export function dispatch(state, action) {
       const agentName = `${model.shortName} #${existingSame + 1}`;
       const transitSec = round2(2.0 / Math.max(0.5, model.sprintSpeed || 1.35));
       const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
+      const queuedWhilePaused = !instantPlace && next.speed === 0;
       const unit = {
         id: `ag_${next.nextStaffSeq}`,
         kind: 'agent',
@@ -1027,10 +1118,15 @@ export function dispatch(state, action) {
         color: model.color || '#6366F1',
         tier: model.tier || 1,
         room: instantPlace ? action.targetRoom : 'ai_lab',
+        stationIndex: instantPlace ? slot : null,
         originRoom: instantPlace ? null : 'ai_lab',
+        originStationIndex: null,
         targetRoom: instantPlace ? null : action.targetRoom,
+        targetStationIndex: instantPlace ? null : slot,
         transitProgress: 0,
         transitDurationSec: transitSec,
+        queuedWhilePaused,
+        departedFromDoor: queuedWhilePaused,
         skill: round2(model.baseSkill),
         aiRiskPerMonth: model.aiRiskPerMonth,
         driftMin: model.driftMin,
@@ -1072,6 +1168,9 @@ export function dispatch(state, action) {
         fromRoom: 'ai_lab',
         room: action.targetRoom,
         targetRoom: action.targetRoom,
+        stationIndex: instantPlace ? slot : null,
+        targetStationIndex: instantPlace ? null : slot,
+        queuedWhilePaused,
         transitSec: instantPlace ? 0 : transitSec,
       });
       break;
@@ -1106,13 +1205,17 @@ export function dispatch(state, action) {
       if (!arch) {
         return reject('INVALID_ROLE', `Missing archetype for role: ${action.role}`);
       }
+      const targetRoom = DEPARTMENTS.includes(action.departmentId)
+        ? action.departmentId
+        : arch.homeRoom || 'dev';
+      const slot = findFirstFreeStation(next, targetRoom);
+      if (slot === -1) {
+        return reject('ROOM_FULL', `${targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
+      }
       if (next.treasury.cash < arch.hireFee) {
         return reject('INSUFFICIENT_CASH', `Need $${arch.hireFee.toLocaleString()} to hire ${arch.shortLabel}`);
       }
 
-      const targetRoom = DEPARTMENTS.includes(action.departmentId)
-        ? action.departmentId
-        : arch.homeRoom || 'dev';
       const name = pickNextStaffName(next, data);
       const skills =
         arch.role === 'generalist'
@@ -1120,6 +1223,7 @@ export function dispatch(state, action) {
           : { dev: 0.42, sec: 0.42, infra: 0.42, cx: 0.42, [arch.role]: 0.76 };
 
       const portraitId = `portrait_${(next.nextStaffSeq % 6) + 1}`;
+      const queuedWhilePaused = next.phase === 'running' && next.speed === 0;
       const staffMember = {
         id: `st_${next.nextStaffSeq}`,
         kind: 'human',
@@ -1130,11 +1234,16 @@ export function dispatch(state, action) {
         portraitId,
         avatarId: portraitId,
         role: arch.role,
-        room: targetRoom,
-        originRoom: null,
-        targetRoom: null,
+        room: queuedWhilePaused ? 'hr' : targetRoom,
+        stationIndex: queuedWhilePaused ? null : slot,
+        originRoom: queuedWhilePaused ? 'hr' : null,
+        originStationIndex: null,
+        targetRoom: queuedWhilePaused ? targetRoom : null,
+        targetStationIndex: queuedWhilePaused ? slot : null,
         transitProgress: 0,
         transitDurationSec: round2(2.0 / Math.max(0.5, arch.sprintSpeed || 1.0)),
+        queuedWhilePaused,
+        departedFromDoor: queuedWhilePaused,
         skills,
         initialSkills: { ...skills },
         burnout: 0,

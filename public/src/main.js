@@ -2,7 +2,7 @@
  * Machine Speed — Unified Connected 7-Room Fauxel-Art Building Bootstrap (main.js)
  */
 
-import { createGame, step, dispatch, getPreview, getRunSummary } from './engine/sim.js';
+import { createGame, step, dispatch, getPreview, getRunSummary, ROOM_CAPACITY } from './engine/sim.js';
 import { LocalLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
 import { createQuarterlyReport, formatMoney } from './ui/topStrip.js';
@@ -64,11 +64,13 @@ async function boot() {
 
   const ui = {
     selectedStaffId: null,
+    hoveredStaffId: null,
     hoveredRoomId: null,
     activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
     techTreeRoom: null,
     kickoffIntroOpen: true,
-    quarterlySlideOpen: true,
+    quarterlySlideOpen: false,
+    quarterTransition: null,   // null | { stage: 'banner'|'gathering'|'ready', elapsed: 0, quarter, isVictory, missed }
     menuOpen: false,
     showScoresModal: false,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
@@ -77,6 +79,7 @@ async function boot() {
   };
 
   let lastProfileKey = '';
+  let lastBannerKey = '';
   let memoTimer = null;
   let lastFrameMs = performance.now();
   let lastActivityMs = performance.now();
@@ -88,9 +91,86 @@ async function boot() {
   const officeTipEl = document.getElementById('office-tip');
   const planningBarEl = document.getElementById('planning-bar');
   const profileCardEl = document.getElementById('unit-profile-card');
+  const quarterBannerEl = document.getElementById('quarter-banner');
   const overlayEl = document.getElementById('overlay-layer');
   const tacticalEl = document.getElementById('tactical-banner');
   const memoToastEl = document.getElementById('board-memo-toast');
+
+  const DEPT_NAMES = {
+    dev: 'Product / Dev',
+    sec: 'Security',
+    infra: 'Servers & Cloud',
+    cx: 'Help Desk'
+  };
+  const DEPT_SHORT = {
+    dev: 'Dev',
+    sec: 'Sec',
+    infra: 'Srv',
+    cx: 'Help'
+  };
+
+  function getRoomOccupancy(deptId) {
+    if (state.roomOccupancy && typeof state.roomOccupancy[deptId] === 'number') {
+      return state.roomOccupancy[deptId];
+    }
+    return state.staff.filter((u) => (!u.targetRoom && u.room === deptId) || u.targetRoom === deptId).length;
+  }
+
+  function isQuarterBlocking() {
+    const qt = ui.quarterTransition;
+    return Boolean(qt && (qt.stage === 'banner' || qt.stage === 'gathering'));
+  }
+
+  function computeWantGather() {
+    const qt = ui.quarterTransition;
+    if (qt) {
+      if (qt.stage === 'banner') return false;
+      if (qt.stage === 'gathering') return true;
+      if (qt.stage === 'ready') {
+        if (qt.isVictory) return true;
+        return state.phase === 'quarterly_review' && Boolean(ui.quarterlySlideOpen);
+      }
+    }
+    if (state.phase === 'victory') return true;
+    return state.phase === 'quarterly_review' && Boolean(ui.quarterlySlideOpen);
+  }
+
+  function advanceQuarterTransition(dt) {
+    const qt = ui.quarterTransition;
+    if (!qt || qt.stage === 'ready') return false;
+    if (qt.stage === 'banner') {
+      qt.elapsed += dt;
+      const dur = ui.reduceMotion ? 0.45 : 1.35;
+      if (qt.elapsed >= dur) {
+        qt.stage = 'gathering';
+        qt.elapsed = 0;
+        return true;
+      }
+      return false;
+    }
+    if (qt.stage === 'gathering') {
+      if (floorplan.isGathered()) {
+        qt.stage = 'ready';
+        if (!qt.isVictory) ui.quarterlySlideOpen = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function skipQuarterTransition() {
+    const qt = ui.quarterTransition;
+    if (!qt || qt.stage === 'ready') return;
+    if (qt.stage === 'banner') {
+      qt.stage = 'gathering';
+      qt.elapsed = 0;
+      renderAll(0);
+    } else if (qt.stage === 'gathering') {
+      qt.stage = 'ready';
+      if (!qt.isVictory) ui.quarterlySlideOpen = true;
+      renderAll(0);
+    }
+  }
 
   function applyPreferences() {
     document.documentElement.setAttribute('data-theme', ui.darkTheme ? 'dark' : 'light');
@@ -125,10 +205,17 @@ async function boot() {
           ui.selectedStaffId = null;
           ui.hoveredRoomId = null;
         }
+        if (ui.hoveredStaffId === ev.staffId) ui.hoveredStaffId = null;
         audio.playChime('alert');
         showToast(ev.reason === 'burnout'
           ? `🔥 ${ev.name} burned out and resigned!`
           : `👋 ${ev.name} left for a rival startup!`);
+      }
+      else if (ev.type === 'STAFF_MOVE_CANCELLED') {
+        showToast(`↩ ${ev.name || 'Teammate'} staying in ${DEPT_NAMES[ev.room] || ev.room}`);
+      }
+      else if (ev.type === 'ACTION_REJECTED' && ev.code === 'ROOM_FULL') {
+        showToast(ev.reason || `That room is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
       }
       else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Upgrade'} is now live!`);
       else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Upgrade'} paused — send a Human to build!`);
@@ -136,23 +223,53 @@ async function boot() {
 
       if (ev.type === 'KICKOFF_STARTED') {
         ui.kickoffIntroOpen = true;
+        ui.quarterlySlideOpen = false;
+        ui.quarterTransition = null;
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
       }
       if (ev.type === 'QUARTERLY_REVIEW_STARTED') {
-        ui.quarterlySlideOpen = true;
+        ui.quarterlySlideOpen = false;
+        ui.quarterTransition = {
+          stage: 'banner',
+          elapsed: 0,
+          quarter: ev.quarter || Math.max(1, state.quarter - 1),
+          isVictory: false,
+          missed: Boolean(ev.missed)
+        };
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
+      }
+      if (ev.type === 'QUARTER_STARTED') {
+        ui.quarterTransition = null;
       }
       if (ev.type === 'ALERT_OPENED') {
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
       }
-      if ((ev.type === 'VICTORY' || ev.type === 'DEFEAT') && state.summary) {
-        submitCompletedRun();
+      if (ev.type === 'VICTORY') {
+        ui.quarterlySlideOpen = false;
+        ui.quarterTransition = {
+          stage: 'banner',
+          elapsed: 0,
+          quarter: 4,
+          isVictory: true,
+          missed: false
+        };
+        ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
+        ui.hoveredRoomId = null;
+        closeModals();
+        if (state.summary) submitCompletedRun();
+      } else if (ev.type === 'DEFEAT') {
+        ui.quarterTransition = null;
+        if (state.summary) submitCompletedRun();
       }
     }
   }
@@ -195,8 +312,10 @@ async function boot() {
       },
       onOpenAlert(alertId) {
         lastActivityMs = performance.now();
+        if (isQuarterBlocking()) return;
         ui.menuOpen = false;
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
         sendAction({ type: 'OPEN_ALERT', alertId });
@@ -239,8 +358,11 @@ async function boot() {
         ui.menuOpen = false;
         closeModals();
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
+        ui.hoveredRoomId = null;
         ui.kickoffIntroOpen = true;
-        ui.quarterlySlideOpen = true;
+        ui.quarterlySlideOpen = false;
+        ui.quarterTransition = null;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
       }
@@ -253,7 +375,14 @@ async function boot() {
     callbacks: {
       onSupportRoomClick(roomId) {
         lastActivityMs = performance.now();
+        if (isQuarterBlocking()) {
+          if (roomId === 'conference' && ui.quarterTransition?.stage === 'gathering') {
+            skipQuarterTransition();
+          }
+          return;
+        }
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
         if (roomId === 'hr') {
           ui.activeModal = 'hr';
           audio.playChime('select');
@@ -278,11 +407,13 @@ async function boot() {
       },
       onOpenUpgrades(deptId) {
         lastActivityMs = performance.now();
+        if (isQuarterBlocking()) return;
         if (state.phase !== 'kickoff' && state.phase !== 'quarterly_review') {
           showToast('Upgrades are chosen during Quarterly Board Reviews!');
           return;
         }
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
         ui.activeModal = 'tech_tree';
         ui.techTreeRoom = deptId;
         audio.playChime('select');
@@ -290,7 +421,9 @@ async function boot() {
       },
       onSelectStaff(staffId) {
         lastActivityMs = performance.now();
+        if (isQuarterBlocking()) return;
         ui.hoveredRoomId = null;
+        ui.hoveredStaffId = null;
         if (ui.selectedStaffId === staffId) {
           ui.selectedStaffId = null;
         } else {
@@ -299,6 +432,31 @@ async function boot() {
         }
         renderAll();
       },
+      onDeselectStaff() {
+        if (!ui.selectedStaffId) return;
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        renderAll();
+      },
+      onHoverStaff(staffId) {
+        if (isQuarterBlocking()) return;
+        // Suppress hover preview on other avatars while a unit is actively selected
+        if (ui.selectedStaffId) return;
+        if (ui.hoveredStaffId === staffId) return;
+        ui.hoveredStaffId = staffId;
+        renderProfileCard();
+        floorplan.update(state, {
+          selectedStaffId: ui.selectedStaffId,
+          hoveredStaffId: ui.hoveredStaffId,
+          selectedPreview: null,
+          hoveredRoomId: ui.hoveredRoomId,
+          activeCue: resolveActiveCue(state),
+          wantGather: computeWantGather(),
+          darkTheme: ui.darkTheme,
+          reduceMotion: ui.reduceMotion,
+          dtVisual: 0
+        });
+      },
       onHoverRoom(roomId) {
         if (ui.hoveredRoomId === roomId) return;
         ui.hoveredRoomId = roomId;
@@ -306,8 +464,29 @@ async function boot() {
       },
       onRoomClick(deptId) {
         lastActivityMs = performance.now();
+        if (isQuarterBlocking()) return;
         if (ui.selectedStaffId) {
           const staffId = ui.selectedStaffId;
+          const u = state.staff.find((s) => s.id === staffId);
+          if (!u) {
+            ui.selectedStaffId = null;
+            ui.hoveredRoomId = null;
+            renderAll();
+            return;
+          }
+          const isCurrent = !u.targetRoom && u.room === deptId;
+          const isQueuedTarget = Boolean(u.targetRoom) && u.targetRoom === deptId;
+          const isOriginCancel = Boolean(u.targetRoom) && (u.originRoom || u.room) === deptId;
+          if (isCurrent || isQueuedTarget) {
+            ui.selectedStaffId = null;
+            ui.hoveredRoomId = null;
+            renderAll();
+            return;
+          }
+          if (!isOriginCancel && getRoomOccupancy(deptId) >= ROOM_CAPACITY) {
+            showToast(`${DEPT_NAMES[deptId] || deptId} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
+            return;
+          }
           ui.selectedStaffId = null;
           ui.hoveredRoomId = null;
           sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
@@ -315,6 +494,11 @@ async function boot() {
       },
       onEventBarClick(deptId) {
         lastActivityMs = performance.now();
+        if (isQuarterBlocking()) return;
+        if (getRoomOccupancy(deptId) >= ROOM_CAPACITY) {
+          showToast(`${DEPT_NAMES[deptId] || deptId} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
+          return;
+        }
         const others = state.staff.filter((u) => u.room !== deptId || u.targetRoom);
         const pick = others.sort((a, b) => {
           const sa = a.kind === 'agent' ? a.skill : (a.skills?.[deptId] ?? 0.8);
@@ -323,6 +507,7 @@ async function boot() {
         })[0];
         if (pick) {
           ui.selectedStaffId = pick.id;
+          ui.hoveredStaffId = null;
           audio.playChime('select');
           renderAll();
         }
@@ -416,51 +601,126 @@ async function boot() {
       onRestart() {
         closeModals();
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
+        ui.hoveredRoomId = null;
         ui.kickoffIntroOpen = true;
-        ui.quarterlySlideOpen = true;
+        ui.quarterlySlideOpen = false;
+        ui.quarterTransition = null;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
       }
     }
   });
 
-  const DEPT_NAMES = {
-    dev: 'Product / Dev',
-    sec: 'Security',
-    infra: 'Servers & Cloud',
-    cx: 'Help Desk'
-  };
+  function renderQuarterBanner() {
+    if (!quarterBannerEl) return;
+    const qt = ui.quarterTransition;
+    if (!qt || qt.stage !== 'banner') {
+      quarterBannerEl.classList.add('hidden');
+      lastBannerKey = '';
+      return;
+    }
+    const key = `${qt.quarter}|${qt.isVictory ? 1 : 0}|${qt.missed ? 1 : 0}`;
+    if (key === lastBannerKey) {
+      quarterBannerEl.classList.remove('hidden');
+      return;
+    }
+    lastBannerKey = key;
+    quarterBannerEl.textContent = '';
+
+    let modCls = 'is-celebrate';
+    let badgeText = 'Board Review';
+    let titleText = `🎉 End of Quarter ${qt.quarter}`;
+    let subText = 'Target met! Team heading to the Conference Room…';
+    if (qt.isVictory) {
+      modCls = 'is-victory';
+      badgeText = 'FY26 Complete';
+      titleText = '🎉 End of Quarter 4 · FY26 Complete!';
+      subText = 'Team gathering in the Conference Room for Year-End Valuation…';
+    } else if (qt.missed) {
+      modCls = 'is-missed';
+      badgeText = 'Board Review';
+      titleText = `End of Quarter ${qt.quarter}`;
+      subText = 'Team heading to the Conference Room for Board Review…';
+    }
+
+    quarterBannerEl.className = `quarter-banner ${modCls}`;
+    const badge = document.createElement('span');
+    badge.className = 'quarter-banner-badge';
+    badge.textContent = badgeText;
+    const title = document.createElement('div');
+    title.className = 'quarter-banner-title';
+    title.textContent = titleText;
+    const sub = document.createElement('div');
+    sub.className = 'quarter-banner-sub';
+    sub.textContent = subText;
+    const skip = document.createElement('div');
+    skip.className = 'quarter-banner-skip';
+    skip.textContent = 'Click to skip';
+    quarterBannerEl.append(badge, title, sub, skip);
+  }
+
+  if (quarterBannerEl) {
+    quarterBannerEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      skipQuarterTransition();
+    });
+    quarterBannerEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        skipQuarterTransition();
+      }
+    });
+  }
 
   function renderProfileCard() {
-    if (!ui.selectedStaffId) {
+    if (isQuarterBlocking()) {
       profileCardEl.classList.add('hidden');
       lastProfileKey = '';
       return;
     }
-    const u = state.staff.find((s) => s.id === ui.selectedStaffId);
+    const isExpanded = Boolean(ui.selectedStaffId);
+    const activeId = ui.selectedStaffId || ui.hoveredStaffId;
+    if (!activeId) {
+      profileCardEl.classList.add('hidden');
+      lastProfileKey = '';
+      return;
+    }
+    const u = state.staff.find((s) => s.id === activeId);
     if (!u) {
-      ui.selectedStaffId = null;
+      if (isExpanded) ui.selectedStaffId = null;
+      else ui.hoveredStaffId = null;
       ui.hoveredRoomId = null;
       profileCardEl.classList.add('hidden');
       lastProfileKey = '';
       return;
     }
 
-    const posKey = (!u.targetRoom && u.room in DEPT_NAMES) ? u.room : 'hallway';
+    const isQueuedPaused = Boolean(u.targetRoom && (u.transitProgress || 0) <= 0 && (u.queuedWhilePaused || state.speed === 0));
+    const anchorRoom = (!u.targetRoom && u.room in DEPT_NAMES)
+      ? u.room
+      : (isQueuedPaused && u.originRoom in DEPT_NAMES)
+        ? u.originRoom
+        : 'hallway';
     const isAgent = u.kind === 'agent';
+    const occKey = ['dev', 'sec', 'infra', 'cx'].map((d) => getRoomOccupancy(d)).join(',');
     const skillsKey = isAgent
       ? `${u.skill.toFixed(2)}:${u.lastDriftDelta || 0}`
       : ['dev', 'sec', 'infra', 'cx'].map((d) => `${(u.skills?.[d] ?? 0).toFixed(2)}:${(u.initialSkills?.[d] ?? 0).toFixed(2)}`).join(',');
-    const key = `${u.id}|${posKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
+    const key = `${isExpanded ? 'exp' : 'hov'}|${u.id}|${anchorRoom}|${u.room}|${u.targetRoom || ''}|${u.originRoom || ''}|${isQueuedPaused ? 1 : 0}|${occKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
     if (key === lastProfileKey) {
-      for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
-        btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
+      if (isExpanded) {
+        for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
+          btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
+        }
       }
       return;
     }
     lastProfileKey = key;
 
-    profileCardEl.className = `profile-card pos-${posKey}`;
+    const doorAwayCls = (isQueuedPaused && anchorRoom in DEPT_NAMES) ? ' is-door-away' : '';
+    profileCardEl.className = `profile-card pos-${anchorRoom}${doorAwayCls} ${isExpanded ? 'is-expanded' : 'is-hover-preview'}`;
     profileCardEl.textContent = '';
 
     const head = document.createElement('div');
@@ -477,20 +737,23 @@ async function boot() {
     ttl.className = 'profile-title';
     ttl.textContent = u.title || (isAgent ? 'Autonomous AI Agent' : 'Team Member');
     ident.append(nm, ttl);
+    head.append(av, ident);
 
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'profile-close';
-    closeBtn.setAttribute('aria-label', 'Close profile card');
-    closeBtn.setAttribute('data-testid', 'profile-close');
-    closeBtn.textContent = '✕';
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      ui.selectedStaffId = null;
-      ui.hoveredRoomId = null;
-      renderAll();
-    });
-    head.append(av, ident, closeBtn);
+    if (isExpanded) {
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'profile-close';
+      closeBtn.setAttribute('aria-label', 'Close profile card');
+      closeBtn.setAttribute('data-testid', 'profile-close');
+      closeBtn.textContent = '✕';
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        renderAll();
+      });
+      head.appendChild(closeBtn);
+    }
     profileCardEl.appendChild(head);
 
     const tags = document.createElement('div');
@@ -527,22 +790,52 @@ async function boot() {
     }
     profileCardEl.appendChild(tags);
 
+    if (u.targetRoom) {
+      const banner = document.createElement('div');
+      banner.className = 'profile-move-banner';
+      banner.setAttribute('data-testid', 'profile-move-banner');
+      banner.textContent = `${isQueuedPaused ? 'Queued' : 'Moving'} → ${DEPT_NAMES[u.targetRoom] || u.targetRoom}`;
+      profileCardEl.appendChild(banner);
+    }
+
     const list = document.createElement('div');
     list.className = 'profile-dept-list tabular';
     for (const d of ['dev', 'sec', 'infra', 'cx']) {
-      const row = document.createElement('button');
-      row.type = 'button';
       const isCurrent = u.room === d && !u.targetRoom;
-      const isHov = ui.hoveredRoomId === d;
-      row.className = `profile-dept-row${isCurrent ? ' is-current' : ''}${isHov ? ' is-hovered' : ''}`;
+      const isQueuedTarget = Boolean(u.targetRoom) && u.targetRoom === d;
+      const isOriginRoom = Boolean(u.targetRoom) && (u.originRoom || u.room) === d;
+      const occ = getRoomOccupancy(d);
+      const isFull = occ >= ROOM_CAPACITY && !isCurrent && !isQueuedTarget;
+      const isHov = isExpanded && ui.hoveredRoomId === d;
+
+      const row = document.createElement(isExpanded ? 'button' : 'div');
+      if (isExpanded) {
+        row.type = 'button';
+        row.disabled = isFull;
+        row.setAttribute('data-testid', `profile-move-${d}`);
+      }
+      row.className = `profile-dept-row${isExpanded ? '' : ' is-preview-row'}${isCurrent ? ' is-current' : ''}${isQueuedTarget ? ' is-queued-target' : ''}${isExpanded && isOriginRoom ? ' is-origin-cancel' : ''}${isExpanded && isFull ? ' is-full' : ''}${isHov ? ' is-hovered' : ''}`;
       row.setAttribute('data-skill-dept', d);
-      row.setAttribute('data-testid', `profile-move-${d}`);
 
       const dLabel = document.createElement('span');
-      dLabel.textContent = isCurrent ? `● ${DEPT_NAMES[d]}` : DEPT_NAMES[d];
+      if (isCurrent) dLabel.textContent = `● ${DEPT_NAMES[d]}`;
+      else if (isQueuedTarget) dLabel.textContent = `→ ${DEPT_NAMES[d]}`;
+      else if (isExpanded && isOriginRoom) dLabel.textContent = `↩ Stay in ${DEPT_SHORT[d] || DEPT_NAMES[d]} (Cancel)`;
+      else dLabel.textContent = DEPT_NAMES[d];
 
       const valWrap = document.createElement('span');
       valWrap.className = 'profile-skill-val';
+      if (isQueuedTarget) {
+        const qb = document.createElement('span');
+        qb.className = 'queued-badge';
+        qb.textContent = isQueuedPaused ? '→ Queued' : '→ En Route';
+        valWrap.appendChild(qb);
+      } else if (isExpanded && isFull) {
+        const fb = document.createElement('span');
+        fb.className = 'full-badge';
+        fb.textContent = `Full ${ROOM_CAPACITY}/${ROOM_CAPACITY}`;
+        valWrap.appendChild(fb);
+      }
       const curSkill = getUnitSkill(u, d);
       valWrap.appendChild(document.createTextNode(`${curSkill.toFixed(2)}×`));
       if (!isAgent && u.initialSkills && typeof u.initialSkills[d] === 'number') {
@@ -556,30 +849,34 @@ async function boot() {
       }
 
       row.append(dLabel, valWrap);
-      row.addEventListener('pointerenter', () => {
-        if (ui.hoveredRoomId !== d) { ui.hoveredRoomId = d; renderAll(); }
-      });
-      row.addEventListener('pointerleave', () => {
-        if (ui.hoveredRoomId === d) { ui.hoveredRoomId = null; renderAll(); }
-      });
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (isCurrent) {
-          ui.selectedStaffId = null;
-          ui.hoveredRoomId = null;
-          renderAll();
-        } else {
-          const id = u.id;
-          ui.selectedStaffId = null;
-          ui.hoveredRoomId = null;
-          sendAction({ type: 'MOVE_STAFF', staffId: id, targetRoom: d });
-        }
-      });
+      if (isExpanded) {
+        row.addEventListener('pointerenter', () => {
+          if (ui.hoveredRoomId !== d) { ui.hoveredRoomId = d; renderAll(); }
+        });
+        row.addEventListener('pointerleave', () => {
+          if (ui.hoveredRoomId === d) { ui.hoveredRoomId = null; renderAll(); }
+        });
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (isCurrent || isQueuedTarget) {
+            ui.selectedStaffId = null;
+            ui.hoveredRoomId = null;
+            renderAll();
+          } else if (isFull) {
+            showToast(`${DEPT_NAMES[d] || d} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
+          } else {
+            const id = u.id;
+            ui.selectedStaffId = null;
+            ui.hoveredRoomId = null;
+            sendAction({ type: 'MOVE_STAFF', staffId: id, targetRoom: d });
+          }
+        });
+      }
       list.appendChild(row);
     }
     profileCardEl.appendChild(list);
 
-    if (isAgent) {
+    if (isExpanded && isAgent) {
       const db = document.createElement('button');
       db.type = 'button';
       db.className = 'profile-decomm-btn';
@@ -596,7 +893,15 @@ async function boot() {
     } else {
       const hint = document.createElement('div');
       hint.className = 'profile-hint';
-      hint.textContent = 'Hover or click any room to move';
+      if (isExpanded) {
+        hint.textContent = u.targetRoom
+          ? 'Click origin to cancel · Click room to redirect'
+          : 'Hover or click any room to move';
+      } else {
+        hint.textContent = u.targetRoom
+          ? 'Click to redirect or cancel'
+          : 'Click to move';
+      }
       profileCardEl.appendChild(hint);
     }
   }
@@ -639,16 +944,23 @@ async function boot() {
       ? getPreview(state, { type: 'SELECT_STAFF', staffId: ui.selectedStaffId })
       : null;
     const activeCue = resolveActiveCue(state);
+    const wantGather = computeWantGather();
+    const blockingQuarter = isQuarterBlocking();
+    const victoryReportReady = !ui.quarterTransition || !ui.quarterTransition.isVictory || ui.quarterTransition.stage === 'ready';
 
     updateOfficeTip();
     report.update(state, buildPreviewInfo());
     renderMenu();
+    renderQuarterBanner();
     renderProfileCard();
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
+      hoveredStaffId: ui.hoveredStaffId,
       selectedPreview,
       hoveredRoomId: ui.hoveredRoomId,
       activeCue,
+      wantGather,
+      hideReviewPicks: blockingQuarter,
       darkTheme: ui.darkTheme,
       reduceMotion: ui.reduceMotion,
       dtVisual
@@ -659,6 +971,8 @@ async function boot() {
       techTreeRoom: ui.techTreeRoom,
       kickoffIntroOpen: ui.kickoffIntroOpen,
       quarterlySlideOpen: ui.quarterlySlideOpen,
+      victoryReportReady,
+      hidePlanningBar: blockingQuarter,
       showScoresModal: ui.showScoresModal,
       leaderboardEntries,
       personalBest: leaderboardEntries[0] || null
@@ -679,6 +993,7 @@ async function boot() {
       ui.menuOpen = false;
       closeModals();
       ui.selectedStaffId = null;
+      ui.hoveredStaffId = null;
       ui.hoveredRoomId = null;
       renderAll();
       return;
@@ -706,27 +1021,41 @@ async function boot() {
     const dt = Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
 
+    const qtStage = ui.quarterTransition?.stage;
+    const qtActive = qtStage === 'banner' || qtStage === 'gathering';
+
     if (state.phase === 'running' && state.speed > 0) {
       const res = step(state, dt);
       state = res.state;
       handleEvents(res.events);
+      advanceQuarterTransition(dt);
       renderAll(dt);
-    } else if (floorplan.isGatheringActive()) {
-      floorplan.update(state, {
-        selectedStaffId: ui.selectedStaffId,
-        selectedPreview: null,
-        activeCue: null,
-        darkTheme: ui.darkTheme,
-        reduceMotion: ui.reduceMotion,
-        dtVisual: dt
-      });
+      if (ui.quarterTransition?.stage === 'gathering' && floorplan.isGathered()) {
+        advanceQuarterTransition(0);
+        renderAll(0);
+      }
+    } else if (qtActive || floorplan.isGatheringActive()) {
+      if (ui.quarterTransition?.stage === 'gathering') {
+        renderAll(dt);
+        if (advanceQuarterTransition(dt)) renderAll(0);
+      } else {
+        advanceQuarterTransition(dt);
+        renderAll(dt);
+        if (ui.quarterTransition?.stage === 'gathering' && floorplan.isGathered()) {
+          advanceQuarterTransition(0);
+          renderAll(0);
+        }
+      }
     } else if ((state.phase === 'victory' || state.phase === 'defeat') && !ui.showScoresModal) {
       if (nowMs - lastActivityMs > IDLE_RESET_MS) {
         lastActivityMs = nowMs;
         closeModals();
         ui.selectedStaffId = null;
+        ui.hoveredStaffId = null;
+        ui.hoveredRoomId = null;
         ui.kickoffIntroOpen = true;
-        ui.quarterlySlideOpen = true;
+        ui.quarterlySlideOpen = false;
+        ui.quarterTransition = null;
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });
         renderAll(dt);
