@@ -62,6 +62,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     victoryReportReady = true,
     hidePlanningBar = false,
     showScoresModal,
+    showSeedModal = false,
     leaderboardEntries,
     personalBest
   }) {
@@ -127,7 +128,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
 
     // 3. Determine which overlay sits over the office
     let mode = 'none';
-    if (showScoresModal) mode = 'scores';
+    if (showSeedModal) mode = 'seed';
+    else if (showScoresModal) mode = 'scores';
     else if (state.phase === 'title') mode = 'title';
     else if (state.phase === 'incident_call' && state.activeIncident) mode = 'incident';
     else if (state.phase === 'defeat' || (state.phase === 'victory' && victoryReportReady)) mode = 'report';
@@ -171,7 +173,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     overlayEl.classList.toggle('is-quarterly', mode === 'quarterly_status');
     overlayEl.textContent = '';
 
-    if (mode === 'title') renderTitle(state, personalBest);
+    if (mode === 'seed') renderSeedModal();
+    else if (mode === 'title') renderTitle(state, personalBest);
     else if (mode === 'kickoff_intro') renderKickoffIntro(state);
     else if (mode === 'hr') renderHrClipboard(state);
     else if (mode === 'ai_lab') renderAiLab(state);
@@ -182,7 +185,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     else if (mode === 'scores') renderScoresModal(leaderboardEntries);
   }
 
-  function makeModalHeader(eyebrowText, eyebrowCls, titleText, closeable = true) {
+  function makeModalHeader(eyebrowText, eyebrowCls, titleText, closeable = true, onClose = null) {
     const hdr = document.createElement('div');
     hdr.className = 'modal-header';
     const left = document.createElement('div');
@@ -197,7 +200,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       close.setAttribute('aria-label', 'Close dialog');
       close.setAttribute('data-testid', 'btn-modal-close');
       close.textContent = '✕';
-      close.addEventListener('click', () => callbacks.onCloseModal());
+      close.addEventListener('click', () => (onClose ? onClose() : callbacks.onCloseModal()));
       hdr.appendChild(close);
     }
     return hdr;
@@ -213,13 +216,25 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       makeEl('p', 'overlay-body', 'You are CIO of AI Pets Co. Balance Humans & AI Bots, build quarterly tech upgrades, grow all four company scores, and survive FY26 crises.')
     );
 
+    const ctaRow = document.createElement('div');
+    ctaRow.className = 'title-cta-row';
+
     const cta = document.createElement('button');
     cta.type = 'button';
     cta.className = 'cta-primary';
     cta.setAttribute('data-testid', 'btn-start');
     cta.textContent = 'Start FY26 Kickoff';
     cta.addEventListener('click', () => callbacks.onStartGame());
-    card.appendChild(cta);
+
+    const seedBtn = document.createElement('button');
+    seedBtn.type = 'button';
+    seedBtn.className = 'cta-secondary';
+    seedBtn.setAttribute('data-testid', 'btn-specify-seed');
+    seedBtn.textContent = 'Specify Seed';
+    seedBtn.addEventListener('click', () => callbacks.onOpenSeedModal());
+
+    ctaRow.append(cta, seedBtn);
+    card.appendChild(ctaRow);
 
     const meta = document.createElement('div');
     meta.className = 'title-meta-row tabular';
@@ -245,7 +260,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       {
         num: '1',
         title: 'Hire Humans & AI Bots',
-        body: 'You start with 2 Humans — hire a 3rd in HR Office! Humans grow +0.08×/mo and build upgrades. AI Bots boost rooms (0.20–0.45×) without building upgrades, drag Security down, and drift quarterly.'
+        body: 'You start with 2 Humans — hire a 3rd in HR Office! Humans grow +0.08×/mo and build upgrades. AI Bots boost rooms (0.35–1.10×) without building upgrades, drag Security down, and drift quarterly.'
       },
       {
         num: '2',
@@ -697,8 +712,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     card.appendChild(grid);
     card.appendChild(makeEl('div', 'option-hint',
       isPoaching
-        ? 'Time resumes immediately after your retention decision. Unanswered poaching alerts result in departure.'
-        : 'Exact cost and duration remain uncertain until committed. Time resumes immediately after your choice.'));
+        ? 'Time resumes immediately after your retention decision. Ignoring a poaching alert causes an abrupt walkout (-4 room score).'
+        : 'Exact cost and duration remain uncertain until committed. Ignoring an alert for 20s triggers an escalated worst-case hit.'));
     overlayEl.appendChild(card);
   }
 
@@ -1003,6 +1018,74 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     actions.append(makeEl('span', 'option-effects', 'Stored locally in browser'), closeBtn);
     card.appendChild(actions);
     overlayEl.appendChild(card);
+  }
+
+  function renderSeedModal() {
+    const card = document.createElement('div');
+    card.className = 'overlay-card is-seed-modal';
+    card.appendChild(makeModalHeader('Custom Run Seed', 'is-cobalt', 'Specify Seed', true, () => callbacks.onCloseSeedModal()));
+    card.appendChild(makeEl('p', 'overlay-body', 'Enter any number to play an exact FY26 seed (share the same number for head-to-head runs).'));
+
+    const form = document.createElement('form');
+    form.className = 'seed-form';
+    form.noValidate = true;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.pattern = '[0-9]*';
+    input.autocomplete = 'off';
+    input.placeholder = 'e.g. 20260401';
+    input.className = 'seed-input tabular';
+    input.setAttribute('data-testid', 'input-seed');
+    input.setAttribute('aria-label', 'Run seed number');
+
+    const errorEl = makeEl('div', 'seed-error hidden', '');
+    errorEl.setAttribute('data-testid', 'seed-error');
+    errorEl.setAttribute('role', 'alert');
+
+    const actions = document.createElement('div');
+    actions.className = 'report-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'cta-secondary';
+    cancelBtn.setAttribute('data-testid', 'btn-seed-cancel');
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', () => callbacks.onCloseSeedModal());
+
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'submit';
+    applyBtn.className = 'cta-primary';
+    applyBtn.setAttribute('data-testid', 'btn-seed-apply');
+    applyBtn.textContent = 'Start With Seed';
+
+    actions.append(cancelBtn, applyBtn);
+    form.append(input, errorEl, actions);
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = input.value.trim();
+      if (!raw || !/^\d+$/.test(raw)) {
+        errorEl.textContent = 'Please enter digits only (e.g. 20260401).';
+        errorEl.classList.remove('hidden');
+        input.focus();
+        return;
+      }
+      errorEl.classList.add('hidden');
+      callbacks.onApplySeed(Number(raw) >>> 0);
+    });
+
+    input.addEventListener('input', () => {
+      if (!errorEl.classList.contains('hidden')) {
+        errorEl.classList.add('hidden');
+      }
+    });
+
+    card.appendChild(form);
+    overlayEl.appendChild(card);
+
+    requestAnimationFrame(() => input.focus());
   }
 
   return { render };

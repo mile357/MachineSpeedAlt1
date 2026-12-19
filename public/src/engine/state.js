@@ -3,7 +3,7 @@
  * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
-import { normalizeSeed, nextFloat, nextInt } from './rng.js';
+import { normalizeSeed, nextFloat, nextInt, shuffleWithState } from './rng.js';
 
 export const DEPARTMENTS = ['dev', 'sec', 'infra', 'cx'];
 export const SUPPORT_ROOMS = ['hr', 'ai_lab', 'conference'];
@@ -27,7 +27,19 @@ export const SKILL_MIN = 0.15;
 export const SKILL_MAX = 2.0;
 export const HR_CANDIDATE_COUNT = 3;
 export const HR_REFRESH_FEE = 10000;
-export const MAX_INCIDENTS_PER_RUN = 14;
+export const QUARTER_INCIDENT_RANGES = { 1: [1, 2], 2: [2, 3], 3: [3, 4], 4: [3, 4] };
+export const MIN_INCIDENTS_PER_RUN = 10;
+export const MAX_INCIDENTS_PER_RUN = 13;
+export const MIN_POACHING_PER_RUN = 1;
+export const MAX_POACHING_PER_RUN = 3;
+export const STARTING_KPI_MIN = 42;
+export const STARTING_KPI_MAX = 58;
+export const STARTING_KPI_SUM_MIN = 192;
+export const STARTING_KPI_SUM_MAX = 208;
+export const AUTO_EXPIRE_COST_MULT = 1.25;
+export const AUTO_EXPIRE_WORK_MULT = 1.20;
+export const AUTO_EXPIRE_EXTRA_KPI_HIT = -3;
+export const POACHING_MISSED_TRAIT_HIT = -4;
 export const MAX_MEMO_LOG = 20;
 export const ROOM_CAPACITY = 6;
 export const ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40];
@@ -519,19 +531,26 @@ export function planIncidentSchedule(rngState) {
     return r.value;
   };
 
-  const quarterRanges = {
-    1: [1, 2],
-    2: [2, 3],
-    3: [3, 4],
-    4: [3, 5],
-  };
+  const counts = {};
+  let total = 0;
+  for (let quarter = 1; quarter <= 4; quarter += 1) {
+    const [minCount, maxCount] = QUARTER_INCIDENT_RANGES[quarter];
+    counts[quarter] = pickInt(minCount, maxCount);
+    total += counts[quarter];
+  }
+  if (total < MIN_INCIDENTS_PER_RUN) {
+    const deficit = MIN_INCIDENTS_PER_RUN - total;
+    const maxBump = Math.max(0, QUARTER_INCIDENT_RANGES[4][1] - counts[4]);
+    const bump = Math.min(deficit, maxBump);
+    counts[4] += bump;
+    total += bump;
+  }
 
   const schedule = [];
   const usedKeys = new Set();
 
   for (let quarter = 1; quarter <= 4; quarter += 1) {
-    const [minCount, maxCount] = quarterRanges[quarter];
-    const count = pickInt(minCount, maxCount);
+    const count = counts[quarter];
     const monthsPool = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, quarter * 3];
 
     // Distribute slots evenly across the 3 months of the quarter
@@ -597,25 +616,61 @@ export function planPoachingSchedule(rngState) {
     return r.value;
   };
 
+  const countRoll = nextFloat(s);
+  s = countRoll.nextState;
+  const count = countRoll.value < 0.25 ? 1 : countRoll.value < 0.75 ? 2 : 3;
+
+  const shuffled = shuffleWithState(s, [2, 3, 4]);
+  s = shuffled.nextState;
+  const chosenQuarters = shuffled.value.slice(0, count).sort((a, b) => a - b);
+
   const schedule = [];
-  for (const quarter of [2, 3, 4]) {
-    const roll = nextFloat(s);
-    s = roll.nextState;
-    if (roll.value < 0.7) {
-      const mLo = (quarter - 1) * 3 + 1;
-      const mHi = quarter * 3;
-      const month = pickInt(mLo, mHi);
-      const triggerProgress = month === 12 ? pickFloat(0.15, 0.45) : pickFloat(0.30, 0.75);
-      schedule.push({
-        quarter,
-        month,
-        triggerProgress,
-        triggered: false,
-      });
-    }
+  for (const quarter of chosenQuarters) {
+    const mLo = (quarter - 1) * 3 + 1;
+    const mHi = quarter * 3;
+    const month = pickInt(mLo, mHi);
+    const triggerProgress = month === 12 ? pickFloat(0.15, 0.45) : pickFloat(0.30, 0.75);
+    schedule.push({
+      quarter,
+      month,
+      triggerProgress,
+      triggered: false,
+    });
   }
 
   return { schedule, rngState: s };
+}
+
+export function rollStartingKpis(rngState) {
+  let s = rngState >>> 0;
+  const sumRoll = nextInt(s, STARTING_KPI_SUM_MIN, STARTING_KPI_SUM_MAX);
+  s = sumRoll.nextState;
+  let rem = sumRoll.value;
+
+  const vals = [0, 0, 0, 0];
+  for (let i = 0; i < 3; i += 1) {
+    const lo = Math.max(STARTING_KPI_MIN, rem - (3 - i) * STARTING_KPI_MAX);
+    const hi = Math.min(STARTING_KPI_MAX, rem - (3 - i) * STARTING_KPI_MIN);
+    const r = nextInt(s, lo, hi);
+    s = r.nextState;
+    vals[i] = r.value;
+    rem -= r.value;
+  }
+  vals[3] = rem;
+
+  const shuffled = shuffleWithState(s, vals);
+  s = shuffled.nextState;
+  const [productQuality, securityPosture, systemUptime, customerTrust] = shuffled.value;
+
+  return {
+    kpis: {
+      productQuality,
+      securityPosture,
+      systemUptime,
+      customerTrust,
+    },
+    rngState: s,
+  };
 }
 
 function defaultSkillsForRole(role) {
@@ -634,18 +689,9 @@ export function createInitialState(rawData, options = {}) {
   const seed = normalizeSeed(options.seed ?? 20260401);
   const planned = planIncidentSchedule(seed);
   const plannedPoaching = planPoachingSchedule(planned.rngState);
-  let initRng = plannedPoaching.rngState;
-  const rollStartKpi = () => {
-    const r = nextInt(initRng, 40, 60);
-    initRng = r.nextState;
-    return r.value;
-  };
-  const startKpis = {
-    productQuality: rollStartKpi(),
-    securityPosture: rollStartKpi(),
-    systemUptime: rollStartKpi(),
-    customerTrust: rollStartKpi(),
-  };
+  const startKpiRoll = rollStartingKpis(plannedPoaching.rngState);
+  const initRng = startKpiRoll.rngState;
+  const startKpis = startKpiRoll.kpis;
 
   const departments = {};
   for (const deptId of DEPARTMENTS) {

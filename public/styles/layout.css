@@ -1183,6 +1183,58 @@ button:focus-visible,
 
 .overlay-card.is-wide { max-width: 860px; }
 .overlay-card.is-title { max-width: 600px; text-align: center; align-items: center; padding: 28px 32px; }
+.overlay-card.is-seed-modal { max-width: 440px; }
+
+.seed-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.seed-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 2px solid var(--border-default);
+  background: var(--bg-surface-alt);
+  color: var(--ink-primary);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.seed-input::placeholder {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.seed-input:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 1px;
+  border-color: var(--cobalt);
+}
+
+.seed-error {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--crimson);
+  background: var(--crimson-bg);
+  border: 1px solid var(--crimson-border);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+.overlay-card.is-seed-modal .cta-secondary {
+  min-height: 48px;
+  padding: 0 18px;
+}
+
+.overlay-card.is-seed-modal .cta-primary {
+  min-height: 48px;
+  min-width: 0;
+  flex: 1;
+}
 
 .modal-header {
   display: flex;
@@ -1257,6 +1309,20 @@ button:focus-visible,
   background: #1D4ED8;
   border-color: #3B82F6;
   color: #FFFFFF;
+}
+
+.title-cta-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.title-cta-row .cta-secondary {
+  min-height: 52px;
+  padding: 0 20px;
+  font-size: 14px;
 }
 
 .title-meta-row {

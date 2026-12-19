@@ -247,15 +247,17 @@ class TestDataContracts(unittest.TestCase):
             c["id"] for c in self.upgrades["capex"] if len(c.get("requires", [])) == 0
         }
         inc_list = self.incidents["incidents"]
-        self.assertGreaterEqual(len(inc_list), 20)
+        self.assertGreaterEqual(len(inc_list), 50)
 
         seen_ids = set()
         onboarding_count = 0
         by_quarter = {1: 0, 2: 0, 3: 0, 4: 0}
+        by_category = {cat: 0 for cat in VALID_CATEGORIES}
         for inc in inc_list:
             self.assertNotIn(inc["id"], seen_ids)
             seen_ids.add(inc["id"])
             self.assertIn(inc["category"], VALID_CATEGORIES)
+            by_category[inc["category"]] += 1
             self.assertIn(inc["severity"], {1, 2, 3})
             self.assertIn(inc["quarter"], {1, 2, 3, 4})
             by_quarter[inc["quarter"]] += 1
@@ -324,9 +326,60 @@ class TestDataContracts(unittest.TestCase):
                     self.assertEqual(len(rng), 2)
                     self.assertLessEqual(rng[0], rng[1])
 
+        expected_q_mins = {1: 12, 2: 12, 3: 13, 4: 13}
         for q, count in by_quarter.items():
-            self.assertGreaterEqual(count, 5, f"Q{q} must have >= 5 incidents (got {count})")
+            min_q = expected_q_mins[q]
+            self.assertGreaterEqual(count, min_q, f"Q{q} must have >= {min_q} incidents (got {count})")
+        for cat, count in by_category.items():
+            self.assertGreaterEqual(
+                count, 5, f"Category '{cat}' must have >= 5 incidents (got {count})"
+            )
         self.assertGreaterEqual(onboarding_count, 1)
+
+    def test_incidents_are_true_dilemmas_not_dominated(self) -> None:
+        def avg_cost(opt: dict) -> float:
+            return (opt["costRange"][0] + opt["costRange"][1]) / 2.0
+
+        def ops_burden(opt: dict) -> float:
+            room_score = sum(
+                ((imp["workRange"][0] + imp["workRange"][1]) / 2.0)
+                * (1.0 + sum(abs(v) for v in imp.get("drainPerMonth", {}).values()) / 18.0)
+                for imp in opt["roomImpacts"]
+            )
+            imm_score = sum(
+                max(0.0, -((rng[0] + rng[1]) / 2.0)) * 2.5
+                for rng in opt.get("immediateKpiRanges", {}).values()
+            )
+            return room_score + imm_score
+
+        def primary_rooms(opt: dict) -> set[str]:
+            return {imp["room"] for imp in opt["roomImpacts"]}
+
+        def dominates(a: dict, b: dict) -> bool:
+            return (
+                avg_cost(a) <= avg_cost(b)
+                and ops_burden(a) <= ops_burden(b)
+                and (
+                    primary_rooms(a) <= primary_rooms(b)
+                    or set(a["affectedTraits"]) <= set(b["affectedTraits"])
+                )
+            )
+
+        for inc in self.incidents["incidents"]:
+            opt_a, opt_b = inc["options"]
+            a_dom = dominates(opt_a, opt_b)
+            b_dom = dominates(opt_b, opt_a)
+            self.assertFalse(
+                a_dom or b_dom,
+                (
+                    f"Incident {inc['id']} has a strictly dominated option "
+                    f"({'A dominates B' if a_dom else 'B dominates A'}): "
+                    f"A(cost={avg_cost(opt_a):.0f}, ops={ops_burden(opt_a):.1f}, "
+                    f"rooms={sorted(primary_rooms(opt_a))}, traits={sorted(opt_a['affectedTraits'])}) vs "
+                    f"B(cost={avg_cost(opt_b):.0f}, ops={ops_burden(opt_b):.1f}, "
+                    f"rooms={sorted(primary_rooms(opt_b))}, traits={sorted(opt_b['affectedTraits'])})"
+                ),
+            )
 
     def test_initiatives_shape(self) -> None:
         quarters = self.initiatives["quarters"]

@@ -51,7 +51,12 @@ function safeStorageSet(key, val) {
   try { window.localStorage.setItem(key, val); } catch { /* ignore */ }
 }
 function nextSeed() {
-  return Math.floor(Date.now() % 100000000) ^ Math.floor(Math.random() * 0x7fffffff);
+  return Math.floor(10000000 + Math.random() * 90000000);
+}
+function parseUrlSeed() {
+  const raw = new URLSearchParams(window.location.search).get('seed');
+  if (raw && /^\d+$/.test(raw)) return Number(raw) >>> 0;
+  return null;
 }
 
 async function boot() {
@@ -60,7 +65,7 @@ async function boot() {
   const audio = new AudioEngine();
 
   let leaderboardEntries = await leaderboard.listTop(10);
-  let state = createGame(data, { seed: 20260401 });
+  let state = createGame(data, { seed: parseUrlSeed() ?? nextSeed() });
 
   const ui = {
     selectedStaffId: null,
@@ -73,6 +78,7 @@ async function boot() {
     quarterTransition: null,   // null | { stage: 'banner'|'gathering'|'ready', elapsed: 0, quarter, isVictory, missed }
     menuOpen: false,
     showScoresModal: false,
+    showSeedModal: false,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
     reduceMotion: safeStorageGet(MOTION_KEY) === 'true'
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -182,6 +188,43 @@ async function boot() {
     ui.activeModal = 'none';
     ui.techTreeRoom = null;
     ui.showScoresModal = false;
+    ui.showSeedModal = false;
+  }
+
+  function openSeedModal() {
+    ui.menuOpen = false;
+    ui.showSeedModal = true;
+    audio.playChime('select');
+    renderAll();
+  }
+
+  function closeSeedModal() {
+    ui.showSeedModal = false;
+    renderAll();
+  }
+
+  function applySeed(seedNumber) {
+    const num = Number(seedNumber);
+    if (!Number.isFinite(num) || num < 0) return;
+    const cleanSeed = Math.floor(num) >>> 0;
+    ui.menuOpen = false;
+    closeModals();
+    ui.selectedStaffId = null;
+    ui.hoveredStaffId = null;
+    ui.hoveredRoomId = null;
+    ui.kickoffIntroOpen = true;
+    ui.quarterlySlideOpen = false;
+    ui.quarterTransition = null;
+    submittedRunId = null;
+    requestWakeLock();
+    let res = dispatch(state, { type: 'RESTART', seed: cleanSeed });
+    state = res.state;
+    handleEvents(res.events);
+    res = dispatch(state, { type: 'START_GAME' });
+    state = res.state;
+    handleEvents(res.events);
+    showToast(`Seed #${cleanSeed} loaded — FY26 Kickoff!`);
+    renderAll();
   }
 
   function showToast(text) {
@@ -354,6 +397,9 @@ async function boot() {
         leaderboardEntries = await leaderboard.listTop(10);
         ui.showScoresModal = true;
         renderAll();
+      },
+      onOpenSeedModal() {
+        openSeedModal();
       },
       onRestart() {
         ui.menuOpen = false;
@@ -598,6 +644,15 @@ async function boot() {
       onCloseScores() {
         ui.showScoresModal = false;
         renderAll();
+      },
+      onOpenSeedModal() {
+        openSeedModal();
+      },
+      onCloseSeedModal() {
+        closeSeedModal();
+      },
+      onApplySeed(seedNumber) {
+        applySeed(seedNumber);
       },
       onRestart() {
         closeModals();
@@ -975,6 +1030,7 @@ async function boot() {
       victoryReportReady,
       hidePlanningBar: blockingQuarter,
       showScoresModal: ui.showScoresModal,
+      showSeedModal: ui.showSeedModal,
       leaderboardEntries,
       personalBest: leaderboardEntries[0] || null
     });
@@ -997,6 +1053,9 @@ async function boot() {
       ui.hoveredStaffId = null;
       ui.hoveredRoomId = null;
       renderAll();
+      return;
+    }
+    if (e.target && e.target.closest && e.target.closest('input, textarea')) {
       return;
     }
     if (e.code === 'Space' && !e.target.closest('button')) {

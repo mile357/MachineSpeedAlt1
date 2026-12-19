@@ -3,6 +3,14 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Gameplay Refinements Iteration 7 (2026-12-19 — Adversarial Hardening Pass 3: 50 True-Dilemma Incidents, Tightened Variance, Auto-Expire Escalation, Peak-Skill Poaching & Specify Seed)**:
+> 1. **50-Incident True-Dilemma Catalog (`incidents.json`)**: Expanded from 20 to **50 distinct quarter-specific incidents** (`12` Q1, `12` Q2, `13` Q3, `13` Q4 across all 6 categories; Q1 Blue Options strictly root upgrades `requires: []`). All 50 are rebalanced into non-dominated dilemmas (Cash vs. Ops/Work, Trait vs. Trait, or Short-Term Shock vs. Long-Term Drain).
+> 2. **Tightened (Not Eliminated) Seed Variance**: Incident scheduling draws from `QUARTER_INCIDENT_RANGES` (`Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–4`) clamped to `MIN_INCIDENTS_PER_RUN (10) .. MAX_INCIDENTS_PER_RUN (13)` (bumping Q4 `3 → 4` if raw total is `9`). Poaching emits `MIN_POACHING_PER_RUN (1) .. MAX_POACHING_PER_RUN (3)` alerts across Q2–Q4 (`25% / 50% / 25%`, never `0`). Starting KPIs roll via `rollStartingKpis` in `[42, 58]` with a budget sum in `[192, 208]`.
+> 3. **Engine-Synthesized Auto-Expire Escalation**: Unanswered standard alerts (20s timeout or Month-12 expiry) execute `buildAutoExpiredOption(alert)` (`AUTO_EXPIRE_COST_MULT = 1.25`, `AUTO_EXPIRE_WORK_MULT = 1.20`, `AUTO_EXPIRE_EXTRA_KPI_HIT = -3`) so ignoring any alert is strictly worse than **both** clickable options. Missed poaching alerts apply `POACHING_MISSED_TRAIT_HIT = -4` to the departed human's room trait (explicit `Let Walk` stays a clean handoff).
+> 4. **Deterministic Standard-Option Shuffling**: `buildPendingAlert` deterministically shuffles the 2 standard options by `normalizeSeed(\`${state.seed}:${incidentDef.id}:opt_order\`)` without mutating `state.rngState`, pinning the Blue Option at slot #3 (index `2`).
+> 5. **Peak-Skill Poaching Targeting**: `checkScheduledPoaching` sorts eligible humans by peak single-room skill (longest tenure tiebreak, then active-room skill, then ID) and picks deterministically from the top 2 so specialists are targeted over lower-peak generalists.
+> 6. **Random Seed on Reload, `?seed=` & Specify Seed UI**: Page reload generates a fresh 8-digit random seed (unless `?seed=<digits>` is present). A `Specify Seed` button & compact numeric modal on the Title screen and `•••` menu load an exact FY26 seed straight into Kickoff (ignoring `Space`/`1`/`2` shortcuts inside `<input>`/`<textarea>`).
+>
 > **Gameplay Refinements Iteration 6 (2026-12-19 — Adversarial Hardening Pass 2: Core Economic Balance)**:
 > 1. **4-Tier AI Bot Economics, Wind-Down Fee & `SKILL_MIN` Floor Fix**: Rebalanced `agents.json` across `0.35×..1.10×` (`$10k/$2.5k` to `$45k/$8.5k`, Security drag `0.8..3.2/mo`). `DECOMMISSION_AGENT` charges a 1-month compute termination fee against `cash`, `monthActualProfit` (NOT `monthOperatingProfit`), and `agentCompute` spend. Fixed quarterly drift bounce bug so a bot already at `SKILL_MIN (0.15)` receiving negative drift stays cleanly at `0.15`.
 > 2. **Room Crowding Diminishing Returns (`ROOM_CROWDING_WEIGHTS`)**: `applyCrowdingCurve` sorts stationed room outputs descending and applies `[1.0, 1.0, 0.80, 0.65, 0.50, 0.40]` so adding a weaker unit never hurts the strongest lead. Applies uniformly to `roomMultipliers`, `roomHumanMultipliers`, and active-event clearance speed; `state.roomCrowdingActive[dept]` flags rooms with `>= 3` stationed units.
@@ -103,10 +111,10 @@ type SpeedSetting = 0 | 1 | 2;
 
 | `RoomId` | Friendly Label | Type | 1-to-1 Trait (`0..100`, Higher is Better) | Start | Role in Profit & Valuation |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `'dev'` | Product / Dev | Operating | `productQuality` *(Product)* | `40..60` *(seeded)* | Directly scales Revenue (`0.75×..1.35×`) + 25% of Valuation Health |
-| `'sec'` | Security | Operating | `securityPosture` *(Security)* | `40..60` *(seeded)* | Incident resilience + 25% of Valuation Health (AI Bots apply visible drag) |
-| `'infra'` | Servers & Cloud | Operating | `systemUptime` *(Uptime)* | `40..60` *(seeded)* | Directly scales Revenue (`0.60×..1.00×`) + 25% of Valuation Health |
-| `'cx'` | Help Desk | Operating | `customerTrust` *(Customers)* | `40..60` *(seeded)* | Directly scales Revenue (`0.55×..1.00×`) + 25% of Valuation Health (`0%` = Defeat) |
+| `'dev'` | Product / Dev | Operating | `productQuality` *(Product)* | `42..58` *(sum 192..208, seeded)* | Directly scales Revenue (`0.75×..1.35×`) + 25% of Valuation Health |
+| `'sec'` | Security | Operating | `securityPosture` *(Security)* | `42..58` *(sum 192..208, seeded)* | Incident resilience + 25% of Valuation Health (AI Bots apply visible drag) |
+| `'infra'` | Servers & Cloud | Operating | `systemUptime` *(Uptime)* | `42..58` *(sum 192..208, seeded)* | Directly scales Revenue (`0.60×..1.00×`) + 25% of Valuation Health |
+| `'cx'` | Help Desk | Operating | `customerTrust` *(Customers)* | `42..58` *(sum 192..208, seeded)* | Directly scales Revenue (`0.55×..1.00×`) + 25% of Valuation Health (`0%` = Defeat) |
 | `'hr'` | HR Office | Support | Hiring Desk (3 random human candidates) | — | — |
 | `'ai_lab'` | AI Lab | Support | Agent Foundry + Live AI Pets habitat | — | — |
 | `'conference'` | Conference Room | Support | Team gathers here during Quarterly Board Reviews & Victory | — | — |
@@ -128,7 +136,12 @@ type SpeedSetting = 0 | 1 | 2;
 - `HR_CANDIDATE_COUNT = 3`.
 - `HR_REFRESH_FEE = 10000`.
 - `HR_REFRESH_FEE_STEPS = [10000, 20000, 35000, 50000]` (escalates per `REFRESH_CANDIDATES` within a quarter; resets to `$10k` at quarter rollover).
-- `MAX_INCIDENTS_PER_RUN = 14` (escalating deterministic schedule: `Q1: 1–2`, `Q2: 2–3`, `Q3: 3–4`, `Q4: 3–5` drawn from the 20-incident quarter-matched pool; plus up to 1 deterministic Talent Poaching alert per quarter in Q2–Q4).
+- `QUARTER_INCIDENT_RANGES = { 1: [1, 2], 2: [2, 3], 3: [3, 4], 4: [3, 4] }` (escalating per-quarter incident counts drawn from the 50-incident quarter-matched pool).
+- `MIN_INCIDENTS_PER_RUN = 10`, `MAX_INCIDENTS_PER_RUN = 13` (bumping Q4 `3 → 4` if raw quarterly sum is `9`).
+- `MIN_POACHING_PER_RUN = 1`, `MAX_POACHING_PER_RUN = 3` (deterministic Q2–Q4 poaching count weighted `25% → 1`, `50% → 2`, `25% → 3`; never `0`).
+- `STARTING_KPI_MIN = 42`, `STARTING_KPI_MAX = 58`, `STARTING_KPI_SUM_MIN = 192`, `STARTING_KPI_SUM_MAX = 208` (`rollStartingKpis` budget-constrained starting trait sampler).
+- `AUTO_EXPIRE_COST_MULT = 1.25`, `AUTO_EXPIRE_WORK_MULT = 1.20`, `AUTO_EXPIRE_EXTRA_KPI_HIT = -3` (escalation multipliers/shock used by `buildAutoExpiredOption` on unanswered standard alerts).
+- `POACHING_MISSED_TRAIT_HIT = -4` (extra trait penalty applied to the departed human's room trait when a poaching alert expires unanswered).
 - `ROOM_CAPACITY = 6` (maximum combined Humans + AI Agents per operating room `dev`/`sec`/`infra`/`cx`, including inbound units in transit).
 - `ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]` (diminishing returns sorted descending by unit output so adding a weaker unit never penalizes a stronger lead).
 - `TRANSIT_BURNOUT_CAP = 75` (hallway transit burnout cap; reversing in transit never resigns a unit).
@@ -440,6 +453,19 @@ export const BURNOUT_HEALTH_PENALTY = 0.08;
 export const MISSED_QUARTER_HEALTH_PENALTY = 0.06;
 export const HR_REFRESH_FEE_STEPS = [10000, 20000, 35000, 50000];
 export const MONTH12_MAX_ALERT_PROGRESS = 0.48;
+export const QUARTER_INCIDENT_RANGES = { 1: [1, 2], 2: [2, 3], 3: [3, 4], 4: [3, 4] };
+export const MIN_INCIDENTS_PER_RUN = 10;
+export const MAX_INCIDENTS_PER_RUN = 13;
+export const MIN_POACHING_PER_RUN = 1;
+export const MAX_POACHING_PER_RUN = 3;
+export const STARTING_KPI_MIN = 42;
+export const STARTING_KPI_MAX = 58;
+export const STARTING_KPI_SUM_MIN = 192;
+export const STARTING_KPI_SUM_MAX = 208;
+export const AUTO_EXPIRE_COST_MULT = 1.25;
+export const AUTO_EXPIRE_WORK_MULT = 1.20;
+export const AUTO_EXPIRE_EXTRA_KPI_HIT = -3;
+export const POACHING_MISSED_TRAIT_HIT = -4;
 
 export function createGame(data, options = {})
 export function step(state, dtSeconds)
@@ -486,9 +512,9 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 - **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Security capex upgrades carry enterprise revenue payoffs (`+18%` total across 4 upgrades), while leaked non-Security `securityPostureMonthlyDelta` totals `+2.0`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
 - **`agents.json`**: 4-tier AI Agent curve (`0.35–1.10×`: `agent_intern_bot` `$10k/$2.5k` `0.35×` risk `0.8`, `agent_copilot_pro` `$18k/$4.5k` `0.55×` risk `1.4`, `agent_turbo_swarm` `$30k/$6.5k` `0.80×` risk `2.2`, `agent_frontier_oracle` `$45k/$8.5k` `1.10×` risk `3.2`; 1-month compute wind-down fee on decommission).
 - **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, `refreshFee: 10000`, `refreshFeeSchedule: [10000, 20000, 35000, 50000]`, `skillBounds: { min: 0.15, max: 2.0 }`, `humanGrowth.perMonthWorked: 0.08`, **10 balanced archetypes** — 2 each for `dev`, `sec`, `infra`, `cx`, `generalist`; specialists `0.62–0.85×`/`0.35–0.50×`, generalists `0.58–0.72×`/`0.55–0.68×`; `hireFee` & `monthlySalary` correlated 80/20 with normalized skill).
-- **`incidents.json`** (`version: 3`): **20 quarter-specific incidents** (exact `5` per quarter Q1..Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
+- **`incidents.json`** (`version: 3`): **50 quarter-specific true-dilemma incidents** (`12` Q1, `12` Q2, `13` Q3, `13` Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
   - `id`, `title`, `category`, `severity` (`1..3`), `isOnboarding` (boolean), `quarter` (`1..4`), `minMonth`/`maxMonth` (matching quarter: Q1 `1–3`, Q2 `4–6`, Q3 `7–9`, Q4 `10–12`), `damageProfile` (`'short_term' | 'long_term' | 'both'`), `summary`.
-  - `options`: exact `2` standard options (exact `1` with `isWorstDefault: true`, executed if unanswered after `20s`), plus `blueOption` (`isWorstDefault: false`, `requiredUpgradeId`).
+  - `options`: exact `2` non-dominated standard options (exact `1` with `isWorstDefault: true`; neither option strictly dominates the other on both expected cost and ops/KPI burden + affected rooms/traits; deterministically shuffled at alert build time without mutating `state.rngState`). Unanswered standard alerts (`20s` timeout or Month-12 expiry) execute an engine-synthesized `buildAutoExpiredOption(alert)` payload strictly worse than both standard options. Plus `blueOption` (`isWorstDefault: false`, `requiredUpgradeId`, pinned at index `2`).
   - Each option (and `blueOption`) defines:
     - `id`, `label`, `description` (realistic & slightly ambiguous; no exact seconds or exact numbers)
     - `isWorstDefault` (boolean), `damageProfile` (`'short_term' | 'long_term' | 'both'`)
@@ -527,3 +553,8 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
   - Added descending-sorted room crowding diminishing returns (`ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`, `roomCrowdingActive` at `>= 3` units) across traits, upgrade build speeds, and crisis clearance; paused upgrade construction (`pausedReason: 'active_event'`) during active room crises.
   - Expanded HR to 10 balanced archetypes (2/role), correlated `hireFee`/`monthlySalary` 80/20 with skill, and introduced escalating quarterly refresh fees (`$10k → $20k → $35k → $50k`, reset at quarter rollover).
   - Compressed `ProductFactor` (`0.75..1.35`), added Security capex enterprise revenue payoffs (`+18%`), trimmed leaked non-Security `securityPostureMonthlyDelta` (`+2.0`), calibrated FY26 profit targets (`$60k/$90k/$108k/$195k`), and enforced `-0.06×` `MISSED_QUARTER_HEALTH_PENALTY` per missed quarter.
+- **2026-12-19 (Gameplay Refinements Iteration 7 — Adversarial Hardening Pass 3: 50 True-Dilemma Incidents, Tightened Variance, Auto-Expire Escalation, Peak-Skill Poaching & Specify Seed)**:
+  - Expanded `incidents.json` to **50 non-dominated true-dilemma incidents** (`12/12/13/13` across all 6 categories) enforced by a Python non-dominance meta-test, and deterministically shuffled the 2 standard options per `(seed, incidentId)` without mutating `state.rngState` (Blue Option pinned 3rd).
+  - Tightened run-to-run seed variance while preserving variety: incidents `10–13` (`Q1: 1–2, Q2: 2–3, Q3: 3–4, Q4: 3–4`), poaching `1–3` alerts (`25%/50%/25%`, never `0`), and starting KPIs in `[42, 58]` with sum in `[192, 208]`.
+  - Added `buildAutoExpiredOption` escalation (`1.25×` cost, `1.20×` work, `-3` extra KPI shock) so ignoring alerts is strictly worse than both options, plus `-4` room trait penalty on unanswered poaching expiry; updated poaching targeting to peak single-room skill (+ tenure tiebreak).
+  - Switched reload initialization to fresh random 8-digit seeds with `?seed=` URL override and a `Specify Seed` button/modal on Title and `•••` menu.

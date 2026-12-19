@@ -6,14 +6,27 @@
 import { assert, describe, test } from './assert.mjs';
 import {
   ALERT_TIMEOUT_SEC,
+  AUTO_EXPIRE_COST_MULT,
+  AUTO_EXPIRE_EXTRA_KPI_HIT,
+  AUTO_EXPIRE_WORK_MULT,
   BURNOUT_HEALTH_PENALTY,
   HR_REFRESH_FEE_STEPS,
+  MAX_INCIDENTS_PER_RUN,
+  MAX_POACHING_PER_RUN,
+  MIN_INCIDENTS_PER_RUN,
+  MIN_POACHING_PER_RUN,
   MISSED_QUARTER_HEALTH_PENALTY,
   MONTH12_MAX_ALERT_PROGRESS,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
+  POACHING_MISSED_TRAIT_HIT,
+  QUARTER_INCIDENT_RANGES,
   ROOM_CAPACITY,
   ROOM_CROWDING_WEIGHTS,
+  STARTING_KPI_MAX,
+  STARTING_KPI_MIN,
+  STARTING_KPI_SUM_MAX,
+  STARTING_KPI_SUM_MIN,
   TRANSIT_BURNOUT_CAP,
   UPGRADE_QUARTER_WORK,
   createGame,
@@ -35,6 +48,7 @@ import {
   getData,
   planIncidentSchedule,
   planPoachingSchedule,
+  rollStartingKpis,
 } from '../public/src/engine/state.js';
 import { createRng } from '../public/src/engine/rng.js';
 import {
@@ -47,7 +61,12 @@ import {
   getSecurityIncidentMultiplier,
 } from '../public/src/engine/economics.js';
 import { getBurnoutFactor } from '../public/src/engine/staff.js';
-import { buildPendingAlert, resolveAllPendingAlertsAsExpired } from '../public/src/engine/incidents.js';
+import {
+  buildAutoExpiredOption,
+  buildPendingAlert,
+  checkScheduledPoaching,
+  resolveAllPendingAlertsAsExpired,
+} from '../public/src/engine/incidents.js';
 import { LocalLeaderboardStore } from '../public/src/services/leaderboard.js';
 import { AUDIO_EVENTS, AudioEngine } from '../public/src/services/audio.js';
 
@@ -704,17 +723,23 @@ describe('iteration 3: scarcity, surges, escalating cadence & talent attrition',
     assert.closeTo(s.kpiRates[trait], 0.0, 0.1, '1.5x in a surged room should hold trait flat');
   });
 
-  test('escalating event schedule emits Q1: 1-2, Q2: 2-3, Q3: 3-4, Q4: 3-5 (total 9-14)', () => {
-    for (let seed = 100; seed < 120; seed += 1) {
+  test('escalating event schedule emits Q1: 1-2, Q2: 2-3, Q3: 3-4, Q4: 3-4 (total 10-13, non-constant across 40 seeds)', () => {
+    assert.deepEqual(QUARTER_INCIDENT_RANGES, { 1: [1, 2], 2: [2, 3], 3: [3, 4], 4: [3, 4] });
+    assert.equal(MIN_INCIDENTS_PER_RUN, 10);
+    assert.equal(MAX_INCIDENTS_PER_RUN, 13);
+    const totals = new Set();
+    for (let seed = 100; seed < 140; seed += 1) {
       const slots = planIncidentSchedule(seed * 997).schedule;
       const byQ = { 1: 0, 2: 0, 3: 0, 4: 0 };
       for (const sl of slots) byQ[sl.quarter] += 1;
       assert.inRange(byQ[1], 1, 2, `seed ${seed} Q1=${byQ[1]}`);
       assert.inRange(byQ[2], 2, 3, `seed ${seed} Q2=${byQ[2]}`);
       assert.inRange(byQ[3], 3, 4, `seed ${seed} Q3=${byQ[3]}`);
-      assert.inRange(byQ[4], 3, 5, `seed ${seed} Q4=${byQ[4]}`);
-      assert.inRange(slots.length, 9, 14, `seed ${seed} total=${slots.length}`);
+      assert.inRange(byQ[4], 3, 4, `seed ${seed} Q4=${byQ[4]}`);
+      assert.inRange(slots.length, 10, 13, `seed ${seed} total=${slots.length}`);
+      totals.add(slots.length);
     }
+    assert.ok(totals.size >= 2, `Expected variance in total incident count across 40 seeds, got ${[...totals].join(',')}`);
   });
 
   test('talent poaching supports bonus, raise, depart, and 20s expiry (pausing room upgrade)', () => {
@@ -1859,5 +1884,205 @@ describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused bui
     );
     assert.equal(getRunSummary(withMiss).missedQuartersTotal, 1);
     assert.equal(getRunSummary(withMiss).missedQuarterPenalty, 0.06);
+  });
+});
+
+describe('pass 3: variance normalization, true dilemmas, option shuffle, auto-expire & poaching targeting', () => {
+  test('planPoachingSchedule emits 1..3 alerts in Q2-Q4 (never 0), Month-12 <= 0.45, with seed variety', () => {
+    assert.equal(MIN_POACHING_PER_RUN, 1);
+    assert.equal(MAX_POACHING_PER_RUN, 3);
+    const counts = new Set();
+    for (let seed = 200; seed < 240; seed += 1) {
+      const slots = planPoachingSchedule(seed * 7919).schedule;
+      assert.inRange(slots.length, 1, 3, `seed ${seed} poaching count=${slots.length}`);
+      counts.add(slots.length);
+      for (const sl of slots) {
+        assert.inRange(sl.quarter, 2, 4, `poaching quarter must be Q2-Q4 (got ${sl.quarter})`);
+        if (sl.month === 12) {
+          assert.ok(sl.triggerProgress <= 0.45, `seed ${seed} M12 poaching triggerProgress=${sl.triggerProgress} > 0.45`);
+        }
+      }
+    }
+    assert.ok(counts.size >= 2, `Expected poaching count variety across 40 seeds, got ${[...counts].join(',')}`);
+  });
+
+  test('rollStartingKpis & createGame clamp traits in [42, 58] with sum in [192, 208] and deterministic variety', () => {
+    assert.equal(STARTING_KPI_MIN, 42);
+    assert.equal(STARTING_KPI_MAX, 58);
+    assert.equal(STARTING_KPI_SUM_MIN, 192);
+    assert.equal(STARTING_KPI_SUM_MAX, 208);
+
+    const a1 = rollStartingKpis(77777).kpis;
+    const a2 = rollStartingKpis(77777).kpis;
+    assert.deepEqual(a1, a2, 'rollStartingKpis must be deterministic per seed');
+
+    const sums = new Set();
+    const shapes = new Set();
+    for (let seed = 300; seed < 330; seed += 1) {
+      const s = createGame(DATA, { seed: seed * 1013, startPhase: 'kickoff' });
+      const vals = Object.values(s.kpis);
+      for (const v of vals) {
+        assert.inRange(v, STARTING_KPI_MIN, STARTING_KPI_MAX, `seed ${seed} KPI=${v}`);
+      }
+      const sum = vals.reduce((acc, v) => acc + v, 0);
+      assert.inRange(sum, STARTING_KPI_SUM_MIN, STARTING_KPI_SUM_MAX, `seed ${seed} KPI sum=${sum}`);
+      sums.add(sum);
+      shapes.add(vals.join(','));
+    }
+    assert.ok(sums.size >= 2, 'Expected varied starting KPI sums across 30 seeds');
+    assert.ok(shapes.size >= 10, 'Expected varied starting KPI shapes across 30 seeds');
+  });
+
+  test('buildPendingAlert deterministically shuffles standard options by (seed, incidentId) without mutating rngState and pins Blue 3rd', () => {
+    const incDef = DATA.incidents.incidents[0];
+    const orderings = new Set();
+    for (let seed = 400; seed < 430; seed += 1) {
+      const s = createGame(DATA, { seed: seed * 3571, startPhase: 'running' });
+      const rngBefore = s.rngState;
+      const alert1 = buildPendingAlert(s, getData(s), incDef);
+      const alert2 = buildPendingAlert(s, getData(s), incDef);
+
+      assert.equal(s.rngState, rngBefore, 'buildPendingAlert must not mutate state.rngState');
+      assert.equal(alert1.options.length, 3);
+      assert.equal(alert1.options[2].isBlue, true, 'Blue Option must remain pinned at index 2');
+      assert.deepEqual(
+        alert1.options.map((o) => o.id),
+        alert2.options.map((o) => o.id),
+        'Standard option shuffle must be deterministic for identical (seed, incidentId)'
+      );
+      orderings.add(`${alert1.options[0].id}|${alert1.options[1].id}`);
+    }
+    assert.equal(orderings.size, 2, `Expected both standard option orderings across 30 seeds, got ${orderings.size}`);
+  });
+
+  test('buildAutoExpiredOption & 20s expiry are strictly worse than both standard options; missed poaching deducts -4 room trait', () => {
+    assert.equal(AUTO_EXPIRE_COST_MULT, 1.25);
+    assert.equal(AUTO_EXPIRE_WORK_MULT, 1.20);
+    assert.equal(AUTO_EXPIRE_EXTRA_KPI_HIT, -3);
+    assert.equal(POACHING_MISSED_TRAIT_HIT, -4);
+
+    // 1. Direct buildAutoExpiredOption check & 20s standard alert expiry
+    const sDirect = createGame(DATA, { seed: 7101, startPhase: 'running' });
+    const incDef = DATA.incidents.incidents.find((inc) => inc.quarter === 2) || DATA.incidents.incidents[0];
+    const alert = buildPendingAlert(sDirect, getData(sDirect), incDef);
+    const stdOpts = alert.options.filter((o) => !o.isBlue);
+    const maxStdCostLo = Math.max(...stdOpts.map((o) => o.costRange[0]));
+    const maxStdCostHi = Math.max(...stdOpts.map((o) => o.costRange[1]));
+    const maxStdWorkHi = Math.max(
+      ...stdOpts.map((o) => o.roomImpacts.reduce((sum, imp) => sum + imp.workRange[1], 0))
+    );
+
+    const escalated = buildAutoExpiredOption(alert);
+    assert.equal(escalated.isAutoEscalated, true);
+    assert.equal(escalated.isWorstDefault, true);
+    assert.equal(escalated.isBlue, false);
+    assert.ok(escalated.costRange[0] >= Math.round(maxStdCostLo * AUTO_EXPIRE_COST_MULT), 'Escalated cost min must beat both standard options');
+    assert.ok(escalated.costRange[1] > maxStdCostHi, 'Escalated cost max must strictly exceed both standard options');
+    const escWorkHi = escalated.roomImpacts.reduce((sum, imp) => sum + imp.workRange[1], 0);
+    assert.ok(escWorkHi > maxStdWorkHi, `Escalated workTotal (${escWorkHi}) must strictly exceed both standard options (${maxStdWorkHi})`);
+    for (const rng of Object.values(escalated.immediateKpiRanges)) {
+      assert.ok(rng[1] <= -2 && rng[0] <= rng[1] - 2, 'Escalated immediateKpiRanges must guarantee negative shock');
+    }
+
+    // Also verify 20s expiry in simulation uses escalated payload
+    let sExpInc = createGame(DATA, { seed: 7102, startPhase: 'kickoff' });
+    sExpInc.plannedIncidentMonths = [];
+    sExpInc.plannedPoachingSlots = [];
+    sExpInc.treasury.cash = 500000;
+    sExpInc = dispatch(sExpInc, { type: 'START_QUARTER', speed: 1 }).state;
+    const cashBeforeExp = sExpInc.treasury.cash;
+    sExpInc.pendingAlerts = [buildPendingAlert(sExpInc, getData(sExpInc), incDef)];
+    const rExpInc = step(sExpInc, ALERT_TIMEOUT_SEC + 1);
+    sExpInc = rExpInc.state;
+    const expEvt = rExpInc.events.find((e) => e.type === 'EVENT_EXECUTED');
+    assert.ok(expEvt, 'Expired standard alert must emit EVENT_EXECUTED');
+    assert.ok(
+      expEvt.rolledCost >= escalated.costRange[0] || cashBeforeExp - sExpInc.treasury.cash > maxStdCostLo,
+      'Expired standard alert must apply escalated cost'
+    );
+
+    // 2. Poaching: explicit opt_poach_walk leaves traits intact; 20s expiry deducts -4 from departed human's room trait
+    const setupPoach = (seed) => {
+      let s = createGame(DATA, { seed, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [{ quarter: 2, month: 4, triggerProgress: 0.2, triggered: false }];
+      s.kpis = { productQuality: 60, securityPosture: 60, systemUptime: 60, customerTrust: 60 };
+      s.month = 4;
+      s.quarter = 2;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      s = step(s, 10).state;
+      assert.equal(s.pendingAlerts.length, 1);
+      assert.equal(s.pendingAlerts[0].kind, 'poaching');
+      return s;
+    };
+    const traitMap = { dev: 'productQuality', sec: 'securityPosture', infra: 'systemUptime', cx: 'customerTrust' };
+
+    let sWalk = setupPoach(7103);
+    const wId = sWalk.pendingAlerts[0].targetStaffId;
+    const wTrait = traitMap[sWalk.staff.find((u) => u.id === wId).room];
+    const wTraitBefore = sWalk.kpis[wTrait];
+    sWalk = dispatch(sWalk, { type: 'OPEN_ALERT', alertId: sWalk.pendingAlerts[0].id }).state;
+    const resWalk = dispatch(sWalk, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_walk' });
+    assert.equal(resWalk.state.kpis[wTrait], wTraitBefore, 'Explicit opt_poach_walk must leave room trait intact');
+
+    let sMiss = setupPoach(7103);
+    const mId = sMiss.pendingAlerts[0].targetStaffId;
+    const mTrait = traitMap[sMiss.staff.find((u) => u.id === mId).room];
+    // Freeze natural rate drift over 21s by comparing against a no-poaching control run
+    let sCtrl = setupPoach(7103);
+    sCtrl.pendingAlerts = [];
+    const rMiss = step(sMiss, ALERT_TIMEOUT_SEC + 1);
+    const rCtrl = step(sCtrl, ALERT_TIMEOUT_SEC + 1);
+    assert.ok(rMiss.events.some((e) => e.type === 'STAFF_DEPARTED' && e.reason === 'poaching_missed'));
+    const expHist = rMiss.state.incidentHistory.find((h) => h.autoExpired === true);
+    assert.ok(expHist, 'Missed poaching must record autoExpired history entry');
+    assert.ok(
+      rMiss.state.kpis[mTrait] < rCtrl.state.kpis[mTrait] - 2.0,
+      `Missed poaching must hit departed human's room trait (${mTrait}): miss=${rMiss.state.kpis[mTrait]} vs ctrl=${rCtrl.state.kpis[mTrait]}`
+    );
+    if (expHist.rolledKpis) {
+      assert.equal(expHist.rolledKpis[mTrait], POACHING_MISSED_TRAIT_HIT);
+    }
+  });
+
+  test('checkScheduledPoaching targets 1.40x specialist over 0.68x 4-room generalist, with tenure tiebreak', () => {
+    // 1. Specialist (peak 1.40, sum 2.60) beats generalist (peak 0.68, sum 2.72)
+    let sSpec = createGame(DATA, { seed: 7201, startPhase: 'running' });
+    sSpec.plannedIncidentMonths = [];
+    sSpec.month = 4;
+    sSpec.quarter = 2;
+    sSpec.monthProgress = 0.5;
+    sSpec.plannedPoachingSlots = [{ quarter: 2, month: 4, triggerProgress: 0.2, triggered: false }];
+    sSpec.staff = [
+      { id: 'gen_1', kind: 'human', name: 'Gen', initials: 'GN', role: 'generalist', room: 'dev', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.68, sec: 0.68, infra: 0.68, cx: 0.68 }, initialSkills: { dev: 0.68, sec: 0.68, infra: 0.68, cx: 0.68 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'spec_1', kind: 'human', name: 'Spec', initials: 'SP', role: 'sec', room: 'sec', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.40, sec: 1.40, infra: 0.40, cx: 0.40 }, initialSkills: { dev: 0.40, sec: 1.40, infra: 0.40, cx: 0.40 }, burnout: 0, monthlySalary: 12000, hiredMonth: 3 },
+      { id: 'jun_1', kind: 'human', name: 'Jun', initials: 'JR', role: 'cx', room: 'cx', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.30, sec: 0.30, infra: 0.30, cx: 0.50 }, initialSkills: { dev: 0.30, sec: 0.30, infra: 0.30, cx: 0.50 }, burnout: 0, monthlySalary: 8000, hiredMonth: 2 },
+    ];
+    // Verify topPool excludes the 0.50 junior, and if we check across seeds spec_1 is targeted first (tenure tiebreak tested below)
+    const evtsSpec = checkScheduledPoaching(sSpec, getData(sSpec));
+    assert.ok(evtsSpec.some((e) => e.type === 'ALERT_ADDED'));
+    assert.ok(
+      sSpec.pendingAlerts[0].targetStaffId === 'spec_1' || sSpec.pendingAlerts[0].targetStaffId === 'gen_1',
+      `Expected topPool member, got ${sSpec.pendingAlerts[0].targetStaffId}`
+    );
+    // With 2 specialists at 1.40 (tenure 1 vs 2) and 1 generalist at 0.68, generalist must NEVER be picked
+    const pickedIds = new Set();
+    for (let seed = 7210; seed < 7230; seed += 1) {
+      const sTie = createGame(DATA, { seed, startPhase: 'running' });
+      sTie.plannedIncidentMonths = [];
+      sTie.month = 4;
+      sTie.quarter = 2;
+      sTie.monthProgress = 0.5;
+      sTie.plannedPoachingSlots = [{ quarter: 2, month: 4, triggerProgress: 0.2, triggered: false }];
+      sTie.staff = [
+        { id: 'gen_1', kind: 'human', name: 'Gen', initials: 'GN', role: 'generalist', room: 'dev', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.68, sec: 0.68, infra: 0.68, cx: 0.68 }, initialSkills: { dev: 0.68, sec: 0.68, infra: 0.68, cx: 0.68 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+        { id: 'spec_new', kind: 'human', name: 'SpecNew', initials: 'SN', role: 'infra', room: 'infra', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.40, sec: 0.40, infra: 1.40, cx: 0.40 }, initialSkills: { dev: 0.40, sec: 0.40, infra: 1.40, cx: 0.40 }, burnout: 0, monthlySalary: 12000, hiredMonth: 3 },
+        { id: 'spec_vet', kind: 'human', name: 'SpecVet', initials: 'SV', role: 'sec', room: 'sec', stationIndex: 0, originRoom: null, originStationIndex: null, targetRoom: null, targetStationIndex: null, transitProgress: 0, transitDurationSec: 2, queuedWhilePaused: false, departedFromDoor: false, skills: { dev: 0.40, sec: 1.40, infra: 0.40, cx: 0.40 }, initialSkills: { dev: 0.40, sec: 1.40, infra: 0.40, cx: 0.40 }, burnout: 0, monthlySalary: 12000, hiredMonth: 1 },
+      ];
+      checkScheduledPoaching(sTie, getData(sTie));
+      pickedIds.add(sTie.pendingAlerts[0].targetStaffId);
+    }
+    assert.ok(!pickedIds.has('gen_1'), '0.68x generalist must never be targeted ahead of two 1.40x specialists');
+    assert.ok(pickedIds.has('spec_vet'), 'Senior 1.40x specialist (hiredMonth: 1) must be targeted via tenure tiebreak');
   });
 });

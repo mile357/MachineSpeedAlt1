@@ -144,7 +144,7 @@ function manageActiveRooms(state) {
   return s;
 }
 
-function playActiveRun(seed) {
+function playActiveRun(seed, { ignoreAlerts = false } = {}) {
   let s = createGame(DATA, { seed });
   s = dispatch(s, { type: 'START_GAME' }).state;
   assert.equal(s.phase, 'kickoff');
@@ -166,18 +166,50 @@ function playActiveRun(seed) {
     if (s.phase === 'incident_call' && s.activeIncident) {
       incidentsSeen += 1;
       if (s.activeIncident.kind === 'poaching') {
-        const pick = s.treasury.cash >= 100000 ? 'opt_poach_bonus' : 'opt_poach_raise';
+        const protectProfit = s.missedQuarterStreak >= 1 || s.treasury.cash < 200000;
+        const pick = protectProfit ? 'opt_poach_raise' : 'opt_poach_bonus';
         s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: pick }).state;
         continue;
       }
       const blue = s.activeIncident.options.find((o) => o.isBlue && !o.locked);
-      const safe = s.activeIncident.options.find((o) => !o.isBlue && !o.isWorstDefault);
-      const chosen = blue || safe || s.activeIncident.options[0];
+      const stdOpts = s.activeIncident.options.filter((o) => !o.isBlue);
+      let chosen = blue;
+      if (!chosen && stdOpts.length > 0) {
+        const expectedCost = (o) => ((o.costRange?.[0] ?? 0) + (o.costRange?.[1] ?? o.costRange?.[0] ?? 0)) / 2;
+        const totalWork = (o) => (o.roomImpacts || []).reduce(
+          (sum, imp) => sum + ((imp.workRange?.[0] ?? 0) + (imp.workRange?.[1] ?? imp.workRange?.[0] ?? 0)) / 2,
+          0
+        );
+        const hitsCriticalRoom = (o) => (o.roomImpacts || []).some((imp) => (
+          s.kpis[DEPT_TO_TRAIT[imp.room]] < 42
+        ));
+        const hitsBusyOrCriticalRoom = (o) => (o.roomImpacts || []).some((imp) => (
+          Boolean(s.departments[imp.room]?.activeEvent) || s.kpis[DEPT_TO_TRAIT[imp.room]] < 42
+        ));
+        const protectProfit = s.missedQuarterStreak >= 1 || s.treasury.cash < 100000;
+        if (stdOpts.length >= 2) {
+          const sortedByCost = [...stdOpts].sort((a, b) => expectedCost(a) - expectedCost(b));
+          const sortedByWork = [...stdOpts].sort((a, b) => totalWork(a) - totalWork(b));
+          if (protectProfit) {
+            const cheaper = sortedByCost[0];
+            const pricier = sortedByCost[1];
+            chosen = hitsCriticalRoom(cheaper) && !hitsCriticalRoom(pricier) ? pricier : cheaper;
+          } else {
+            const [first, second] = sortedByWork;
+            const firstRisky = hitsBusyOrCriticalRoom(first);
+            const secondRisky = hitsBusyOrCriticalRoom(second);
+            chosen = firstRisky && !secondRisky ? second : first;
+          }
+        } else {
+          chosen = stdOpts[0];
+        }
+      }
+      chosen = chosen || s.activeIncident.options[0];
       s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: chosen.id }).state;
       continue;
     }
 
-    if (s.phase === 'running' && s.pendingAlerts && s.pendingAlerts.length > 0) {
+    if (!ignoreAlerts && s.phase === 'running' && s.pendingAlerts && s.pendingAlerts.length > 0) {
       const alert = s.pendingAlerts[0];
       s = dispatch(s, { type: 'OPEN_ALERT', alertId: alert.id }).state;
       continue;
@@ -245,7 +277,7 @@ describe('balance & pacing across full FY26 runs (Iteration 3)', () => {
         victories += 1;
         assert.equal(state.month, 12);
         assert.equal(quartersReviewed, 3);
-        assert.inRange(incidentsSeen, 9, 17, `Expected 9-17 alerts (events+poaching) for seed ${seed}, got ${incidentsSeen}`);
+        assert.inRange(incidentsSeen, 10, 16, `Expected 10-16 alerts (10-13 incidents + 1-3 poaching) for seed ${seed}, got ${incidentsSeen}`);
         assert.equal(state.quarterlyDriftLog.length, 3, 'AI Agent should drift in Q2, Q3, Q4');
         assert.ok(state.summary !== null);
         assert.ok(state.summary.finalValuation > 0);
@@ -260,5 +292,10 @@ describe('balance & pacing across full FY26 runs (Iteration 3)', () => {
   test('passive do-nothing strategy cannot coast to victory', () => {
     const s = playPassiveRun(20260401);
     assert.equal(s.phase, 'defeat', `Expected passive strategy to lose, got ${s.phase} at month ${s.month}`);
+  });
+
+  test('active team that ignores all alerts (auto-expire) cannot win on 20260401', () => {
+    const { state } = playActiveRun(20260401, { ignoreAlerts: true });
+    assert.equal(state.phase, 'defeat', `Expected alert-ignoring active team to lose, got ${state.phase} at month ${state.month}`);
   });
 });

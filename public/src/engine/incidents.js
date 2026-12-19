@@ -4,10 +4,14 @@
  * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 3).
  */
 
-import { nextFloat } from './rng.js';
+import { nextFloat, normalizeSeed } from './rng.js';
 import {
   ALERT_TIMEOUT_SEC,
+  AUTO_EXPIRE_COST_MULT,
+  AUTO_EXPIRE_EXTRA_KPI_HIT,
+  AUTO_EXPIRE_WORK_MULT,
   DEPARTMENTS,
+  POACHING_MISSED_TRAIT_HIT,
   applyCrowdingCurve,
   applyKpiDeltas,
   clamp,
@@ -111,6 +115,13 @@ export function buildPendingAlert(state, data, incidentDef) {
     locked: false,
     isWorstDefault: Boolean(opt.isWorstDefault),
   }));
+
+  // Deterministic option shuffle derived purely from seed + incidentId (does not advance state.rngState)
+  const orderSeed = normalizeSeed(`${state.seed}:${incidentDef.id}:opt_order`);
+  const shouldFlip = nextFloat(orderSeed).value >= 0.5;
+  if (standardOptions.length === 2 && shouldFlip) {
+    [standardOptions[0], standardOptions[1]] = [standardOptions[1], standardOptions[0]];
+  }
 
   const options = [...standardOptions];
   if (blueDef) {
@@ -239,6 +250,132 @@ export function pickWorstDefaultOption(alert) {
   return worst;
 }
 
+const ROOM_TO_TRAIT = {
+  dev: 'productQuality',
+  sec: 'securityPosture',
+  infra: 'systemUptime',
+  cx: 'customerTrust',
+};
+
+export function buildAutoExpiredOption(alert) {
+  const baseOpt = pickWorstDefaultOption(alert);
+  const standard = (alert?.options || []).filter((o) => !o.isBlue);
+
+  const maxCostLo = standard.length > 0 ? Math.max(...standard.map((o) => o.costRange?.[0] ?? 0)) : 0;
+  const maxCostHi =
+    standard.length > 0 ? Math.max(...standard.map((o) => o.costRange?.[1] ?? o.costRange?.[0] ?? 0)) : 0;
+  const costLo = Math.round(maxCostLo * AUTO_EXPIRE_COST_MULT);
+  const costHi = Math.max(costLo + 4000, Math.round(maxCostHi * AUTO_EXPIRE_COST_MULT));
+  const costRange = [costLo, costHi];
+
+  const affectedTraitsSet = new Set();
+  for (const opt of standard) {
+    for (const trait of opt.affectedTraits || []) {
+      affectedTraitsSet.add(trait);
+    }
+  }
+  const affectedTraits = [...affectedTraitsSet];
+
+  const kpiTraitKeys = new Set(affectedTraits);
+  for (const opt of standard) {
+    if (opt.immediateKpiRanges && typeof opt.immediateKpiRanges === 'object') {
+      for (const k of Object.keys(opt.immediateKpiRanges)) {
+        kpiTraitKeys.add(k);
+      }
+    }
+  }
+
+  const extraHit = Math.abs(AUTO_EXPIRE_EXTRA_KPI_HIT);
+  const immediateKpiRanges = {};
+  for (const trait of kpiTraitKeys) {
+    let minLo = 0;
+    let minHi = 0;
+    for (const opt of standard) {
+      const rng = opt.immediateKpiRanges?.[trait];
+      const rLo = Array.isArray(rng) && rng.length > 0 ? Number(rng[0] ?? 0) : 0;
+      const rHi = Array.isArray(rng) && rng.length > 0 ? Number(rng[1] ?? rng[0] ?? 0) : 0;
+      if (rLo < minLo) minLo = rLo;
+      if (rHi < minHi) minHi = rHi;
+    }
+    const hi = Math.min(-2, minHi - extraHit);
+    const lo = Math.min(hi - 2, minLo - extraHit);
+    immediateKpiRanges[trait] = [lo, hi];
+  }
+
+  const roomMap = new Map();
+  for (const opt of standard) {
+    for (const imp of opt.roomImpacts || []) {
+      if (!imp?.room) continue;
+      let entry = roomMap.get(imp.room);
+      if (!entry) {
+        entry = {
+          room: imp.room,
+          title: imp.title || alert?.title || 'Escalated Crisis',
+          maxWorkLo: 0,
+          maxWorkHi: 0,
+          drains: {},
+        };
+        roomMap.set(imp.room, entry);
+      }
+      const wLo = Number(imp.workRange?.[0] ?? 0);
+      const wHi = Number(imp.workRange?.[1] ?? imp.workRange?.[0] ?? 0);
+      if (wHi >= entry.maxWorkHi && imp.title) {
+        entry.title = imp.title;
+      }
+      if (wLo > entry.maxWorkLo) entry.maxWorkLo = wLo;
+      if (wHi > entry.maxWorkHi) entry.maxWorkHi = wHi;
+      if (imp.drainPerMonth && typeof imp.drainPerMonth === 'object') {
+        for (const [trait, val] of Object.entries(imp.drainPerMonth)) {
+          if (typeof val === 'number' && Number.isFinite(val) && val < 0) {
+            const cur = entry.drains[trait] ?? 0;
+            if (val < cur) entry.drains[trait] = val;
+          }
+        }
+      }
+    }
+  }
+
+  const roomImpacts = [];
+  for (const entry of roomMap.values()) {
+    const workLo = Math.ceil(entry.maxWorkLo * AUTO_EXPIRE_WORK_MULT);
+    const workHi = Math.max(workLo, Math.ceil(entry.maxWorkHi * AUTO_EXPIRE_WORK_MULT));
+    const drainPerMonth = {};
+    let totalAbsDrain = 0;
+    for (const [trait, minDrain] of Object.entries(entry.drains)) {
+      const scaled = Math.max(MAX_NEGATIVE_DRAIN_PER_MONTH, Math.round(minDrain * 1.15));
+      drainPerMonth[trait] = scaled;
+      totalAbsDrain += Math.abs(Math.min(0, scaled));
+    }
+    roomImpacts.push({
+      room: entry.room,
+      title: entry.title,
+      workRange: [workLo, workHi],
+      drainPerMonth,
+      _sortScore: workHi + totalAbsDrain,
+    });
+  }
+
+  roomImpacts.sort((a, b) => b._sortScore - a._sortScore);
+  const cappedImpacts = roomImpacts.slice(0, 3).map(({ _sortScore, ...imp }) => imp);
+
+  return {
+    ...(baseOpt || {}),
+    id: baseOpt?.id || 'opt_auto_expired',
+    label: baseOpt?.label || 'Unanswered Crisis',
+    isBlue: false,
+    locked: false,
+    isWorstDefault: true,
+    isAutoEscalated: true,
+    damageProfile: 'both',
+    costRange,
+    affectedTraits,
+    immediateKpiRanges,
+    roomImpacts: cappedImpacts,
+    kpiDeltas: baseOpt?.kpiDeltas ? { ...baseOpt.kpiDeltas } : undefined,
+    resolutionMemo: 'Alert ignored too long — crisis escalated out of control!',
+  };
+}
+
 function computeRoomSpeed(state, deptId, data) {
   const outputs = [];
   for (const unit of state.staff) {
@@ -278,12 +415,17 @@ export function checkScheduledPoaching(state, data) {
     const eligible = humans.filter((h) => !pendingPoachIds.has(h.id));
     if (eligible.length === 0) continue;
 
-    // Prefer higher-skill / longer-tenure humans deterministically
+    // Prefer peak single-room skill, longest tenure, active-room skill, then id
     eligible.sort((a, b) => {
-      const sumA = DEPARTMENTS.reduce((s, d) => s + (a.skills?.[d] || 0), 0);
-      const sumB = DEPARTMENTS.reduce((s, d) => s + (b.skills?.[d] || 0), 0);
-      if (sumB !== sumA) return sumB - sumA;
-      return (a.hiredMonth || 1) - (b.hiredMonth || 1);
+      const peakA = Math.max(...DEPARTMENTS.map((d) => a.skills?.[d] || 0));
+      const peakB = Math.max(...DEPARTMENTS.map((d) => b.skills?.[d] || 0));
+      if (Math.abs(peakB - peakA) > 0.001) return peakB - peakA;
+      const tenureDiff = (a.hiredMonth || 1) - (b.hiredMonth || 1);
+      if (tenureDiff !== 0) return tenureDiff;
+      const activeA = a.skills?.[a.room] || 0;
+      const activeB = b.skills?.[b.room] || 0;
+      if (Math.abs(activeB - activeA) > 0.001) return activeB - activeA;
+      return String(a.id).localeCompare(String(b.id));
     });
     const topPool = eligible.slice(0, Math.min(2, eligible.length));
     const r = nextFloat(state.rngState);
@@ -386,6 +528,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   if (opt.retentionAction) {
     const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
     let rolledCost = 0;
+    let rolledKpis = {};
     const targetIdx = state.staff.findIndex((u) => u.id === alert.targetStaffId);
     const targetUnit = targetIdx >= 0 ? state.staff[targetIdx] : null;
     const targetName = targetUnit?.name || alert.targetStaffName || 'Teammate';
@@ -421,7 +564,20 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       if (targetIdx >= 0) {
         const [removed] = state.staff.splice(targetIdx, 1);
         syncHumanDeploySlots(state, getEffectiveRoomOutput);
-        pushMemo(state, `${removed.name} left for a rival startup! Visit HR to backfill.`, 'bad');
+        if (autoExpired) {
+          const trait = ROOM_TO_TRAIT[removed.room];
+          if (trait) {
+            rolledKpis = { [trait]: POACHING_MISSED_TRAIT_HIT };
+            applyKpiDeltas(state, rolledKpis);
+          }
+          pushMemo(
+            state,
+            `${removed.name} walked out without a handoff! (${POACHING_MISSED_TRAIT_HIT} room score)`,
+            'bad'
+          );
+        } else {
+          pushMemo(state, `${removed.name} left for a rival startup! Visit HR to backfill.`, 'bad');
+        }
         events.push({
           type: 'STAFF_DEPARTED',
           staffId: removed.id,
@@ -443,7 +599,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       usedBlueOption: false,
       autoExpired,
       rolledCost,
-      rolledKpis: {},
+      rolledKpis,
       roomsAffected: [],
       memo,
       month: state.month,
@@ -467,11 +623,11 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       optionId: opt.id,
       autoExpired,
       rolledCost,
-      rolledKpis: {},
+      rolledKpis,
       impacts: [],
     });
 
-    return { events, rolledCost, rolledKpis: {}, impacts: [] };
+    return { events, rolledCost, rolledKpis, impacts: [] };
   }
 
   // 1. Deterministic cost roll from costRange [lo, hi] (scaled by security posture for standard options)
@@ -615,7 +771,8 @@ export function tickPendingAlerts(state, data, dt) {
   for (const alert of state.pendingAlerts) {
     alert.remainingSec = Math.max(0, round2((alert.remainingSec ?? ALERT_TIMEOUT_SEC) - dt));
     if (alert.remainingSec <= 0) {
-      const worstOpt = pickWorstDefaultOption(alert);
+      const worstOpt =
+        alert.kind === 'poaching' ? pickWorstDefaultOption(alert) : buildAutoExpiredOption(alert);
       events.push({
         type: 'ALERT_EXPIRED',
         alertId: alert.id,
@@ -643,7 +800,8 @@ export function resolveAllPendingAlertsAsExpired(state, data) {
 
   const events = [];
   for (const alert of state.pendingAlerts) {
-    const worstOpt = pickWorstDefaultOption(alert);
+    const worstOpt =
+      alert.kind === 'poaching' ? pickWorstDefaultOption(alert) : buildAutoExpiredOption(alert);
     events.push({
       type: 'ALERT_EXPIRED',
       alertId: alert.id,

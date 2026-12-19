@@ -355,6 +355,17 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       callbacks.onOpenScores();
     });
 
+    const seedBtn = document.createElement('button');
+    seedBtn.type = 'button';
+    seedBtn.className = 'menu-item';
+    seedBtn.setAttribute('role', 'menuitem');
+    seedBtn.setAttribute('data-testid', 'menu-specify-seed');
+    seedBtn.textContent = 'Specify Seed…';
+    seedBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onOpenSeedModal();
+    });
+
     const restartBtn = document.createElement('button');
     restartBtn.type = 'button';
     restartBtn.className = 'menu-item is-danger';
@@ -366,7 +377,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       callbacks.onRestart();
     });
 
-    menuEl.append(scoresBtn, restartBtn);
+    menuEl.append(scoresBtn, seedBtn, restartBtn);
   }
 
   function update(state, previewInfo = null) {
