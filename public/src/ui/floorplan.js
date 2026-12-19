@@ -21,15 +21,6 @@ function el(tag, attrs = {}, parent = null) {
   return node;
 }
 
-export const PORTRAIT_ASSETS = {
-  portrait_1: './assets/portrait_1.jpg',
-  portrait_2: './assets/portrait_2.svg',
-  portrait_3: './assets/portrait_3.svg',
-  portrait_4: './assets/portrait_4.svg',
-  portrait_5: './assets/portrait_5.jpg',
-  portrait_6: './assets/portrait_6.jpg'
-};
-
 const BUILDING_ASSETS = {
   light: './assets/building_daylight.png',
   dark: './assets/building_dark.png'
@@ -167,6 +158,43 @@ function pointAlongPolyline(pts, t) {
 }
 
 /**
+ * Shared 1-to-1 deterministic appearance palette used by:
+ *   1. HR Hiring Desk candidate avatar SVG
+ *   2. In-Room office pixel sprite (walking / seated / standing)
+ *   3. In-Room Profile Summary Card avatar SVG
+ */
+export function getHumanAppearance(unitOrCand) {
+  const key = String(unitOrCand?.avatarId || unitOrCand?.portraitId || unitOrCand?.name || unitOrCand?.id || 'default');
+  const hash = Array.from(key).reduce((acc, ch, i) => acc + ch.charCodeAt(0) * (i + 3), 0);
+  const role = unitOrCand?.primaryRole || unitOrCand?.role || 'generalist';
+  return {
+    skin: SKIN_TONES[hash % SKIN_TONES.length],
+    hair: HAIR_PALETTES[(hash * 3 + 1) % HAIR_PALETTES.length],
+    shirt: ROLE_PALETTE[role] || ROLE_PALETTE.generalist
+  };
+}
+
+/**
+ * Render a standalone crisp pixel-art SVG avatar matching the exact office sprite.
+ * Works identically for HR candidates, human employees, and AI Agent bots!
+ */
+export function renderUnitAvatarSvg(unitOrCand) {
+  const isAgent = unitOrCand?.kind === 'agent';
+  const svg = el('svg', {
+    class: 'unit-avatar-svg',
+    viewBox: '-20 -33 40 48',
+    'shape-rendering': 'crispEdges',
+    'aria-hidden': 'true'
+  });
+  if (isAgent) {
+    drawPixelBot(svg, 0, 2, unitOrCand, false);
+  } else {
+    drawPixelHuman(svg, 0, 2, unitOrCand, 'standing_idle', 0);
+  }
+  return svg;
+}
+
+/**
  * 3-tone shaded pixel-art AI Agent bot (matches proto_dev_after.png FetchBot!).
  */
 function drawPixelBot(parent, x, y, unit, isWalking = false) {
@@ -205,10 +233,7 @@ function drawPixelBot(parent, x, y, unit, isWalking = false) {
  * 3-tone shaded pixel-art Human sprite (matches proto_dev_after.png Nadia!).
  */
 function drawPixelHuman(parent, x, y, unit, pose = 'standing_idle', stride = 0) {
-  const hash = Array.from(String(unit.id || 'a')).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const skin = SKIN_TONES[hash % SKIN_TONES.length];
-  const hair = HAIR_PALETTES[(hash * 3) % HAIR_PALETTES.length];
-  const shirt = ROLE_PALETTE[unit.role] || ROLE_PALETTE.generalist;
+  const { skin, hair, shirt } = getHumanAppearance(unit);
   const isSeated = pose === 'seated_desk' || pose === 'seated_headset';
 
   const wrap = el('g', { transform: `translate(${Math.round(x)},${Math.round(y)})` }, parent);
@@ -291,8 +316,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   const petsLayer = el('g', { id: 'layer-pets' }, svgEl);
   const dropLayer = el('g', { id: 'layer-drop' }, svgEl);
   const actorsLayer = el('g', { id: 'layer-actors' }, svgEl);
-  const dropLabelLayer = el('g', { id: 'layer-drop-labels' }, svgEl);
   const chromeLayer = el('g', { id: 'layer-chrome' }, svgEl);
+  const dropLabelLayer = el('g', { id: 'layer-drop-labels' }, svgEl);
   const hazardLayer = el('g', { id: 'layer-hazards' }, svgEl);
   const cueLayer = el('g', { id: 'layer-cue' }, svgEl);
 
@@ -300,6 +325,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   let lastActorsKey = '';
   let lastChromeKey = '';
   let lastDropKey = '';
+  let lastDropHoverKey = '';
+  const dropZoneRefs = {};
   let lastCueKey = '';
   let lastPetsKey = '';
   let lastHazKey = '';
@@ -448,7 +475,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
   function update(state, uiState) {
     if (!state) return;
-    const { selectedStaffId, selectedPreview, activeCue, darkTheme } = uiState;
+    const { selectedStaffId, selectedPreview, hoveredRoomId, activeCue, darkTheme } = uiState;
     const labelBg = darkTheme ? '#0F172A' : '#FFFFFF';
     const labelFg = darkTheme ? '#F8FAFC' : '#0F172A';
     const wall = darkTheme ? '#475569' : '#1E293B';
@@ -593,41 +620,78 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       }
     }
 
-    // ── 2. Selection IS Preview (tint behind actors, crisp pill ABOVE actors!) ──
+    // ── 2. Clean Selection & Hover Room Highlight (zero DOM thrash on pointerenter!) ──
     const dropKey = `${selectedStaffId || ''}|${selectedPreview?.valid ? 1 : 0}`;
     if (dropKey !== lastDropKey) {
       lastDropKey = dropKey;
+      lastDropHoverKey = '';
       dropLayer.textContent = '';
       dropLabelLayer.textContent = '';
+      for (const k of Object.keys(dropZoneRefs)) delete dropZoneRefs[k];
+
       if (selectedStaffId && selectedPreview?.valid) {
         const selectedUnit = state.staff.find((u) => u.id === selectedStaffId);
         for (const meta of OPS_META) {
           const rb = ROOM_BOUNDS[meta.id];
           const prev = selectedPreview.rooms?.[meta.id];
           if (!prev) continue;
-          const strong = prev.multiplier >= 1.25;
-          const weak = prev.multiplier < 0.95;
-          const color = strong ? '#047857' : weak ? '#B45309' : '#1D4ED8';
-          const bg = strong ? '#ECFDF5' : weak ? '#FFFBEB' : '#EFF6FF';
+          const isCurrent = selectedUnit && selectedUnit.room === meta.id && !selectedUnit.targetRoom;
+          const color = prev.multiplier >= 1.25 ? '#047857' : prev.multiplier < 0.95 ? '#B45309' : '#1D4ED8';
+          const bg = prev.multiplier >= 1.25 ? '#ECFDF5' : prev.multiplier < 0.95 ? '#FFFBEB' : '#EFF6FF';
           const handlePick = (e) => {
             e.stopPropagation();
             if (prev.transitSec > 0) callbacks.onRoomClick(meta.id);
             else callbacks.onSelectStaff(selectedStaffId);
           };
 
-          const dg = el('g', { class: 'svg-drop-zone', 'data-testid': `room-${meta.id}`, role: 'button', tabindex: '0' }, dropLayer);
-          el('rect', { class: 'svg-drop-fill', x: rb.x + 2, y: rb.y + 2, width: rb.w - 4, height: rb.h - 4, rx: 4, fill: color, opacity: 0.16, stroke: color, 'stroke-width': 3.5, 'stroke-dasharray': '8 5' }, dg);
+          const dg = el('g', {
+            class: 'svg-drop-zone',
+            'data-testid': `room-${meta.id}`,
+            role: 'button',
+            tabindex: '0',
+            'aria-label': `${meta.title}: ${prev.multiplier.toFixed(2)}x`
+          }, dropLayer);
+          const rect = el('rect', {
+            class: 'svg-drop-fill',
+            x: rb.x + 3, y: rb.y + 3, width: rb.w - 6, height: rb.h - 6, rx: 4,
+            fill: '#1D4ED8',
+            'fill-opacity': isCurrent ? '0.07' : '0.03',
+            stroke: isCurrent ? '#047857' : '#94A3B8',
+            'stroke-opacity': isCurrent ? '0.7' : '0.45',
+            'stroke-width': '2',
+            'stroke-dasharray': '6 5'
+          }, dg);
+          dg.addEventListener('pointerenter', () => callbacks.onHoverRoom(meta.id));
+          dg.addEventListener('pointerleave', () => callbacks.onHoverRoom(null));
           dg.addEventListener('click', handlePick);
 
-          const slotTxt = prev.unlocksDeploySlot ? ' · +Tech Slot' : ' · Bot Only';
-          const label = prev.transitSec > 0
-            ? `Move ${selectedUnit?.name?.split(' ')[0] || ''} here (${prev.multiplier.toFixed(1)}×${slotTxt})`
-            : `${prev.multiplier.toFixed(1)}× Here${slotTxt}`;
-          const lg = el('g', { class: 'svg-drop-zone', role: 'button', tabindex: '0' }, dropLabelLayer);
-          el('rect', { x: rb.x + rb.w / 2 - 126, y: rb.y + rb.h - 32, width: 252, height: 24, rx: 12, fill: bg, stroke: color, 'stroke-width': 2.2 }, lg);
-          const lt = el('text', { x: rb.x + rb.w / 2, y: rb.y + rb.h - 16, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: color }, lg);
-          lt.textContent = label;
-          lg.addEventListener('click', handlePick);
+          dropZoneRefs[meta.id] = { rect, rb, prev, isCurrent, color, bg };
+        }
+      }
+    }
+
+    const dropHoverKey = `${dropKey}|${hoveredRoomId || ''}`;
+    if (dropHoverKey !== lastDropHoverKey) {
+      lastDropHoverKey = dropHoverKey;
+      dropLabelLayer.textContent = '';
+      for (const meta of OPS_META) {
+        const ref = dropZoneRefs[meta.id];
+        if (!ref) continue;
+        const isHovered = hoveredRoomId === meta.id;
+        const active = isHovered && !ref.isCurrent;
+        ref.rect.setAttribute('fill', active ? ref.color : '#1D4ED8');
+        ref.rect.setAttribute('fill-opacity', active ? '0.24' : (ref.isCurrent ? '0.07' : '0.03'));
+        ref.rect.setAttribute('stroke', active ? ref.color : (ref.isCurrent ? '#047857' : '#94A3B8'));
+        ref.rect.setAttribute('stroke-opacity', active ? '1' : (ref.isCurrent ? '0.7' : '0.45'));
+        ref.rect.setAttribute('stroke-width', active ? '5' : '2');
+        ref.rect.setAttribute('stroke-dasharray', active ? '10 5' : '6 5');
+
+        if (active) {
+          const { rb, prev, color } = ref;
+          const lg = el('g', { 'pointer-events': 'none' }, dropLabelLayer);
+          el('rect', { x: rb.x + rb.w / 2 - 96, y: rb.y + rb.h - 32, width: 192, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
+          const lt = el('text', { x: rb.x + rb.w / 2, y: rb.y + rb.h - 15, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '800', fill: '#FFFFFF' }, lg);
+          lt.textContent = `Click to move here · ${prev.multiplier.toFixed(2)}×`;
         }
       }
     }

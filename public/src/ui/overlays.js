@@ -7,7 +7,7 @@
  */
 
 import { formatMoney } from './topStrip.js';
-import { PORTRAIT_ASSETS } from './floorplan.js';
+import { renderUnitAvatarSvg } from './floorplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -204,16 +204,16 @@ export function createOverlays({ overlayEl, tacticalEl, data, callbacks }) {
 
       const head = document.createElement('div');
       head.className = 'cand-head';
-      const img = document.createElement('img');
-      img.className = 'cand-portrait';
-      img.src = PORTRAIT_ASSETS[cand.portraitId] || PORTRAIT_ASSETS.portrait_1;
-      img.alt = `${cand.name} portrait`;
+      const avatarBox = document.createElement('div');
+      avatarBox.className = 'cand-avatar-box';
+      avatarBox.setAttribute('aria-label', `${cand.name} avatar`);
+      avatarBox.appendChild(renderUnitAvatarSvg(cand));
       const meta = document.createElement('div');
       meta.append(
         makeEl('div', 'cand-name', cand.name),
         makeEl('div', 'cand-role', cand.title)
       );
-      head.append(img, meta);
+      head.append(avatarBox, meta);
 
       const bio = makeEl('div', 'cand-bio', cand.bio);
 

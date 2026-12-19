@@ -264,6 +264,7 @@ export function generateCandidate(state, data, preferredRole = null) {
     title: arch.title,
     bio: arch.bio,
     portraitId,
+    avatarId: portraitId,
     primaryRole: arch.primaryRole,
     skills,
     hireFee,
@@ -435,6 +436,7 @@ export function createInitialState(rawData, options = {}) {
     const arch = data.archetypeByRole.get(member.role);
     const sprintSpeed = arch?.sprintSpeed ?? (member.role === 'generalist' ? 1.35 : 1.0);
     const skills = member.skills ? { ...member.skills } : defaultSkillsForRole(member.role);
+    const portraitId = member.portraitId || `portrait_${(idx % 6) + 1}`;
     return {
       id: member.id || `st_${idx + 1}`,
       kind: member.kind === 'agent' ? 'agent' : 'human',
@@ -442,7 +444,8 @@ export function createInitialState(rawData, options = {}) {
       initials: member.initials || member.name.slice(0, 2).toUpperCase(),
       title: member.title || arch?.label || 'Specialist',
       bio: member.bio || '',
-      portraitId: member.portraitId || `portrait_${(idx % 6) + 1}`,
+      portraitId,
+      avatarId: member.avatarId || portraitId,
       role: member.role,
       room: member.room || arch?.homeRoom || 'dev',
       originRoom: null,
@@ -450,6 +453,7 @@ export function createInitialState(rawData, options = {}) {
       transitProgress: 0,
       transitDurationSec: Number((STANDARD_TRANSIT_SEC / sprintSpeed).toFixed(2)),
       skills,
+      initialSkills: { ...skills },
       burnout: 0,
       monthlySalary: member.monthlySalary ?? arch?.monthlySalary ?? 14000,
       hiredMonth: 1,
@@ -602,6 +606,7 @@ export function cloneState(state) {
     staff: state.staff.map((m) => ({
       ...m,
       skills: m.skills ? { ...m.skills } : undefined,
+      initialSkills: m.initialSkills ? { ...m.initialSkills } : undefined,
     })),
     boardHistory: state.boardHistory.map((h) => ({ ...h })),
     quarterlyResults: state.quarterlyResults.map((q) => ({ ...q })),

@@ -35,10 +35,8 @@
   - `public/assets/building_dark.png` (Dark Slate evening office with warm desk/pod/monitor glows)
   - Regenerated deterministically via `python3 scripts/generate_building_art.py` (pure Python 3 stdlib `zlib`+`struct`, zero pip deps).
   - Shared walls, open doorways onto a continuous T-shaped Main Hallway, and station-interacting 3-tone SVG pixel sprites (`shape-rendering="crispEdges"`), ambient animations (steam, server LEDs, radar sweep, pod eyes, hazard flames), and **zero redundant bottom person/agent chip bars** (`>= 48×48px` unit hit targets).
-- **HR Candidate Portraits** (`public/assets/`, relative paths, zero CDN):
-  - Logical IDs `portrait_1`..`portrait_6` resolve to `portrait_1.jpg`, `portrait_5.jpg`, `portrait_6.jpg` (Nano Banana `.jpg`) and `portrait_2.svg`, `portrait_3.svg`, `portrait_4.svg` (crisp fauxel `.svg`).
-  - `candidates.json -> portraitPools` pairs female portraits (`portrait_1`, `portrait_3`, `portrait_6`) and male portraits (`portrait_2`, `portrait_4`, `portrait_5`) with matching name lists.
-- **Legacy Room Backdrop Assets** (`public/assets/room_*.{jpg,svg}`): Retained on disk as reference fauxel assets (`room_hr.jpg`, `room_conference.jpg`, `room_dev.jpg`, `room_sec.jpg`, `room_infra.jpg`, `room_cx.jpg`, `room_ailab.svg`).
+- **Unified Pixel-Art Avatars**: Separate HR portrait image files are no longer rendered in the UI. Instead, **HR Hiring Desk**, **In-Room Office Sprites**, and the **In-Room Profile Summary Card** share one deterministic code-drawn shaded pixel-art avatar renderer (`avatarId` / `portraitId` palette mapping), so every hired human looks identical in HR and inside the office. Legacy `public/assets/portrait_*.{jpg,svg}` and `public/assets/room_*.{jpg,svg}` remain on disk as reference assets only.
+- **In-Room Profile Summary Card**: Clicking a person or AI bot opens a compact Profile Summary Card anchored inside their current room (no header inspect bar, no bulky floor drop banners). Hovering over any operating room highlights both that destination room and the matching department row inside the Profile Summary Card.
 
 ---
 
@@ -246,7 +244,8 @@ type SpeedSetting = 0 | 1 | 2;
   initials: 'AL',
   title: 'Former SOC Night-Shift Lead',
   bio: 'Lives on espresso and packet captures.',
-  portraitId: 'portrait_1',
+  portraitId: 'portrait_1',         // drives deterministic pixel-art avatar palette (matched 1-to-1 from HR!)
+  avatarId: 'portrait_1',           // alias copied from HR candidate for unified sprite rendering
   role: 'sec',                      // 'dev' | 'sec' | 'infra' | 'cx' | 'generalist'
   room: 'sec',                      // current room ('hr' briefly on spawn while walking!)
   originRoom: null,                 // 'hr' or previous room while in transit
@@ -254,6 +253,12 @@ type SpeedSetting = 0 | 1 | 2;
   transitProgress: 0,               // 0.0..1.0
   transitDurationSec: 2.0,
   skills: {                         // gradually improves (+0.05/mo) in active room, capped at 2.0
+    dev: 0.85,
+    sec: 1.50,
+    infra: 0.90,
+    cx: 0.80
+  },
+  initialSkills: {                  // immutable starting snapshot for UI "+0.XX×" growth tags
     dev: 0.85,
     sec: 1.50,
     infra: 0.90,
@@ -300,7 +305,8 @@ type SpeedSetting = 0 | 1 | 2;
   initials: 'MA',
   title: 'Cloud Cost Whisperer',
   bio: 'Turned a $90k AWS surprise into a meme and saved the quarter.',
-  portraitId: 'portrait_3',
+  portraitId: 'portrait_3',         // deterministic pixel-art avatar palette ID
+  avatarId: 'portrait_3',           // alias matching sprite palette in office & Profile Summary Card
   primaryRole: 'infra',             // 'dev' | 'sec' | 'infra' | 'cx' | 'generalist'
   skills: { dev: 0.85, sec: 0.90, infra: 1.45, cx: 0.80 },
   hireFee: 32000,

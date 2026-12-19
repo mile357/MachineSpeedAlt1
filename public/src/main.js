@@ -6,7 +6,7 @@ import { createGame, step, dispatch, getPreview, getRunSummary } from './engine/
 import { LocalLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
 import { createQuarterlyReport, formatMoney } from './ui/topStrip.js';
-import { createOfficeFloorplan } from './ui/floorplan.js';
+import { createOfficeFloorplan, renderUnitAvatarSvg, getUnitSkill } from './ui/floorplan.js';
 import { createOverlays } from './ui/overlays.js';
 import { resolveActiveCue } from './ui/onboarding.js';
 
@@ -63,6 +63,7 @@ async function boot() {
 
   const ui = {
     selectedStaffId: null,
+    hoveredRoomId: null,
     activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
     techTreeRoom: null,
     menuOpen: false,
@@ -71,6 +72,8 @@ async function boot() {
     reduceMotion: safeStorageGet(MOTION_KEY) === 'true'
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   };
+
+  let lastProfileKey = '';
 
   let memoTimer = null;
   let lastFrameMs = performance.now();
@@ -81,7 +84,7 @@ async function boot() {
   const menuEl = document.getElementById('menu-popover');
   const buildingSvgEl = document.getElementById('building-svg');
   const officeTipEl = document.getElementById('office-tip');
-  const inspectBarEl = document.getElementById('unit-inspect-bar');
+  const profileCardEl = document.getElementById('unit-profile-card');
   const overlayEl = document.getElementById('overlay-layer');
   const tacticalEl = document.getElementById('tactical-banner');
   const memoToastEl = document.getElementById('board-memo-toast');
@@ -120,6 +123,7 @@ async function boot() {
 
       if (ev.type === 'INCIDENT_TRIGGERED' || ev.type === 'QUARTERLY_REVIEW_STARTED') {
         ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
         closeModals();
       }
       if ((ev.type === 'VICTORY' || ev.type === 'DEFEAT') && state.summary) {
@@ -241,6 +245,7 @@ async function boot() {
       },
       onSelectStaff(staffId) {
         lastActivityMs = performance.now();
+        ui.hoveredRoomId = null;
         if (ui.selectedStaffId === staffId) {
           ui.selectedStaffId = null;
         } else {
@@ -249,11 +254,17 @@ async function boot() {
         }
         renderAll();
       },
+      onHoverRoom(roomId) {
+        if (ui.hoveredRoomId === roomId) return;
+        ui.hoveredRoomId = roomId;
+        renderAll();
+      },
       onRoomClick(deptId) {
         lastActivityMs = performance.now();
         if (ui.selectedStaffId) {
           const staffId = ui.selectedStaffId;
           ui.selectedStaffId = null;
+          ui.hoveredRoomId = null;
           sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
         }
       },
@@ -344,54 +355,179 @@ async function boot() {
     }
   });
 
-  function renderInspectBar() {
+  const DEPT_NAMES = {
+    dev: 'Product / Dev',
+    sec: 'Security',
+    infra: 'Servers & Cloud',
+    cx: 'Help Desk'
+  };
+
+  function renderProfileCard() {
     if (!ui.selectedStaffId) {
-      inspectBarEl.classList.add('hidden');
-      officeTipEl.classList.remove('hidden');
+      profileCardEl.classList.add('hidden');
+      lastProfileKey = '';
       return;
     }
     const u = state.staff.find((s) => s.id === ui.selectedStaffId);
     if (!u) {
       ui.selectedStaffId = null;
-      inspectBarEl.classList.add('hidden');
-      officeTipEl.classList.remove('hidden');
+      ui.hoveredRoomId = null;
+      profileCardEl.classList.add('hidden');
+      lastProfileKey = '';
       return;
     }
-    officeTipEl.classList.add('hidden');
-    inspectBarEl.classList.remove('hidden');
-    inspectBarEl.textContent = '';
 
-    const meta = document.createElement('span');
-    meta.className = 'inspect-meta tabular';
-    if (u.kind === 'agent') {
-      const drift = u.lastDriftDelta ? ` (drift ${u.lastDriftDelta > 0 ? '+' : ''}${u.lastDriftDelta.toFixed(2)})` : '';
-      meta.textContent = `🤖 ${u.name} · ${u.skill.toFixed(2)}×${drift} · +${u.aiRiskPerMonth} Risk/mo · ${formatMoney(u.monthlyCompute)}/mo`;
-      inspectBarEl.appendChild(meta);
-      const decomm = document.createElement('button');
-      decomm.type = 'button';
-      decomm.className = 'inspect-btn is-danger';
-      decomm.textContent = 'Decommission';
-      decomm.addEventListener('click', () => {
-        const id = u.id;
-        ui.selectedStaffId = null;
-        sendAction({ type: 'DECOMMISSION_AGENT', agentId: id });
-      });
-      inspectBarEl.appendChild(decomm);
-    } else {
-      const sk = u.skills || {};
-      meta.textContent = `👤 ${u.name} · D:${(sk.dev ?? 0.8).toFixed(1)}× S:${(sk.sec ?? 0.8).toFixed(1)}× I:${(sk.infra ?? 0.8).toFixed(1)}× C:${(sk.cx ?? 0.8).toFixed(1)}×${u.burnout > 50 ? ` · Burn ${Math.round(u.burnout)}%` : ''}`;
-      inspectBarEl.appendChild(meta);
+    const posKey = (!u.targetRoom && u.room in DEPT_NAMES) ? u.room : 'hallway';
+    const isAgent = u.kind === 'agent';
+    const skillsKey = isAgent
+      ? `${u.skill.toFixed(2)}:${u.lastDriftDelta || 0}`
+      : ['dev', 'sec', 'infra', 'cx'].map((d) => `${(u.skills?.[d] ?? 0).toFixed(2)}:${(u.initialSkills?.[d] ?? 0).toFixed(2)}`).join(',');
+    const key = `${u.id}|${posKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
+    if (key === lastProfileKey) {
+      // Update hover highlight classes in-place (zero DOM thrash during pointer hover!)
+      for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
+        btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
+      }
+      return;
     }
+    lastProfileKey = key;
 
-    const doneBtn = document.createElement('button');
-    doneBtn.type = 'button';
-    doneBtn.className = 'inspect-btn';
-    doneBtn.textContent = 'Cancel';
-    doneBtn.addEventListener('click', () => {
+    profileCardEl.className = `profile-card pos-${posKey}`;
+    profileCardEl.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'profile-head';
+    const av = document.createElement('div');
+    av.className = 'profile-avatar-box';
+    av.appendChild(renderUnitAvatarSvg(u));
+    const ident = document.createElement('div');
+    ident.className = 'profile-ident';
+    const nm = document.createElement('div');
+    nm.className = 'profile-name';
+    nm.textContent = u.name;
+    const ttl = document.createElement('div');
+    ttl.className = 'profile-title';
+    ttl.textContent = u.title || (isAgent ? 'Autonomous AI Agent' : 'Team Member');
+    ident.append(nm, ttl);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'profile-close';
+    closeBtn.setAttribute('aria-label', 'Close profile card');
+    closeBtn.setAttribute('data-testid', 'profile-close');
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       ui.selectedStaffId = null;
+      ui.hoveredRoomId = null;
       renderAll();
     });
-    inspectBarEl.appendChild(doneBtn);
+    head.append(av, ident, closeBtn);
+    profileCardEl.appendChild(head);
+
+    const tags = document.createElement('div');
+    tags.className = 'profile-tags tabular';
+    if (isAgent) {
+      const drift = u.lastDriftDelta || 0;
+      const riskChip = document.createElement('span');
+      riskChip.className = 'delta-chip is-bad';
+      riskChip.textContent = `+${u.aiRiskPerMonth} Risk/mo`;
+      const noSlot = document.createElement('span');
+      noSlot.className = 'delta-chip is-warn';
+      noSlot.textContent = 'No Tech Slots';
+      tags.append(riskChip, noSlot);
+      if (drift !== 0) {
+        const dChip = document.createElement('span');
+        dChip.className = `delta-chip ${drift > 0 ? 'is-good' : 'is-bad'}`;
+        dChip.textContent = `${drift > 0 ? '↑+' : '↓'}${drift.toFixed(2)}× drift`;
+        tags.appendChild(dChip);
+      }
+    } else {
+      const slotChip = document.createElement('span');
+      slotChip.className = 'delta-chip is-good';
+      slotChip.textContent = 'Tech Slot ✓';
+      tags.appendChild(slotChip);
+      if ((u.burnout || 0) > 50) {
+        const bChip = document.createElement('span');
+        bChip.className = 'delta-chip is-warn';
+        bChip.textContent = `Burnout ${Math.round(u.burnout)}%`;
+        tags.appendChild(bChip);
+      }
+    }
+    profileCardEl.appendChild(tags);
+
+    const list = document.createElement('div');
+    list.className = 'profile-dept-list tabular';
+    for (const d of ['dev', 'sec', 'infra', 'cx']) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      const isCurrent = u.room === d && !u.targetRoom;
+      const isHov = ui.hoveredRoomId === d;
+      row.className = `profile-dept-row${isCurrent ? ' is-current' : ''}${isHov ? ' is-hovered' : ''}`;
+      row.setAttribute('data-skill-dept', d);
+      row.setAttribute('data-testid', `profile-move-${d}`);
+
+      const dLabel = document.createElement('span');
+      dLabel.textContent = isCurrent ? `● ${DEPT_NAMES[d]}` : DEPT_NAMES[d];
+
+      const valWrap = document.createElement('span');
+      valWrap.className = 'profile-skill-val';
+      const curSkill = getUnitSkill(u, d);
+      valWrap.appendChild(document.createTextNode(`${curSkill.toFixed(2)}×`));
+      if (!isAgent && u.initialSkills && typeof u.initialSkills[d] === 'number') {
+        const delta = curSkill - u.initialSkills[d];
+        if (delta >= 0.01) {
+          const g = document.createElement('span');
+          g.className = 'growth-tag';
+          g.textContent = `+${delta.toFixed(2)}×`;
+          valWrap.appendChild(g);
+        }
+      }
+
+      row.append(dLabel, valWrap);
+      row.addEventListener('pointerenter', () => {
+        if (ui.hoveredRoomId !== d) { ui.hoveredRoomId = d; renderAll(); }
+      });
+      row.addEventListener('pointerleave', () => {
+        if (ui.hoveredRoomId === d) { ui.hoveredRoomId = null; renderAll(); }
+      });
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isCurrent) {
+          ui.selectedStaffId = null;
+          ui.hoveredRoomId = null;
+          renderAll();
+        } else {
+          const id = u.id;
+          ui.selectedStaffId = null;
+          ui.hoveredRoomId = null;
+          sendAction({ type: 'MOVE_STAFF', staffId: id, targetRoom: d });
+        }
+      });
+      list.appendChild(row);
+    }
+    profileCardEl.appendChild(list);
+
+    if (isAgent) {
+      const db = document.createElement('button');
+      db.type = 'button';
+      db.className = 'profile-decomm-btn';
+      db.setAttribute('data-testid', 'profile-decomm');
+      db.textContent = `Decommission (${formatMoney(u.monthlyCompute)}/mo saved)`;
+      db.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = u.id;
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        sendAction({ type: 'DECOMMISSION_AGENT', agentId: id });
+      });
+      profileCardEl.appendChild(db);
+    } else {
+      const hint = document.createElement('div');
+      hint.className = 'profile-hint';
+      hint.textContent = 'Hover or click any room to move';
+      profileCardEl.appendChild(hint);
+    }
   }
 
   function renderMenu() {
@@ -424,10 +560,11 @@ async function boot() {
 
     report.update(state, buildPreviewInfo());
     renderMenu();
-    renderInspectBar();
+    renderProfileCard();
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
       selectedPreview,
+      hoveredRoomId: ui.hoveredRoomId,
       activeCue,
       darkTheme: ui.darkTheme,
       reduceMotion: ui.reduceMotion,
@@ -457,6 +594,7 @@ async function boot() {
       ui.menuOpen = false;
       closeModals();
       ui.selectedStaffId = null;
+      ui.hoveredRoomId = null;
       renderAll();
       return;
     }

@@ -802,6 +802,7 @@ export function dispatch(state, action) {
         title: cand.title,
         bio: cand.bio,
         portraitId: cand.portraitId,
+        avatarId: cand.avatarId || cand.portraitId,
         role: cand.primaryRole,
         room: 'hr',
         originRoom: 'hr',
@@ -809,6 +810,7 @@ export function dispatch(state, action) {
         transitProgress: 0,
         transitDurationSec: getTransitDuration({ kind: 'human', role: cand.primaryRole }, data),
         skills: { ...cand.skills },
+        initialSkills: { ...cand.skills },
         burnout: 0,
         monthlySalary: cand.monthlySalary,
         hiredMonth: next.month,
@@ -986,6 +988,7 @@ export function dispatch(state, action) {
           ? { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }
           : { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8, [arch.role]: 1.5 };
 
+      const portraitId = `portrait_${(next.nextStaffSeq % 6) + 1}`;
       const staffMember = {
         id: `st_${next.nextStaffSeq}`,
         kind: 'human',
@@ -993,7 +996,8 @@ export function dispatch(state, action) {
         initials: name.slice(0, 2).toUpperCase(),
         title: arch.label,
         bio: arch.description || '',
-        portraitId: `portrait_${(next.nextStaffSeq % 6) + 1}`,
+        portraitId,
+        avatarId: portraitId,
         role: arch.role,
         room: targetRoom,
         originRoom: null,
@@ -1001,6 +1005,7 @@ export function dispatch(state, action) {
         transitProgress: 0,
         transitDurationSec: round2(2.0 / Math.max(0.5, arch.sprintSpeed || 1.0)),
         skills,
+        initialSkills: { ...skills },
         burnout: 0,
         monthlySalary: arch.monthlySalary,
         hiredMonth: next.month,

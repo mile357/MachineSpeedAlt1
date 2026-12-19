@@ -24,7 +24,7 @@
   - Services: `public/src/services/{leaderboard,audio}.js`
   - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,petsViewport,overlays,onboarding}.js`
   - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,initiatives}.json`
-  - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`), `public/assets/portrait_{1,5,6}.jpg`, `public/assets/portrait_{2,3,4}.svg` (legacy `room_*.{jpg,svg}` retained as reference)
+  - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, and Profile Summary Cards (legacy `room_*.{jpg,svg}` and `portrait_*.{jpg,svg}` retained on disk as reference)
 - **Automated Tests**: `tests/test_contracts.py` (Python stdlib `unittest` meta-tests) and `tests/runner.html` (zero-dep browser ES module runner executing `tests/{sim,balance,contracts}.test.mjs` with `tests/assert.mjs`)
 
 ---

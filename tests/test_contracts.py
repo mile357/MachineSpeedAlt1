@@ -40,19 +40,6 @@ VALID_CATEGORIES = {
 EXPECTED_ASSETS = [
     "building_daylight.png",
     "building_dark.png",
-    "room_hr.jpg",
-    "room_conference.jpg",
-    "room_dev.jpg",
-    "room_sec.jpg",
-    "room_infra.jpg",
-    "room_cx.jpg",
-    "room_ailab.svg",
-    "portrait_1.jpg",
-    "portrait_2.svg",
-    "portrait_3.svg",
-    "portrait_4.svg",
-    "portrait_5.jpg",
-    "portrait_6.jpg",
 ]
 
 EXPECTED_BUILDING_PNGS = {

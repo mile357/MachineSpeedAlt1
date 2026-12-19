@@ -102,6 +102,8 @@ describe('HR office candidates & human skill growth', () => {
     const spawned = s.staff.find((u) => u.name === cand.name);
     assert.ok(spawned);
     assert.equal(spawned.kind, 'human');
+    assert.equal(spawned.avatarId, cand.portraitId);
+    assert.deepEqual(spawned.initialSkills, cand.skills);
     assert.equal(spawned.originRoom, 'hr');
     assert.equal(spawned.targetRoom, 'dev');
 
@@ -115,12 +117,15 @@ describe('HR office candidates & human skill growth', () => {
     assert.ok(refreshRes.events.some((e) => e.type === 'CANDIDATES_REFRESHED'));
   });
 
-  test('Humans gradually improve skills in their active department', () => {
+  test('Humans gradually improve skills in their active department without mutating initialSkills', () => {
     let s = createGame(DATA, { seed: 304, skipTitle: true });
-    const aliceStart = s.staff.find((u) => u.id === 'st_1').skills.sec;
+    const alice0 = s.staff.find((u) => u.id === 'st_1');
+    const aliceStart = alice0.skills.sec;
+    assert.equal(alice0.initialSkills.sec, aliceStart);
     s = step(s, MONTH_DURATION_SEC * 0.5).state;
-    const aliceLater = s.staff.find((u) => u.id === 'st_1').skills.sec;
-    assert.ok(aliceLater > aliceStart, `Expected human skill growth (${aliceLater} > ${aliceStart})`);
+    const aliceLater = s.staff.find((u) => u.id === 'st_1');
+    assert.ok(aliceLater.skills.sec > aliceStart, `Expected human skill growth (${aliceLater.skills.sec} > ${aliceStart})`);
+    assert.equal(aliceLater.initialSkills.sec, aliceStart, 'initialSkills must stay immutable as baseline');
   });
 });
 
