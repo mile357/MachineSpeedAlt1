@@ -18,27 +18,27 @@ export function resolveActiveCue(state) {
     return null;
   }
 
-  // Guided first incident move
-  if (!flags.firstMove && anyHazardActive(state) && (state.phase === 'tactical_pause' || state.phase === 'running')) {
-    const hazardRoom = firstHazardRoom(state) || 'sec';
-    const label = hazardRoom === 'sec' ? 'Security' : hazardRoom === 'dev' ? 'Product / Dev' : hazardRoom === 'infra' ? 'Servers' : 'Help Desk';
+  // Guided first active event move
+  if (!flags.firstMove && anyEventActive(state) && state.phase === 'running') {
+    const eventRoom = firstEventRoom(state) || 'sec';
+    const label = eventRoom === 'sec' ? 'Security' : eventRoom === 'dev' ? 'Product / Dev' : eventRoom === 'infra' ? 'Servers' : 'Help Desk';
     return {
       id: 'firstMove',
-      room: hazardRoom,
-      text: `Tap a person or bot → Tap ${label}, then ▶ Deploy`
+      room: eventRoom,
+      text: `Tap a person or bot → Tap ${label} to clear event faster`
     };
   }
 
   return null;
 }
 
-function anyHazardActive(state) {
-  return Object.values(state.departments || {}).some((d) => d && d.activeHazard);
+function anyEventActive(state) {
+  return Object.values(state.departments || {}).some((d) => d && d.activeEvent);
 }
 
-function firstHazardRoom(state) {
+function firstEventRoom(state) {
   for (const [id, d] of Object.entries(state.departments || {})) {
-    if (d && d.activeHazard) return id;
+    if (d && d.activeEvent) return id;
   }
   return null;
 }

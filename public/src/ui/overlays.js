@@ -8,7 +8,7 @@
  *     & Live Quarterly Upgrade Planning Bar
  *   - Per-Room Master Upgrade List (with technical prerequisites & Human build-speed estimates)
  *   - HR Hiring Clipboard & AI Lab Agent Foundry
- *   - Incident Step-1 Call, Tactical Auto-Pause Banner, Year-End Report Card, Local High Scores
+ *   - Incident Step-1 Call (ambiguous response modal), Year-End Report Card, Local High Scores
  */
 
 import { VITAL_DEFS, classifyVital, formatMoney, formatTraitRate } from './topStrip.js';
@@ -109,36 +109,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       }
     }
 
-    // 2. Tactical Auto-Pause Banner (keeps office live & clickable!)
-    if (state.phase === 'tactical_pause' && state.activeIncident && activeModal === 'none' && !showScoresModal) {
-      const inc = state.activeIncident;
-      const activeRooms = Object.values(state.departments).filter((d) => d.activeHazard).length;
-      const key = `tactical|${inc.id}|${activeRooms}`;
-      tacticalEl.classList.remove('hidden');
-      if (tacticalEl.dataset.key !== key) {
-        tacticalEl.dataset.key = key;
-        tacticalEl.textContent = '';
-
-        const txt = document.createElement('div');
-        txt.className = 'tactical-banner-text';
-        const title = document.createElement('div');
-        title.className = 'tactical-banner-title';
-        title.textContent = `◆ Tactical Pause · ${activeRooms} Active ${activeRooms === 1 ? 'Hazard' : 'Hazards'}`;
-        const sub = document.createElement('div');
-        sub.className = 'tactical-banner-sub';
-        sub.textContent = 'Move humans or bots to crisis rooms, then tap Deploy.';
-        txt.append(title, sub);
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'tactical-deploy-btn';
-        btn.setAttribute('data-testid', 'btn-deploy-resume');
-        btn.textContent = '▶ Deploy & Resume';
-        btn.addEventListener('click', () => callbacks.onDeployAndResume());
-
-        tacticalEl.append(txt, btn);
-      }
-    } else {
+    // 2. Tactical Pause banner removed in Iteration 2 (choosing an incident response resumes directly)
+    if (tacticalEl) {
       tacticalEl.classList.add('hidden');
       tacticalEl.dataset.key = '';
     }
@@ -273,8 +245,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       },
       {
         num: '4',
-        title: 'Profit, Crises & Valuation',
-        body: 'Product, Uptime, and Customers directly drive monthly revenue. Security protects against cyber incidents and powers 25% of Year-End Valuation. Miss 2 quarters in a row and the Board fires you!'
+        title: 'Profit, Alerts & Valuation',
+        body: 'Product, Uptime, and Customers drive revenue; Security shields against threats and 25% of Valuation. Watch the Live Office Feed for red alerts — respond within 20s before worst-case impact strikes! Miss 2 quarters in a row and you are out.'
       }
     ];
 
@@ -471,7 +443,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     const humanSpeed = state.roomHumanMultipliers?.[roomId] ?? 0;
     const activeDep = (dept.deployments || [])[0] || null;
     const inReviewWindow = state.phase === 'kickoff' || state.phase === 'quarterly_review';
-    const monthDur = data.fiscalCalendar?.monthDurationSec ?? 78;
+    const monthDur = data.fiscalCalendar?.monthDurationSec ?? 45;
+    const defaultWork = data.upgrades?.capex?.[0]?.deploySeconds ?? 128;
 
     const card = document.createElement('div');
     card.className = 'overlay-card is-wide';
@@ -481,7 +454,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     const speedBanner = document.createElement('div');
     speedBanner.className = `upgrade-speed-bar tabular${humanSpeed > 0 ? '' : ' is-warn'}`;
     if (humanSpeed > 0) {
-      const estMo = (222 / humanSpeed) / monthDur;
+      const estMo = (defaultWork / humanSpeed) / monthDur;
       speedBanner.textContent = `👤 Human Build Speed in ${DEPT_FULL[roomId]}: ${humanSpeed.toFixed(2)}× · Est. ${estMo.toFixed(1)} months (1.0× ≈ 1 quarter · AI Bots don't build upgrades)`;
     } else {
       speedBanner.textContent = `⚠ 0 Humans currently in ${DEPT_FULL[roomId]} — upgrade will pause until you hire or move a Human here (AI Bots don't build upgrades).`;
@@ -584,7 +557,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     const inc = state.activeIncident;
     const card = document.createElement('div');
     card.className = 'overlay-card';
-    card.appendChild(makeModalHeader(`◆ Executive Call · ${String(inc.category || '').replace(/_/g, ' ').toUpperCase()} · Severity ${inc.severity}/3`, inc.severity >= 3 ? 'is-crimson' : 'is-amber', inc.title, false));
+    card.appendChild(makeModalHeader(`◆ Choose Response · ${String(inc.category || '').replace(/_/g, ' ').toUpperCase()} · Severity ${inc.severity}/3`, inc.severity >= 3 ? 'is-crimson' : 'is-amber', inc.title, false));
     card.appendChild(makeEl('p', 'overlay-body', inc.summary));
 
     const grid = document.createElement('div');
@@ -607,26 +580,47 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
           : `✦ UNLOCKED BY: ${inc.blueOptionUpgradeName}`));
       }
 
-      const parts = [];
-      if (opt.cashDelta) parts.push(`${formatMoney(opt.cashDelta, { signed: true })} Cash`);
-      for (const [k, v] of Object.entries(opt.kpiDeltas || {})) {
-        if (!v) continue;
-        if (k === 'aiExposure') {
-          const secHit = -Math.round(v * 0.5);
-          if (secHit) parts.push(`${secHit > 0 ? '+' : ''}${secHit} Security`);
-        } else {
-          parts.push(`${v > 0 ? '+' : ''}${v} ${shortKpiName(k)}`);
-        }
-      }
-      const hazCount = (opt.hazards || []).length;
-      if (hazCount > 0) parts.push(`${hazCount} room ${hazCount === 1 ? 'hazard' : 'hazards'}`);
+      const chips = document.createElement('div');
+      chips.className = 'option-chips tabular';
 
-      btn.append(head, makeEl('span', 'option-desc', opt.description), makeEl('span', 'option-effects tabular', parts.join(' · ') || 'No immediate penalty'));
+      // 1. Immediate Cost Range
+      const costText = formatCostRange(opt.costRange);
+      const hasZeroCost = !Array.isArray(opt.costRange) || ((opt.costRange[0] || 0) <= 0 && (opt.costRange[1] || 0) <= 0);
+      chips.appendChild(makeEl(
+        'span',
+        `delta-chip ${isBlue ? 'is-cobalt-chip' : hasZeroCost ? 'is-good' : 'is-warn'}`,
+        costText
+      ));
+
+      // 2. Affected Traits
+      const traitKeys = Array.isArray(opt.affectedTraits) && opt.affectedTraits.length > 0
+        ? opt.affectedTraits
+        : collectTraitKeys(opt);
+      const traitLabels = [...new Set(traitKeys.map(shortKpiName))];
+      chips.appendChild(makeEl(
+        'span',
+        'delta-chip',
+        traitLabels.length > 0 ? `Affects: ${traitLabels.join(', ')}` : 'Affects: None'
+      ));
+
+      // 3. Scope & Damage Profile badge
+      const roomCount = (opt.roomImpacts || []).length;
+      const scopeLabel = `${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}`;
+      const profileLabel = formatDamageProfile(opt.damageProfile);
+      const profileTone = isBlue ? 'is-cobalt-chip' : opt.damageProfile === 'both' ? 'is-bad' : 'is-warn';
+      chips.appendChild(makeEl(
+        'span',
+        `delta-chip ${profileTone}`,
+        roomCount > 0 ? `${scopeLabel} · ${profileLabel}` : profileLabel
+      ));
+
+      btn.append(head, makeEl('span', 'option-desc', opt.description), chips);
       if (!isLocked) btn.addEventListener('click', () => callbacks.onChooseIncidentOption(opt.id));
       grid.appendChild(btn);
     }
 
     card.appendChild(grid);
+    card.appendChild(makeEl('div', 'option-hint', 'Exact cost and duration remain uncertain until committed. Time resumes immediately after your choice.'));
     overlayEl.appendChild(card);
   }
 
@@ -931,6 +925,30 @@ function shortKpiName(k) {
   if (k === 'systemUptime') return 'Uptime';
   if (k === 'customerTrust') return 'Customers';
   return k;
+}
+
+function formatCostRange(range) {
+  if (!Array.isArray(range) || range.length < 2) return 'Est. Cost: $0';
+  const lo = Math.max(0, Number(range[0] || 0));
+  const hi = Math.max(lo, Number(range[1] || 0));
+  if (lo === 0 && hi === 0) return 'Est. Cost: $0';
+  if (lo === hi) return `Est. Cost: ${formatMoney(lo)}`;
+  return `Est. Cost: ${formatMoney(lo)}–${formatMoney(hi)}`;
+}
+
+function collectTraitKeys(opt) {
+  const keys = new Set(Object.keys(opt.immediateKpiRanges || {}));
+  for (const imp of (opt.roomImpacts || [])) {
+    for (const k of Object.keys(imp.drainPerMonth || {})) keys.add(k);
+  }
+  return [...keys];
+}
+
+function formatDamageProfile(profile) {
+  if (profile === 'short_term') return 'Short-term shock';
+  if (profile === 'long_term') return 'Long-term drag';
+  if (profile === 'both') return 'Short + Long-term';
+  return 'Active impact';
 }
 
 function formatDefeatReason(r) {

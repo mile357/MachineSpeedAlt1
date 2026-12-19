@@ -241,15 +241,27 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   agentPill.append(agentVal, agentSub);
   wfRow.append(humanPill, agentPill);
 
-  // ── 6. Live Office Feed (Board Memo Ticker) ──
+  // ── 6. Live Office Feed (Red Alerts + Board Memo Ticker) ──
   const memoCard = document.createElement('div');
   memoCard.className = 'sb-card memo-card';
   const mLabel = document.createElement('div');
   mLabel.className = 'sb-card-label';
-  mLabel.textContent = 'Live Office Feed';
+  const mTitle = document.createElement('span');
+  mTitle.textContent = 'Live Office Feed';
+  const mAlertBadge = document.createElement('span');
+  mAlertBadge.className = 'alert-count-badge tabular hidden';
+  mAlertBadge.setAttribute('data-testid', 'alert-count-badge');
+  mLabel.append(mTitle, mAlertBadge);
+
+  const feedBody = document.createElement('div');
+  feedBody.className = 'feed-body';
+  const alertsList = document.createElement('div');
+  alertsList.className = 'alerts-list';
+  alertsList.setAttribute('data-testid', 'pending-alerts-list');
   const memoList = document.createElement('div');
   memoList.className = 'memo-list';
-  memoCard.append(mLabel, memoList);
+  feedBody.append(alertsList, memoList);
+  memoCard.append(mLabel, feedBody);
 
   // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
   const cluster = document.createElement('div');
@@ -269,6 +281,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   let lastMemoKey = '';
   let lastMenuKey = '';
+  const alertNodeCache = new Map();
 
   function makeSpeedBtn(label, kbdHint, cls, onClick) {
     const b = document.createElement('button');
@@ -449,17 +462,101 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     agentSub.textContent = agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Tech Build` : '0 Security drag';
     agentPill.classList.toggle('is-risk', agentRisk >= 4);
 
-    // Live Office Feed
+    // Live Office Feed — Pending Red Alerts (cached DOM nodes, updated in place to prevent click drops)
+    const alerts = state.pendingAlerts || [];
+    if (alerts.length > 0) {
+      mAlertBadge.textContent = `${alerts.length} ${alerts.length === 1 ? 'Alert' : 'Alerts'}`;
+      mAlertBadge.classList.remove('hidden');
+      alertsList.classList.remove('hidden');
+    } else {
+      mAlertBadge.classList.add('hidden');
+      alertsList.classList.add('hidden');
+    }
+
+    const activeAlertIds = new Set(alerts.map((a) => a.id));
+    for (const [id, entry] of alertNodeCache.entries()) {
+      if (!activeAlertIds.has(id)) {
+        entry.btn.remove();
+        alertNodeCache.delete(id);
+      }
+    }
+
+    alerts.forEach((alert, idx) => {
+      let entry = alertNodeCache.get(alert.id);
+      if (!entry) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'alert-feed-item';
+        btn.setAttribute('data-testid', `alert-item-${alert.id}`);
+
+        const topRow = document.createElement('div');
+        topRow.className = 'alert-feed-top';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'alert-feed-title';
+        const timeEl = document.createElement('span');
+        timeEl.className = 'alert-feed-time tabular';
+        topRow.append(titleEl, timeEl);
+
+        const barSvg = svgEl('svg', {
+          class: 'alert-feed-bar-svg',
+          viewBox: '0 0 100 4',
+          preserveAspectRatio: 'none',
+          'aria-hidden': 'true'
+        });
+        svgEl('rect', { class: 'alert-feed-bar-bg', x: 0, y: 0, width: 100, height: 4, rx: 2 }, barSvg);
+        const barFill = svgEl('rect', { class: 'alert-feed-bar-fill', x: 0, y: 0, width: 100, height: 4, rx: 2 }, barSvg);
+
+        btn.append(topRow, barSvg);
+        const alertId = alert.id;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          callbacks.onOpenAlert(alertId);
+        });
+
+        entry = { btn, titleEl, timeEl, barFill, lastTitle: '', lastTime: '', lastWidth: '' };
+        alertNodeCache.set(alertId, entry);
+      }
+
+      if (alertsList.children[idx] !== entry.btn) {
+        alertsList.insertBefore(entry.btn, alertsList.children[idx] || null);
+      }
+
+      const nextTitle = `◆ ${alert.title}`;
+      if (entry.lastTitle !== nextTitle) {
+        entry.lastTitle = nextTitle;
+        entry.titleEl.textContent = nextTitle;
+        entry.btn.setAttribute('aria-label', `Respond to alert: ${alert.title}`);
+      }
+
+      const total = Math.max(1, Number(alert.totalSec || 20));
+      const rem = Math.max(0, Number(alert.remainingSec ?? 0));
+      const nextTime = `${Math.ceil(rem)}s`;
+      if (entry.lastTime !== nextTime) {
+        entry.lastTime = nextTime;
+        entry.timeEl.textContent = nextTime;
+      }
+
+      const pct = Math.max(0, Math.min(100, (rem / total) * 100));
+      const nextWidth = pct.toFixed(1);
+      if (entry.lastWidth !== nextWidth) {
+        entry.lastWidth = nextWidth;
+        entry.barFill.setAttribute('width', nextWidth);
+      }
+    });
+
+    // Live Office Feed — Regular Memos
     const log = (state.memoLog || []).slice(0, 4);
-    const memoKey = log.map((m) => `${m.id || m.text}`).join('|');
+    const memoKey = `${alerts.length > 0 ? 1 : 0}|${log.map((m) => `${m.id || m.text}`).join('|')}`;
     if (memoKey !== lastMemoKey) {
       lastMemoKey = memoKey;
       memoList.textContent = '';
       if (log.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'memo-item';
-        empty.textContent = 'Office quiet. Click HR, AI Lab, or any room to begin FY26.';
-        memoList.appendChild(empty);
+        if (alerts.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'memo-item';
+          empty.textContent = 'Office quiet. Click HR, AI Lab, or any room to begin FY26.';
+          memoList.appendChild(empty);
+        }
       } else {
         for (const item of log) {
           const el = document.createElement('div');

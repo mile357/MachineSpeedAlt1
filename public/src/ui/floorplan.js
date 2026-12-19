@@ -36,7 +36,8 @@ const ROOM_BOUNDS = {
   cx:         { x: 492, y: 520, w: 408, h: 224, door: [492, 636], hall: [460, 636], wing: 'ops' }
 };
 
-// Stations aligned to desks/racks with comfortable clearance above bottom-of-room Upgrade Progress Bar
+// Stations aligned to desks/racks with comfortable clearance above BOTH
+// Red Event Progress Bar (rb.y + rb.h - 46) AND Blue Upgrade Progress Bar (rb.y + rb.h - 24)
 const STATIONS = {
   hr: [
     { x: 162, y: 186, pose: 'standing_idle' },
@@ -50,36 +51,36 @@ const STATIONS = {
     { x: 460, y: 188, pose: 'standing_idle' }
   ],
   dev: [
-    { x: 108, y: 406, pose: 'seated_desk' },
-    { x: 228, y: 406, pose: 'seated_desk' },
-    { x: 108, y: 468, pose: 'seated_desk' },
-    { x: 228, y: 468, pose: 'seated_desk' },
-    { x: 364, y: 414, pose: 'standing_idle' },
-    { x: 344, y: 458, pose: 'standing_idle' }
+    { x: 108, y: 384, pose: 'seated_desk' },
+    { x: 228, y: 384, pose: 'seated_desk' },
+    { x: 108, y: 442, pose: 'seated_desk' },
+    { x: 228, y: 442, pose: 'seated_desk' },
+    { x: 364, y: 400, pose: 'standing_idle' },
+    { x: 344, y: 440, pose: 'standing_idle' }
   ],
   sec: [
-    { x: 604, y: 406, pose: 'seated_desk' },
-    { x: 724, y: 406, pose: 'seated_desk' },
-    { x: 604, y: 468, pose: 'seated_desk' },
-    { x: 724, y: 468, pose: 'seated_desk' },
-    { x: 832, y: 418, pose: 'standing_radar' },
-    { x: 840, y: 464, pose: 'standing_idle' }
+    { x: 604, y: 384, pose: 'seated_desk' },
+    { x: 724, y: 384, pose: 'seated_desk' },
+    { x: 604, y: 442, pose: 'seated_desk' },
+    { x: 724, y: 442, pose: 'seated_desk' },
+    { x: 832, y: 404, pose: 'standing_radar' },
+    { x: 840, y: 440, pose: 'standing_idle' }
   ],
   infra: [
-    { x: 74,  y: 628, pose: 'standing_server' },
-    { x: 236, y: 646, pose: 'seated_desk' },
-    { x: 138, y: 628, pose: 'standing_server' },
-    { x: 236, y: 694, pose: 'seated_desk' },
-    { x: 120, y: 672, pose: 'standing_server' },
-    { x: 364, y: 690, pose: 'standing_idle' }
+    { x: 74,  y: 618, pose: 'standing_server' },
+    { x: 236, y: 616, pose: 'seated_desk' },
+    { x: 138, y: 618, pose: 'standing_server' },
+    { x: 236, y: 670, pose: 'seated_desk' },
+    { x: 120, y: 668, pose: 'standing_server' },
+    { x: 364, y: 668, pose: 'standing_idle' }
   ],
   cx: [
-    { x: 604, y: 638, pose: 'seated_headset' },
-    { x: 724, y: 638, pose: 'seated_headset' },
-    { x: 604, y: 698, pose: 'seated_headset' },
-    { x: 724, y: 698, pose: 'seated_headset' },
-    { x: 844, y: 638, pose: 'standing_idle' },
-    { x: 836, y: 692, pose: 'standing_idle' }
+    { x: 604, y: 616, pose: 'seated_headset' },
+    { x: 724, y: 616, pose: 'seated_headset' },
+    { x: 604, y: 670, pose: 'seated_headset' },
+    { x: 724, y: 670, pose: 'seated_headset' },
+    { x: 844, y: 624, pose: 'standing_idle' },
+    { x: 836, y: 668, pose: 'standing_idle' }
   ]
 };
 
@@ -107,9 +108,6 @@ const HAIR_PALETTES = [
 ];
 
 const SKIN_TONES = ['#F2C9AC', '#E6B89C', '#C6865A', '#8D5524', '#F5D0B5'];
-
-const RING_R = 16;
-const RING_CIRC = 2 * Math.PI * RING_R;
 
 export function getUnitSkill(unit, deptId) {
   if (!unit) return 1.0;
@@ -295,9 +293,9 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   const dropZoneRefs = {};
   let lastCueKey = '';
   let lastPetsKey = '';
-  let lastHazKey = '';
+  let lastEventKey = '';
   let lastMugsKey = '';
-  const hazardRingRefs = {};
+  const eventBarRefs = {};
 
   // Visual-only Conference Room Gather / Return choreography (ZERO sim.js mutation!)
   const CONF_SEATS = [
@@ -450,12 +448,12 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       lastDropKey = '';
       lastCueKey = '';
       lastPetsKey = '';
-      lastHazKey = '';
+      lastEventKey = '';
     }
 
-    const anyHazard = Object.values(state.departments).some((d) => Boolean(d.activeHazard));
+    const anyEvent = Object.values(state.departments).some((d) => Boolean(d.activeEvent));
     const prodFactor = state.treasury?.revenueFactors?.productFactor ?? 1.15;
-    updatePetsPen(anyHazard, state.kpis?.productQuality ?? 55, prodFactor, state.month);
+    updatePetsPen(anyEvent, state.kpis?.productQuality ?? 55, prodFactor, state.month);
 
     const isKickoff = state.phase === 'kickoff';
     const isReview = state.phase === 'quarterly_review';
@@ -745,9 +743,13 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
         if (active) {
           const { rb, prev, color } = ref;
+          const dept = state.departments[meta.id];
+          const hasUpgradeBar = (dept?.deployments || []).length > 0;
+          const hasEventBar = Boolean(dept?.activeEvent);
+          const pillY = hasEventBar && hasUpgradeBar ? rb.y + rb.h - 76 : (hasEventBar || hasUpgradeBar) ? rb.y + rb.h - 52 : rb.y + rb.h - 36;
           const lg = el('g', { 'pointer-events': 'none' }, dropLabelLayer);
-          el('rect', { x: rb.x + rb.w / 2 - 96, y: rb.y + rb.h - 50, width: 192, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
-          const lt = el('text', { x: rb.x + rb.w / 2, y: rb.y + rb.h - 33, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '800', fill: '#FFFFFF' }, lg);
+          el('rect', { x: rb.x + rb.w / 2 - 96, y: pillY, width: 192, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
+          const lt = el('text', { x: rb.x + rb.w / 2, y: pillY + 17, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '800', fill: '#FFFFFF' }, lg);
           lt.textContent = `Click to move here · ${prev.multiplier.toFixed(2)}×`;
         }
       }
@@ -882,56 +884,137 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       });
     }
 
-    // ── 4. Active Room Hazards (lifted cleanly above bottom Upgrade Progress Bar) ──
-    const activeHazKey = OPS_META.map((m) => `${m.id}:${state.departments[m.id].activeHazard?.id || ''}`).join('|');
-    if (activeHazKey !== lastHazKey) {
-      lastHazKey = activeHazKey;
+    // ── 4. Active Room Event Red Progress Bars (stacked cleanly above Upgrade Bar if present) ──
+    const eventKey = OPS_META.map((m) => {
+      const d = state.departments[m.id];
+      const hasDep = (d.deployments || []).length > 0 ? 1 : 0;
+      return `${m.id}:${d.activeEvent?.id || ''}:${hasDep}:${darkTheme ? 1 : 0}`;
+    }).join('|');
+
+    if (eventKey !== lastEventKey) {
+      lastEventKey = eventKey;
       hazardLayer.textContent = '';
-      for (const k of Object.keys(hazardRingRefs)) delete hazardRingRefs[k];
+      for (const k of Object.keys(eventBarRefs)) delete eventBarRefs[k];
 
       for (const meta of OPS_META) {
-        const h = state.departments[meta.id].activeHazard;
-        if (!h) continue;
+        const dept = state.departments[meta.id];
+        const ev = dept.activeEvent;
+        if (!ev) continue;
         const rb = ROOM_BOUNDS[meta.id];
-        const hx = rb.x + rb.w - 208;
-        const hy = rb.y + rb.h - 84;
+        const hasDep = (dept.deployments || []).length > 0;
+        const barX = rb.x + 8;
+        const barY = hasDep ? (rb.y + rb.h - 46) : (rb.y + rb.h - 24);
+        const barW = rb.w - 16;
+        const barH = 19;
+        const innerW = barW - 4;
 
-        const hg = el('g', { class: 'svg-hazard-btn', role: 'button', tabindex: '0', 'data-testid': `hazard-${meta.id}` }, hazardLayer);
-        const fl = el('g', { class: 'anim-flame', 'shape-rendering': 'crispEdges', transform: `translate(${hx - 18},${hy + 12})` }, hg);
-        el('rect', { x: 2, y: 8, width: 12, height: 14, fill: '#DC2626' }, fl);
-        el('rect', { x: 4, y: 4, width: 8, height: 10, fill: '#F97316' }, fl);
-        el('rect', { x: 6, y: 12, width: 4, height: 8, fill: '#FDE047' }, fl);
+        const eg = el('g', {
+          class: 'svg-btn svg-event-bar',
+          role: 'button',
+          tabindex: '0',
+          'data-testid': `event-bar-${meta.id}`,
+          'aria-label': `Active event in ${meta.title}: ${ev.title}. Click to select backup teammate.`
+        }, hazardLayer);
 
-        el('rect', { class: 'svg-hazard-bg', x: hx, y: hy, width: 200, height: 54, rx: 10, fill: '#FFFFFF', stroke: '#B91C1C', 'stroke-width': 2.5 }, hg);
-        el('circle', { cx: hx + 26, cy: hy + 27, r: RING_R, fill: 'none', stroke: '#FEE2E2', 'stroke-width': 5 }, hg);
-        const rFill = el('circle', {
-          cx: hx + 26, cy: hy + 27, r: RING_R, fill: 'none', stroke: '#B91C1C', 'stroke-width': 5,
-          'stroke-linecap': 'round',
-          'stroke-dasharray': RING_CIRC.toFixed(2),
-          'stroke-dashoffset': '0',
-          transform: `rotate(-90 ${hx + 26} ${hy + 27})`
-        }, hg);
-        const rTxt = el('text', { x: hx + 26, y: hy + 30.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#B91C1C' }, hg);
-        const ht = el('text', { x: hx + 50, y: hy + 18, 'font-size': '9.8', 'font-weight': '800', fill: '#B91C1C' }, hg);
-        ht.textContent = h.title.length > 26 ? `${h.title.slice(0, 25)}…` : h.title;
-        const hd = el('text', { x: hx + 50, y: hy + 31, 'font-size': '9', 'font-weight': '700', fill: '#334155' }, hg);
-        hd.textContent = h.perSecDrain?.cash ? `-${formatMoney(h.perSecDrain.cash)}/s · Tap backup` : 'Tap for backup →';
-        el('rect', { x: hx + 50, y: hy + 38, width: 138, height: 6, rx: 3, fill: '#E2E8F0' }, hg);
-        const bFill = el('rect', { x: hx + 50, y: hy + 38, width: 0, height: 6, rx: 3, fill: '#047857' }, hg);
+        const fillX = barX + 2;
+        const fillClipId = `event-fill-clip-${meta.id}`;
+        const bgClipId = `event-bg-clip-${meta.id}`;
+        const defs = el('defs', {}, eg);
+        const fillClip = el('clipPath', { id: fillClipId }, defs);
+        const fillClipRect = el('rect', { x: barX, y: barY, width: barW, height: barH }, fillClip);
+        const bgClip = el('clipPath', { id: bgClipId }, defs);
+        const bgClipRect = el('rect', { x: barX + barW, y: barY, width: 0, height: barH }, bgClip);
 
-        hg.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onHazardClick(meta.id); });
-        hazardRingRefs[meta.id] = { rFill, rTxt, bFill };
+        el('rect', {
+          class: 'svg-event-frame',
+          x: barX, y: barY, width: barW, height: barH, rx: 6,
+          fill: darkTheme ? '#450A0A' : '#FEF2F2',
+          stroke: '#B91C1C',
+          'stroke-width': 1.8
+        }, eg);
+        el('rect', {
+          x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4,
+          fill: darkTheme ? '#450A0A' : '#FEE2E2'
+        }, eg);
+        const fillRect = el('rect', {
+          x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4,
+          fill: '#B91C1C'
+        }, eg);
+
+        const bgTextClr = darkTheme ? '#FEE2E2' : '#991B1B';
+        const bgTextGroup = el('g', { 'clip-path': `url(#${bgClipId})`, 'pointer-events': 'none' }, eg);
+        const bgLeftTxt = el('text', {
+          x: barX + 8, y: barY + 13,
+          'font-size': '9.5', 'font-weight': '800', fill: bgTextClr
+        }, bgTextGroup);
+        const bgRightTxt = el('text', {
+          x: barX + barW - 8, y: barY + 13,
+          'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: bgTextClr
+        }, bgTextGroup);
+
+        const fillTextGroup = el('g', { 'clip-path': `url(#${fillClipId})`, 'pointer-events': 'none', 'aria-hidden': 'true' }, eg);
+        const fillLeftTxt = el('text', {
+          x: barX + 8, y: barY + 13,
+          'font-size': '9.5', 'font-weight': '800', fill: '#FFFFFF'
+        }, fillTextGroup);
+        const fillRightTxt = el('text', {
+          x: barX + barW - 8, y: barY + 13,
+          'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: '#FFFFFF'
+        }, fillTextGroup);
+
+        eg.addEventListener('click', (e) => {
+          e.stopPropagation();
+          callbacks.onEventBarClick(meta.id);
+        });
+        eg.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            callbacks.onEventBarClick(meta.id);
+          }
+        });
+
+        eventBarRefs[meta.id] = {
+          fillRect,
+          fillClipRect,
+          bgClipRect,
+          bgLeftTxt,
+          bgRightTxt,
+          fillLeftTxt,
+          fillRightTxt,
+          barX,
+          barW,
+          fillX,
+          innerW
+        };
       }
     }
+
     for (const meta of OPS_META) {
-      const h = state.departments[meta.id].activeHazard;
-      const hr = hazardRingRefs[meta.id];
-      if (!h || !hr) continue;
-      const frac = Math.max(0, Math.min(1, h.remainingSec / Math.max(1, h.durationSec)));
-      hr.rFill.setAttribute('stroke-dashoffset', (RING_CIRC * (1 - frac)).toFixed(2));
-      hr.rTxt.textContent = `${Math.ceil(Math.max(0, h.remainingSec))}s`;
-      const wf = Math.max(0, Math.min(1, h.workDone / Math.max(1, h.workRequired)));
-      hr.bFill.setAttribute('width', (138 * wf).toFixed(1));
+      const ev = state.departments[meta.id].activeEvent;
+      const ref = eventBarRefs[meta.id];
+      if (!ev || !ref) continue;
+      const workTotal = Math.max(0.01, Number(ev.workTotal || 1));
+      const workRem = Math.max(0, Math.min(workTotal, Number(ev.workRemaining ?? 0)));
+      const pct = Math.max(0, Math.min(100, Math.round((workRem / workTotal) * 100)));
+      const speed = Number(ev.currentSpeed || 0);
+      const fillW = pct > 0 ? Math.max(4, (ref.innerW * pct) / 100) : 0;
+      const splitX = pct >= 100 ? ref.barX + ref.barW : pct <= 0 ? ref.barX : ref.fillX + fillW;
+
+      ref.fillRect.setAttribute('width', fillW.toFixed(1));
+      ref.fillClipRect.setAttribute('width', Math.max(0, splitX - ref.barX).toFixed(1));
+      ref.bgClipRect.setAttribute('x', splitX.toFixed(1));
+      ref.bgClipRect.setAttribute('width', Math.max(0, (ref.barX + ref.barW) - splitX).toFixed(1));
+
+      const rawTitle = String(ev.title || 'Active Event');
+      const shortTitle = rawTitle.length > 28 ? `${rawTitle.slice(0, 27)}…` : rawTitle;
+      const leftLabel = `◆ ${shortTitle}`;
+      const rightLabel = speed <= 0 ? '0.0× · Send Staff!' : `${pct}% · ${speed.toFixed(1)}×`;
+
+      ref.bgLeftTxt.textContent = leftLabel;
+      ref.fillLeftTxt.textContent = leftLabel;
+      ref.bgRightTxt.textContent = rightLabel;
+      ref.fillRightTxt.textContent = rightLabel;
     }
 
     // ── 5. Self-Retiring Onboarding Speech Bubble (centered in clear Main Hallway) ──

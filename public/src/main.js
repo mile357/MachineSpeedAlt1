@@ -23,9 +23,9 @@ const EVENT_TO_AUDIO = {
   AGENT_DRIFTED: 'quarter',
   OPEX_TOGGLED: 'toggle',
   STAFF_DISPATCHED: 'dispatch',
-  INCIDENT_TRIGGERED: 'alert',
+  ALERT_ADDED: 'alert',
   BLUE_OPTION_USED: 'blue_option',
-  HAZARD_CLEARED: 'cleared',
+  EVENT_CLEARED: 'cleared',
   QUARTERLY_REVIEW_STARTED: 'quarter',
   QUARTER_STARTED: 'select',
   VICTORY: 'victory',
@@ -119,7 +119,7 @@ async function boot() {
       if (sound) audio.playChime(sound);
 
       if (ev.type === 'BOARD_MEMO' && ev.text) showToast(ev.text);
-      else if (ev.type === 'HAZARD_EXPIRED' && ev.cascadeLabel) showToast(`Cascade: ${ev.cascadeLabel}`);
+      else if (ev.type === 'ALERT_EXPIRED') showToast('⚠ Missed alert — worst-case impact struck!');
       else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Upgrade'} is now live!`);
       else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Upgrade'} paused — send a Human to build!`);
       else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
@@ -136,7 +136,7 @@ async function boot() {
         ui.hoveredRoomId = null;
         closeModals();
       }
-      if (ev.type === 'INCIDENT_TRIGGERED') {
+      if (ev.type === 'ALERT_OPENED') {
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
@@ -178,14 +178,18 @@ async function boot() {
           sendAction({ type: 'START_GAME' });
           return;
         }
-        if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
-          return;
-        }
-        if (state.phase === 'tactical_pause' && speed > 0) {
-          sendAction({ type: 'DEPLOY_AND_RESUME', speed });
+        if (state.phase === 'kickoff' || state.phase === 'quarterly_review' || state.phase === 'incident_call') {
           return;
         }
         sendAction({ type: 'SET_SPEED', speed });
+      },
+      onOpenAlert(alertId) {
+        lastActivityMs = performance.now();
+        ui.menuOpen = false;
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        closeModals();
+        sendAction({ type: 'OPEN_ALERT', alertId });
       },
       onToggleMenu() {
         ui.menuOpen = !ui.menuOpen;
@@ -299,7 +303,7 @@ async function boot() {
           sendAction({ type: 'MOVE_STAFF', staffId, targetRoom: deptId });
         }
       },
-      onHazardClick(deptId) {
+      onEventBarClick(deptId) {
         lastActivityMs = performance.now();
         const others = state.staff.filter((u) => u.room !== deptId || u.targetRoom);
         const pick = others.sort((a, b) => {
@@ -389,9 +393,6 @@ async function boot() {
       },
       onChooseIncidentOption(optionId) {
         sendAction({ type: 'CHOOSE_INCIDENT_OPTION', optionId });
-      },
-      onDeployAndResume() {
-        sendAction({ type: 'DEPLOY_AND_RESUME', speed: 1 });
       },
       async onOpenScores() {
         leaderboardEntries = await leaderboard.listTop(10);
@@ -673,8 +674,6 @@ async function boot() {
       e.preventDefault();
       if (state.phase === 'running') {
         sendAction({ type: 'SET_SPEED', speed: state.speed === 0 ? 1 : 0 });
-      } else if (state.phase === 'tactical_pause') {
-        sendAction({ type: 'DEPLOY_AND_RESUME', speed: 1 });
       }
       return;
     }

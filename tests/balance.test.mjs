@@ -1,7 +1,8 @@
 /**
- * Headless Strategy Balance Tests for Machine Speed (Gameplay Refinements Iteration 1)
+ * Headless Strategy Balance Tests for Machine Speed (Gameplay Refinements Iteration 2)
  * Plays full 12-month runs exercising Pre-Q1 Kickoff, HR hiring, AI agent deployment & drift,
- * Quarterly Review upgrade picking (Human-speed builds), incidents, and Status Report snapshots.
+ * Quarterly Review upgrade picking (Human-speed builds), Live Office Feed alerts (OPEN_ALERT /
+ * CHOOSE_INCIDENT_OPTION), red room activeEvent bars, and Status Report snapshots.
  */
 
 import { assert, describe, test } from './assert.mjs';
@@ -80,16 +81,18 @@ function playHybridRun(seed) {
   while (s.phase !== 'victory' && s.phase !== 'defeat' && guard < 1800) {
     guard += 1;
 
-    if (s.phase === 'incident_call') {
+    if (s.phase === 'incident_call' && s.activeIncident) {
       incidentsSeen += 1;
       const blue = s.activeIncident.options.find((o) => o.isBlue && !o.locked);
-      const chosen = blue || s.activeIncident.options[0];
+      const safe = s.activeIncident.options.find((o) => !o.isBlue && !o.isWorstDefault);
+      const chosen = blue || safe || s.activeIncident.options[0];
       s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: chosen.id }).state;
       continue;
     }
 
-    if (s.phase === 'tactical_pause') {
-      s = dispatch(s, { type: 'DEPLOY_AND_RESUME', speed: 1 }).state;
+    if (s.phase === 'running' && s.pendingAlerts && s.pendingAlerts.length > 0) {
+      const alert = s.pendingAlerts[0];
+      s = dispatch(s, { type: 'OPEN_ALERT', alertId: alert.id }).state;
       continue;
     }
 
@@ -131,7 +134,7 @@ describe('balance & pacing across full FY26 hybrid runs', () => {
       );
       assert.equal(state.month, 12);
       assert.equal(quartersReviewed, 3);
-      assert.inRange(incidentsSeen, 6, 7, `Expected 6-7 incidents for seed ${seed}, got ${incidentsSeen}`);
+      assert.inRange(incidentsSeen, 6, 11, `Expected 6-11 live-feed incidents (1-3/quarter) for seed ${seed}, got ${incidentsSeen}`);
       assert.equal(state.quarterlyDriftLog.length, 3, 'AI Agent should drift in Q2, Q3, Q4');
       assert.ok(state.summary !== null);
       assert.ok(state.summary.finalValuation > 0);

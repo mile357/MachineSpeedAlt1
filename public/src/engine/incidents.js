@@ -1,194 +1,75 @@
 /**
- * Incident Director, Blue Option Gating, Multi-Room Hazards, and Cascades
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
+ * Incident Director — Live Office Feed Alerts, 20s Auto-Expire, Seeded Ambiguous Responses,
+ * and Active Room Event Countdown Bars.
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
  */
 
 import { nextFloat } from './rng.js';
 import {
+  ALERT_TIMEOUT_SEC,
   DEPARTMENTS,
   applyKpiDeltas,
-  clamp,
+  cloneAlert,
   hasOwnedUpgrade,
   pushMemo,
+  round2,
   roundMoney,
 } from './state.js';
 import { getEffectiveRoomOutput } from './staff.js';
 
-let _hazardSeq = 1;
+const TRAIT_KEYS = ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust'];
+const MAX_NEGATIVE_DRAIN_PER_MONTH = -35;
 
-function nextHazardId(simTick, room) {
-  _hazardSeq += 1;
-  return `haz_${simTick}_${room}_${_hazardSeq}`;
-}
-
-export function computeThreatScale(state) {
-  const productBonus = Math.max(0, ((state.kpis.productQuality ?? 55) - 55) / 100) * 0.35;
-  const securityGap = ((100 - clamp(state.kpis.securityPosture ?? 60, 0, 100)) / 100) * 0.28;
-  const modBonus = state.modifiers.threatSeverityBonus || 0;
-  return clamp(0.95 + modBonus + productBonus + securityGap, 0.85, 1.5);
-}
-
-export function selectIncidentForSlot(state, data, slot) {
-  const catalog = data?.incidents || [];
-  if (catalog.length === 0) return null;
-
-  const used = new Set(state.triggeredIncidentIds);
-
-  if (slot === 'onboarding') {
-    const onboarding = catalog.find((i) => i.isOnboarding && !used.has(i.id));
-    if (onboarding) return onboarding;
-  }
-
-  const eligible = catalog.filter(
-    (inc) =>
-      !inc.isOnboarding &&
-      !used.has(inc.id) &&
-      state.month >= (inc.minMonth ?? 1) &&
-      state.month <= (inc.maxMonth ?? 12)
-  );
-
-  const pool =
-    eligible.length > 0
-      ? eligible
-      : catalog.filter((inc) => !inc.isOnboarding && !used.has(inc.id));
-
-  if (pool.length === 0) return null;
-
+function rollRangeInt(state, range) {
+  if (!Array.isArray(range) || range.length === 0) return 0;
+  const rawLo = Number(range[0] ?? 0);
+  const rawHi = Number(range[1] ?? rawLo);
+  const lo = Math.round(Math.min(rawLo, rawHi));
+  const hi = Math.round(Math.max(rawLo, rawHi));
+  if (hi <= lo) return lo;
   const r = nextFloat(state.rngState);
   state.rngState = r.nextState;
-  const idx = Math.floor(r.value * pool.length);
-  return pool[idx];
+  return Math.min(hi, Math.max(lo, lo + Math.floor(r.value * (hi - lo + 1))));
 }
 
-export function triggerIncident(state, data, incidentDef) {
-  if (!incidentDef) return [];
+function rollRangeNumber(state, range) {
+  if (!Array.isArray(range) || range.length === 0) return 0;
+  const rawLo = Number(range[0] ?? 0);
+  const rawHi = Number(range[1] ?? rawLo);
+  const lo = Math.min(rawLo, rawHi);
+  const hi = Math.max(rawLo, rawHi);
+  if (hi <= lo) return lo;
+  if (Number.isInteger(lo) && Number.isInteger(hi)) {
+    return rollRangeInt(state, [lo, hi]);
+  }
+  const r = nextFloat(state.rngState);
+  state.rngState = r.nextState;
+  return round2(lo + r.value * (hi - lo));
+}
 
-  const blueDef = incidentDef.blueOption;
-  const upgradeId = blueDef?.requiredUpgradeId || null;
-  const upgradeDef = upgradeId ? data.capexById.get(upgradeId) : null;
-  const blueUnlocked = Boolean(upgradeId && hasOwnedUpgrade(state, upgradeId));
-
-  const options = (incidentDef.options || []).map((opt) => ({
-    ...opt,
-    isBlue: false,
-    locked: false,
-  }));
-
-  if (blueDef) {
-    options.push({
-      ...blueDef,
-      isBlue: true,
-      locked: !blueUnlocked,
-      requiredUpgradeId: upgradeId,
-      requiredUpgradeName: upgradeDef?.name || upgradeId,
-    });
-
-    if (!blueUnlocked && !state.missedBlueOptions.some((m) => m.incidentId === incidentDef.id)) {
-      state.missedBlueOptions.push({
-        incidentId: incidentDef.id,
-        incidentTitle: incidentDef.title,
-        requiredUpgradeId: upgradeId,
-        upgradeName: upgradeDef?.name || upgradeId,
-        blueOptionLabel: blueDef.label,
-      });
+function sanitizeDrainPerMonth(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const key of TRAIT_KEYS) {
+    const val = raw[key];
+    if (typeof val === 'number' && Number.isFinite(val) && val !== 0) {
+      out[key] = round2(Math.max(MAX_NEGATIVE_DRAIN_PER_MONTH, val));
     }
   }
-
-  state.activeIncident = {
-    id: incidentDef.id,
-    title: incidentDef.title,
-    category: incidentDef.category,
-    severity: incidentDef.severity || 1,
-    isOnboarding: Boolean(incidentDef.isOnboarding),
-    summary: incidentDef.summary,
-    step: 'call',
-    chosenOptionId: null,
-    usedBlueOption: false,
-    blueOptionUnlocked: blueUnlocked,
-    blueOptionUpgradeId: upgradeId,
-    blueOptionUpgradeName: upgradeDef?.name || upgradeId,
-    options,
-    hazardsSpawned: 0,
-    hazardsCleared: 0,
-    hazardsExpired: 0,
-    resolutionMemo: '',
-  };
-
-  if (!state.triggeredIncidentIds.includes(incidentDef.id)) {
-    state.triggeredIncidentIds.push(incidentDef.id);
-  }
-
-  state.phase = 'incident_call';
-  state.speed = 0;
-
-  pushMemo(state, `Alert: ${incidentDef.title}`, 'bad');
-
-  return [
-    {
-      type: 'INCIDENT_TRIGGERED',
-      incidentId: incidentDef.id,
-      title: incidentDef.title,
-      category: incidentDef.category,
-      severity: incidentDef.severity || 1,
-      isOnboarding: Boolean(incidentDef.isOnboarding),
-      blueOptionUnlocked: blueUnlocked,
-    },
-  ];
+  return out;
 }
 
-export function checkScheduledIncidents(state, data) {
-  if (state.activeIncident || state.phase !== 'running') return [];
-  for (const slot of state.plannedIncidentMonths) {
-    if (slot.triggered) continue;
-    if (state.month === slot.month && state.monthProgress >= slot.triggerProgress) {
-      slot.triggered = true;
-      const incDef = selectIncidentForSlot(state, data, slot.slot);
-      if (incDef) {
-        return triggerIncident(state, data, incDef);
-      }
+function mergeDrainPerMonth(existing, incoming) {
+  const merged = {};
+  for (const key of TRAIT_KEYS) {
+    const a = typeof existing?.[key] === 'number' ? existing[key] : 0;
+    const b = typeof incoming?.[key] === 'number' ? incoming[key] : 0;
+    const sum = a + b;
+    if (sum !== 0) {
+      merged[key] = round2(Math.max(MAX_NEGATIVE_DRAIN_PER_MONTH, sum));
     }
   }
-  return [];
-}
-
-function buildActiveHazard(state, incidentId, def, isOnboarding) {
-  const threatScale = isOnboarding ? 1.0 : computeThreatScale(state);
-  const workScale = isOnboarding
-    ? 1.0
-    : clamp(0.9 + 0.34 * (threatScale - 1.0), 0.92, 1.32);
-  const drainScale = isOnboarding
-    ? 1.0
-    : clamp(0.95 + 0.28 * (threatScale - 1.0), 0.95, 1.35);
-
-  const perSec = def.perSecDrain || {};
-  return {
-    id: nextHazardId(state.simTick, def.room),
-    incidentId,
-    room: def.room,
-    title: def.title,
-    description: def.description,
-    durationSec: Math.max(12, Math.round(def.durationSec || 40)),
-    remainingSec: Math.max(12, Math.round(def.durationSec || 40)),
-    workRequired: Math.max(8, Math.round((def.workRequired || 24) * workScale)),
-    workDone: 0,
-    isPrimary: Boolean(def.isPrimary),
-    perSecDrain: {
-      cash: roundMoney((perSec.cash || 0) * drainScale),
-      productQuality: (perSec.productQuality || 0) * drainScale,
-      aiExposure: (perSec.aiExposure || 0) * drainScale,
-      securityPosture: (perSec.securityPosture || 0) * drainScale,
-      systemUptime: (perSec.systemUptime || 0) * drainScale,
-      customerTrust: (perSec.customerTrust || 0) * drainScale,
-    },
-    cascadeOnExpire: def.cascadeOnExpire
-      ? {
-          ...def.cascadeOnExpire,
-          kpiDeltas: def.cascadeOnExpire.kpiDeltas ? { ...def.cascadeOnExpire.kpiDeltas } : {},
-        }
-      : null,
-    expired: false,
-    cleared: false,
-  };
+  return merged;
 }
 
 function recordIncidentLoss(state, amount) {
@@ -199,12 +80,365 @@ function recordIncidentLoss(state, amount) {
   }
 }
 
+export function selectIncidentForQuarter(state, data, quarter) {
+  const catalog = data?.incidents || [];
+  if (catalog.length === 0) return null;
+
+  const used = new Set(state.triggeredIncidentIds || []);
+  const qPool = catalog.filter((inc) => !used.has(inc.id) && inc.quarter === quarter);
+  const pool = qPool.length > 0 ? qPool : catalog.filter((inc) => !used.has(inc.id));
+  if (pool.length === 0) return null;
+
+  const r = nextFloat(state.rngState);
+  state.rngState = r.nextState;
+  const idx = Math.min(pool.length - 1, Math.floor(r.value * pool.length));
+  return pool[idx];
+}
+
+export function buildPendingAlert(state, data, incidentDef) {
+  const blueDef = incidentDef.blueOption;
+  const upgradeId = blueDef?.requiredUpgradeId || null;
+  const upgradeDef = upgradeId ? data.capexById.get(upgradeId) : null;
+  const blueUnlocked = Boolean(upgradeId && hasOwnedUpgrade(state, upgradeId));
+
+  const standardOptions = (incidentDef.options || []).map((opt) => ({
+    ...opt,
+    isBlue: false,
+    locked: false,
+    isWorstDefault: Boolean(opt.isWorstDefault),
+  }));
+
+  const options = [...standardOptions];
+  if (blueDef) {
+    options.push({
+      ...blueDef,
+      isBlue: true,
+      locked: !blueUnlocked,
+      isWorstDefault: false,
+      requiredUpgradeId: upgradeId,
+      requiredUpgradeName: upgradeDef?.name || upgradeId,
+    });
+  }
+
+  const seq = (state.pendingAlerts?.length || 0) + (state.triggeredIncidentIds?.length || 0) + 1;
+  return cloneAlert({
+    id: `alert_${incidentDef.id}_${state.simTick}_${seq}`,
+    incidentId: incidentDef.id,
+    quarter: incidentDef.quarter || state.quarter,
+    title: incidentDef.title,
+    summary: incidentDef.summary,
+    category: incidentDef.category,
+    severity: incidentDef.severity || 1,
+    damageProfile: incidentDef.damageProfile || 'short_term',
+    remainingSec: ALERT_TIMEOUT_SEC,
+    totalSec: ALERT_TIMEOUT_SEC,
+    blueOptionUnlocked: blueUnlocked,
+    blueOptionUpgradeId: upgradeId,
+    blueOptionUpgradeName: upgradeDef?.name || upgradeId,
+    options,
+  });
+}
+
+export function queueAlert(state, data, incidentDef) {
+  if (!incidentDef) return [];
+  if (!Array.isArray(state.pendingAlerts)) state.pendingAlerts = [];
+
+  const alert = buildPendingAlert(state, data, incidentDef);
+  state.pendingAlerts.push(alert);
+
+  if (!state.triggeredIncidentIds.includes(incidentDef.id)) {
+    state.triggeredIncidentIds.push(incidentDef.id);
+  }
+
+  if (
+    alert.blueOptionUpgradeId &&
+    !alert.blueOptionUnlocked &&
+    !state.missedBlueOptions.some((m) => m.incidentId === incidentDef.id)
+  ) {
+    state.missedBlueOptions.push({
+      incidentId: incidentDef.id,
+      incidentTitle: incidentDef.title,
+      requiredUpgradeId: alert.blueOptionUpgradeId,
+      upgradeName: alert.blueOptionUpgradeName,
+      blueOptionLabel: incidentDef.blueOption?.label || '',
+    });
+  }
+
+  pushMemo(state, `◆ Alert: ${alert.title} — respond in Live Feed!`, 'bad');
+
+  return [
+    {
+      type: 'ALERT_ADDED',
+      alertId: alert.id,
+      incidentId: alert.incidentId,
+      title: alert.title,
+      category: alert.category,
+      severity: alert.severity,
+      quarter: alert.quarter,
+      blueOptionUnlocked: alert.blueOptionUnlocked,
+    },
+  ];
+}
+
+export function checkScheduledIncidents(state, data) {
+  if (state.phase !== 'running') return [];
+  const events = [];
+
+  for (const slot of state.plannedIncidentMonths || []) {
+    if (slot.triggered) continue;
+    const dueNow = state.month === slot.month && state.monthProgress >= slot.triggerProgress;
+    const missedMonth = state.month > slot.month;
+    if (dueNow || missedMonth) {
+      slot.triggered = true;
+      const quarter = slot.quarter || Math.ceil(slot.month / 3);
+      const incDef = selectIncidentForQuarter(state, data, quarter);
+      if (incDef) {
+        events.push(...queueAlert(state, data, incDef));
+      }
+    }
+  }
+
+  return events;
+}
+
+function getWorstDefaultScore(opt) {
+  const maxCost = Array.isArray(opt.costRange) ? Number(opt.costRange[1] ?? opt.costRange[0] ?? 0) : 0;
+  const totalMaxWork = (opt.roomImpacts || []).reduce(
+    (sum, imp) => sum + (Array.isArray(imp.workRange) ? Number(imp.workRange[1] ?? imp.workRange[0] ?? 0) : 0),
+    0
+  );
+  const kpiHit = Object.values(opt.immediateKpiRanges || {}).reduce((sum, rng) => {
+    const lo = Array.isArray(rng) ? Number(rng[0] ?? 0) : 0;
+    return sum + Math.max(0, -lo);
+  }, 0);
+  return maxCost / 1000 + totalMaxWork + kpiHit * 2;
+}
+
+export function pickWorstDefaultOption(alert) {
+  const options = alert?.options || [];
+  if (options.length === 0) return null;
+
+  const flagged = options.find((o) => !o.isBlue && o.isWorstDefault === true);
+  if (flagged) return flagged;
+
+  const standard = options.filter((o) => !o.isBlue);
+  const pool = standard.length > 0 ? standard : options;
+  let worst = pool[0];
+  let bestScore = getWorstDefaultScore(worst);
+  for (let i = 1; i < pool.length; i += 1) {
+    const sc = getWorstDefaultScore(pool[i]);
+    if (sc > bestScore) {
+      bestScore = sc;
+      worst = pool[i];
+    }
+  }
+  return worst;
+}
+
+function computeRoomSpeed(state, deptId, data) {
+  let total = 0;
+  for (const unit of state.staff) {
+    if (unit.targetRoom || unit.room !== deptId) continue;
+    total += getEffectiveRoomOutput(state, unit, deptId, data);
+  }
+  return round2(total);
+}
+
+export function executeIncidentOption(state, data, alert, opt, options = {}) {
+  const autoExpired = Boolean(options.autoExpired);
+
+  // 1. Deterministic cost roll from costRange [lo, hi]
+  const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
+  const rolledCost = Math.max(0, roundMoney(rollRangeInt(state, costRange)));
+  if (rolledCost > 0) {
+    state.treasury.cash -= rolledCost;
+    recordIncidentLoss(state, rolledCost);
+    state.treasury.monthActualProfit -= rolledCost;
+  }
+
+  // 2. Deterministic immediate KPI deltas from immediateKpiRanges
+  const rolledKpis = {};
+  if (opt.immediateKpiRanges && typeof opt.immediateKpiRanges === 'object') {
+    for (const key of TRAIT_KEYS) {
+      const range = opt.immediateKpiRanges[key];
+      if (Array.isArray(range) && range.length > 0) {
+        rolledKpis[key] = rollRangeNumber(state, range);
+      }
+    }
+    applyKpiDeltas(state, rolledKpis);
+  }
+
+  // 3. Apply roomImpacts as red activeEvent bars (stacking cleanly when overlapping)
+  const appliedImpacts = [];
+  for (const impact of opt.roomImpacts || []) {
+    if (!DEPARTMENTS.includes(impact.room)) continue;
+    const dept = state.departments[impact.room];
+    const work = Math.max(1, rollRangeInt(state, impact.workRange || [16, 24]));
+    const drain = sanitizeDrainPerMonth(impact.drainPerMonth);
+    const speed = computeRoomSpeed(state, impact.room, data);
+    const title = impact.title || alert.title;
+
+    if (!dept.activeEvent) {
+      dept.activeEvent = {
+        id: `evt_${alert.incidentId}_${impact.room}_${state.simTick}_${(state.incidentHistory?.length || 0) + 1}`,
+        incidentId: alert.incidentId,
+        title,
+        room: impact.room,
+        workRemaining: work,
+        workTotal: work,
+        currentSpeed: speed,
+        drainPerMonth: drain,
+        resolutionMemo: opt.resolutionMemo || `Resolved: ${title}`,
+      };
+    } else {
+      dept.activeEvent.workRemaining = round2(dept.activeEvent.workRemaining + work);
+      dept.activeEvent.workTotal = round2(dept.activeEvent.workTotal + work);
+      dept.activeEvent.drainPerMonth = mergeDrainPerMonth(dept.activeEvent.drainPerMonth, drain);
+      dept.activeEvent.currentSpeed = speed;
+      if (title && dept.activeEvent.title !== title && !dept.activeEvent.title.endsWith(' (+)')) {
+        dept.activeEvent.title = `${title} (+)`;
+      }
+      if (opt.resolutionMemo) {
+        dept.activeEvent.resolutionMemo = opt.resolutionMemo;
+      }
+    }
+
+    appliedImpacts.push({
+      room: impact.room,
+      title,
+      work,
+      drainPerMonth: { ...drain },
+    });
+  }
+
+  const roomsAffected = appliedImpacts.map((imp) => imp.room);
+  const memo = opt.resolutionMemo || `${alert.title} resolved.`;
+  const historyEntry = {
+    id: alert.incidentId,
+    alertId: alert.id,
+    title: alert.title,
+    optionId: opt.id,
+    usedBlueOption: Boolean(opt.isBlue),
+    autoExpired,
+    rolledCost,
+    rolledKpis,
+    roomsAffected,
+    memo,
+    month: state.month,
+  };
+  state.incidentHistory.push(historyEntry);
+
+  if (autoExpired) {
+    pushMemo(state, `Missed alert: ${alert.title} — worst-case impact struck!`, 'bad');
+  } else {
+    const costLabel = rolledCost > 0 ? ` (-$${Math.round(rolledCost / 1000)}k)` : '';
+    const prefix = opt.isBlue ? '✦ ' : '';
+    pushMemo(state, `${prefix}${alert.title}: ${opt.label}${costLabel}`, opt.isBlue ? 'info' : 'warn');
+  }
+
+  const events = [
+    {
+      type: 'INCIDENT_OPTION_CHOSEN',
+      alertId: alert.id,
+      incidentId: alert.incidentId,
+      optionId: opt.id,
+      usedBlueOption: Boolean(opt.isBlue),
+      autoExpired,
+      rolledCost,
+      roomsAffected,
+    },
+  ];
+
+  if (opt.isBlue) {
+    events.push({
+      type: 'BLUE_OPTION_USED',
+      incidentId: alert.incidentId,
+      upgradeId: opt.requiredUpgradeId,
+      label: opt.label,
+    });
+  }
+
+  events.push({
+    type: 'EVENT_EXECUTED',
+    alertId: alert.id,
+    incidentId: alert.incidentId,
+    title: alert.title,
+    optionId: opt.id,
+    autoExpired,
+    rolledCost,
+    rolledKpis,
+    impacts: appliedImpacts,
+  });
+
+  return { events, rolledCost, rolledKpis, impacts: appliedImpacts };
+}
+
+export function tickPendingAlerts(state, data, dt) {
+  if (state.phase !== 'running' || !Array.isArray(state.pendingAlerts) || state.pendingAlerts.length === 0) {
+    return [];
+  }
+
+  const events = [];
+  const remaining = [];
+
+  for (const alert of state.pendingAlerts) {
+    alert.remainingSec = Math.max(0, round2((alert.remainingSec ?? ALERT_TIMEOUT_SEC) - dt));
+    if (alert.remainingSec <= 0) {
+      const worstOpt = pickWorstDefaultOption(alert);
+      events.push({
+        type: 'ALERT_EXPIRED',
+        alertId: alert.id,
+        incidentId: alert.incidentId,
+        title: alert.title,
+        optionId: worstOpt?.id || null,
+      });
+      if (worstOpt) {
+        const res = executeIncidentOption(state, data, alert, worstOpt, { autoExpired: true });
+        events.push(...res.events);
+      }
+    } else {
+      remaining.push(alert);
+    }
+  }
+
+  state.pendingAlerts = remaining;
+  return events;
+}
+
+export function openAlert(state, alertId) {
+  if (state.phase !== 'running') {
+    return { ok: false, code: 'INVALID_PHASE', reason: `Cannot open alert during ${state.phase}` };
+  }
+  const alert = (state.pendingAlerts || []).find((a) => a.id === alertId);
+  if (!alert) {
+    return { ok: false, code: 'ALERT_NOT_FOUND', reason: `Alert not found: ${alertId}` };
+  }
+
+  state.preIncidentSpeed = state.speed > 0 ? state.speed : 1;
+  state.activeIncident = cloneAlert(alert);
+  state.phase = 'incident_call';
+  state.speed = 0;
+
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'ALERT_OPENED',
+        alertId: alert.id,
+        incidentId: alert.incidentId,
+        title: alert.title,
+      },
+    ],
+  };
+}
+
 export function chooseIncidentOption(state, data, optionId) {
   if (state.phase !== 'incident_call' || !state.activeIncident) {
     return { ok: false, code: 'NO_ACTIVE_CALL', reason: 'No incident call awaiting decision' };
   }
 
-  const opt = state.activeIncident.options.find((o) => o.id === optionId);
+  const active = state.activeIncident;
+  const opt = (active.options || []).find((o) => o.id === optionId);
   if (!opt) {
     return { ok: false, code: 'INVALID_OPTION', reason: `Unknown option: ${optionId}` };
   }
@@ -216,237 +450,56 @@ export function chooseIncidentOption(state, data, optionId) {
     };
   }
 
-  if (typeof opt.cashDelta === 'number' && Number.isFinite(opt.cashDelta)) {
-    state.treasury.cash += opt.cashDelta;
-    if (opt.cashDelta < 0) {
-      recordIncidentLoss(state, Math.abs(opt.cashDelta));
-      state.treasury.monthActualProfit += opt.cashDelta;
-    }
-  }
-  applyKpiDeltas(state, opt.kpiDeltas);
-
-  let spawned = 0;
-  for (const hDef of opt.hazards || []) {
-    if (!DEPARTMENTS.includes(hDef.room)) continue;
-    state.departments[hDef.room].activeHazard = buildActiveHazard(
-      state,
-      state.activeIncident.id,
-      hDef,
-      state.activeIncident.isOnboarding
-    );
-    spawned += 1;
+  if (Array.isArray(state.pendingAlerts)) {
+    state.pendingAlerts = state.pendingAlerts.filter((a) => a.id !== active.id);
   }
 
-  state.activeIncident.step = 'triage';
-  state.activeIncident.chosenOptionId = opt.id;
-  state.activeIncident.usedBlueOption = Boolean(opt.isBlue);
-  state.activeIncident.hazardsSpawned = spawned;
-  state.activeIncident.resolutionMemo = opt.resolutionMemo || `${state.activeIncident.title} contained.`;
-
-  const events = [
-    {
-      type: 'INCIDENT_OPTION_CHOSEN',
-      incidentId: state.activeIncident.id,
-      optionId: opt.id,
-      usedBlueOption: Boolean(opt.isBlue),
-      hazardsSpawned: spawned,
-    },
-  ];
-
-  if (opt.isBlue) {
-    events.push({
-      type: 'BLUE_OPTION_USED',
-      incidentId: state.activeIncident.id,
-      upgradeId: opt.requiredUpgradeId,
-      label: opt.label,
-    });
-  }
-
-  if (spawned === 0) {
-    events.push(...resolveActiveIncident(state));
-    state.phase = 'running';
-    state.speed = 1;
-  } else if (state.settings.autoResumeIncidents) {
-    state.phase = 'running';
-    state.speed = 1;
-  } else {
-    state.phase = 'tactical_pause';
-    state.speed = 0;
-  }
-
-  return { ok: true, events };
-}
-
-function resolveActiveIncident(state) {
-  if (!state.activeIncident) return [];
-  const inc = state.activeIncident;
-  const memo = inc.resolutionMemo || `${inc.title} resolved.`;
-  const tone = inc.hazardsExpired > 0 ? 'warn' : inc.usedBlueOption ? 'info' : 'good';
-
-  state.incidentHistory.push({
-    id: inc.id,
-    title: inc.title,
-    optionId: inc.chosenOptionId,
-    usedBlueOption: inc.usedBlueOption,
-    memo,
-    month: state.month,
-    hazardsExpired: inc.hazardsExpired,
-  });
-
-  pushMemo(state, memo, tone);
-
-  if (inc.isOnboarding) {
-    state.onboardingFlags.ignitionComplete = true;
-  }
+  const res = executeIncidentOption(state, data, active, opt, { autoExpired: false });
 
   state.activeIncident = null;
+  state.phase = 'running';
+  state.speed = state.preIncidentSpeed > 0 ? state.preIncidentSpeed : 1;
 
-  return [
-    {
-      type: 'INCIDENT_RESOLVED',
-      incidentId: inc.id,
-      title: inc.title,
-      usedBlueOption: inc.usedBlueOption,
-      memo,
-    },
-    { type: 'BOARD_MEMO', text: memo, tone: state.lastBoardMemo?.tone || 'healthy' },
-  ];
+  return { ok: true, events: res.events };
 }
 
-export function getActiveHazardCount(state) {
+export function getActiveEventCount(state) {
   let count = 0;
   for (const deptId of DEPARTMENTS) {
-    const hz = state.departments[deptId].activeHazard;
-    if (hz && !hz.cleared && !hz.expired) count += 1;
+    if (state.departments[deptId]?.activeEvent) count += 1;
   }
   return count;
 }
 
-export function tickHazards(state, data, dt) {
+export function tickActiveEvents(state, data, dt) {
   const events = [];
 
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
-    const hz = dept.activeHazard;
-    if (!hz || hz.cleared || hz.expired) continue;
+    const ev = dept.activeEvent;
+    if (!ev) continue;
 
-    const drainCash = (hz.perSecDrain?.cash || 0) * dt;
-    if (drainCash > 0) {
-      state.treasury.cash -= drainCash;
-      recordIncidentLoss(state, drainCash);
-      state.treasury.monthActualProfit -= drainCash;
-    }
-    applyKpiDeltas(state, {
-      productQuality: (hz.perSecDrain?.productQuality || 0) * dt,
-      aiExposure: (hz.perSecDrain?.aiExposure || 0) * dt,
-      securityPosture: (hz.perSecDrain?.securityPosture || 0) * dt,
-      systemUptime: (hz.perSecDrain?.systemUptime || 0) * dt,
-      customerTrust: (hz.perSecDrain?.customerTrust || 0) * dt,
-    });
+    const speed = computeRoomSpeed(state, deptId, data);
+    ev.currentSpeed = speed;
 
-    // Both stationary humans AND AI agents help clear active hazards
-    let roomWorkRate = 0;
-    for (const unit of state.staff) {
-      if (unit.targetRoom || unit.room !== deptId) continue;
-      roomWorkRate += getEffectiveRoomOutput(state, unit, deptId, data);
+    if (speed > 0) {
+      ev.workRemaining = Math.max(0, round2(ev.workRemaining - dt * speed));
     }
 
-    if (dept.elasticOpexActive && dept.elasticOpexId) {
-      const opex = data.opexById.get(dept.elasticOpexId);
-      const mult = opex?.effects?.hazardWorkMultiplier || 1.0;
-      roomWorkRate *= mult;
-    }
-
-    hz.workDone = clamp(hz.workDone + roomWorkRate * dt, 0, hz.workRequired);
-    hz.remainingSec = Math.max(0, Number((hz.remainingSec - dt).toFixed(2)));
-
-    if (hz.workDone >= hz.workRequired) {
-      hz.cleared = true;
-      dept.activeHazard = null;
-      if (state.activeIncident) {
-        state.activeIncident.hazardsCleared += 1;
-      }
+    if (ev.workRemaining <= 0) {
+      const eventId = ev.id;
+      const title = ev.title;
+      const memo = ev.resolutionMemo || `Resolved: ${title}`;
+      dept.activeEvent = null;
+      pushMemo(state, memo, 'good');
       events.push({
-        type: 'HAZARD_CLEARED',
+        type: 'EVENT_CLEARED',
         room: deptId,
-        hazardId: hz.id,
-        title: hz.title,
-      });
-      continue;
-    }
-
-    if (hz.remainingSec <= 0) {
-      hz.expired = true;
-      const cascade = hz.cascadeOnExpire;
-      dept.activeHazard = null;
-      if (state.activeIncident) {
-        state.activeIncident.hazardsExpired += 1;
-      }
-
-      if (cascade) {
-        if (typeof cascade.cashDelta === 'number' && Number.isFinite(cascade.cashDelta)) {
-          state.treasury.cash += cascade.cashDelta;
-          if (cascade.cashDelta < 0) {
-            recordIncidentLoss(state, Math.abs(cascade.cashDelta));
-            state.treasury.monthActualProfit += cascade.cashDelta;
-          }
-        }
-        applyKpiDeltas(state, cascade.kpiDeltas);
-
-        const targetRoom =
-          cascade.targetRoom || (cascade.type === 'spawn_ticket_flood' ? 'cx' : null);
-        if (
-          targetRoom &&
-          DEPARTMENTS.includes(targetRoom) &&
-          !state.departments[targetRoom].activeHazard
-        ) {
-          state.departments[targetRoom].activeHazard = buildActiveHazard(
-            state,
-            hz.incidentId,
-            {
-              room: targetRoom,
-              title: 'Secondary Ticket Flood',
-              description: cascade.label || 'Cascade spillover from expired hazard.',
-              durationSec: 26,
-              workRequired: 18,
-              isPrimary: false,
-              perSecDrain: {
-                cash: 250,
-                productQuality: 0,
-                aiExposure: 0,
-                securityPosture: 0,
-                systemUptime: 0,
-                customerTrust: -0.25,
-              },
-              cascadeOnExpire: {
-                type: 'kpi_hit',
-                label: 'Unanswered tickets erode Customers (-8)',
-                cashDelta: -10000,
-                kpiDeltas: { customerTrust: -8 },
-              },
-            },
-            false
-          );
-          if (state.activeIncident) {
-            state.activeIncident.hazardsSpawned += 1;
-          }
-        }
-
-        pushMemo(state, `Cascade: ${cascade.label || hz.title}`, 'bad');
-      }
-
-      events.push({
-        type: 'HAZARD_EXPIRED',
-        room: deptId,
-        hazardId: hz.id,
-        title: hz.title,
-        cascadeLabel: cascade?.label || '',
+        eventId,
+        title,
+        memo,
       });
     }
-  }
-
-  if (state.activeIncident && state.activeIncident.step === 'triage' && getActiveHazardCount(state) === 0) {
-    events.push(...resolveActiveIncident(state));
   }
 
   return events;

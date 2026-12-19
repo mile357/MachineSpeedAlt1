@@ -1,6 +1,6 @@
 /**
  * Economics, Cash Flow, Proportional Room Trait Dynamics, AI Agent Drift & Valuation
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
  */
 
 import { nextFloat } from './rng.js';
@@ -160,7 +160,7 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
   if (surgeDepts.includes('infra')) uptimeRate -= 3.0;
   if (surgeDepts.includes('cx')) trustRate -= 3.0;
 
-  // Completed upgrades & active Elastic OpEx additive buffs
+  // Completed upgrades, active Elastic OpEx additive buffs, and active room event drains
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
     for (const upgradeId of dept.capexOwned) {
@@ -181,6 +181,13 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
         uptimeRate += eff.systemUptimeMonthlyDelta || 0;
         trustRate += eff.customerTrustMonthlyDelta || 0;
       }
+    }
+    if (dept.activeEvent && dept.activeEvent.drainPerMonth) {
+      const drain = dept.activeEvent.drainPerMonth;
+      productRate += drain.productQuality || 0;
+      securityRate += drain.securityPosture || 0;
+      uptimeRate += drain.systemUptime || 0;
+      trustRate += drain.customerTrust || 0;
     }
   }
 
@@ -281,11 +288,9 @@ export function tickElasticOpexIdle(state, data, dt) {
       continue;
     }
 
-    const neededForHazard = Boolean(
-      dept.activeHazard && !dept.activeHazard.cleared && !dept.activeHazard.expired
-    );
+    const neededForEvent = Boolean(dept.activeEvent);
     const neededForSurge = surgeDepts.includes(deptId);
-    const needed = neededForHazard || neededForSurge;
+    const needed = neededForEvent || neededForSurge;
 
     if (needed) {
       dept.elasticIdleSeconds = 0;
@@ -429,7 +434,7 @@ export function classifyCioArchetype(state, valuationInfo) {
   const capexCount = DEPARTMENTS.reduce((sum, d) => sum + state.departments[d].capexOwned.length, 0);
   const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
   const blueUsed = state.incidentHistory.filter((h) => h.usedBlueOption).length;
-  const totalExpired = state.incidentHistory.reduce((sum, h) => sum + (h.hazardsExpired || 0), 0);
+  const totalExpired = state.incidentHistory.filter((h) => h.autoExpired).length;
 
   if (state.phase === 'defeat') {
     if (state.defeatReason === 'insolvency') {

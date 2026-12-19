@@ -1,6 +1,6 @@
 /**
  * Canonical GameState Constants, Factory, HR Generator, Tech Build Sync & Cloning
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
  */
 
 import { normalizeSeed, nextFloat, nextInt } from './rng.js';
@@ -11,8 +11,9 @@ export const ALL_ROOMS = [...DEPARTMENTS, ...SUPPORT_ROOMS];
 export const STAFF_ROLES = ['dev', 'sec', 'infra', 'cx', 'generalist'];
 
 export const TICK_DT = 0.1;
-export const MONTH_DURATION_SEC = 78;
-export const UPGRADE_QUARTER_WORK = 222; // 3 * 78 = 234s/quarter; 1.0x human finishes ~12s before next quarter
+export const MONTH_DURATION_SEC = 45;
+export const UPGRADE_QUARTER_WORK = 128; // ~95% of 135s quarter so 1.0x human finishes right before next quarter
+export const ALERT_TIMEOUT_SEC = 20; // simulated seconds before unanswered alert auto-triggers worst option
 export const TRAIT_SCALE_PER_MONTH = 6.0; // pts/mo per 1.0x deviation from break-even 1.0x room multiplier
 export const STARTING_CASH = 650000;
 export const OVERDRAFT_LIMIT = -50000;
@@ -26,7 +27,7 @@ export const SKILL_MIN = 0.5;
 export const SKILL_MAX = 2.0;
 export const HR_CANDIDATE_COUNT = 3;
 export const HR_REFRESH_FEE = 10000;
-export const MAX_INCIDENTS_PER_RUN = 7;
+export const MAX_INCIDENTS_PER_RUN = 11;
 export const MAX_MEMO_LOG = 20;
 
 export function createEmptyQuarterSpend() {
@@ -373,31 +374,62 @@ export function syncHumanDeploySlots(state, getEffectiveOutput = null) {
 
 export function planIncidentSchedule(rngState) {
   let s = rngState >>> 0;
-  const pickProgress = (lo, hi) => {
+  const pickFloat = (lo, hi) => {
     const r = nextFloat(s);
     s = r.nextState;
     return Number((lo + r.value * (hi - lo)).toFixed(3));
   };
-  const q4CountRoll = nextFloat(s);
-  s = q4CountRoll.nextState;
-  const includeLateQ4 = q4CountRoll.value >= 0.45;
+  const pickInt = (lo, hi) => {
+    const r = nextInt(s, lo, hi);
+    s = r.nextState;
+    return r.value;
+  };
 
-  const schedule = [
-    { month: 2, triggerProgress: 0.38, slot: 'onboarding', triggered: false },
-    { month: 4, triggerProgress: pickProgress(0.42, 0.58), slot: 'q2_a', triggered: false },
-    { month: 6, triggerProgress: pickProgress(0.28, 0.46), slot: 'q2_b', triggered: false },
-    { month: 7, triggerProgress: pickProgress(0.50, 0.68), slot: 'q3_a', triggered: false },
-    { month: 9, triggerProgress: pickProgress(0.28, 0.46), slot: 'q3_b', triggered: false },
-    { month: 10, triggerProgress: pickProgress(0.45, 0.65), slot: 'q4_a', triggered: false },
-  ];
-  if (includeLateQ4) {
-    schedule.push({
-      month: 12,
-      triggerProgress: pickProgress(0.22, 0.40),
-      slot: 'q4_b',
-      triggered: false,
-    });
+  const quarterRanges = {
+    1: [1, 2],
+    2: [2, 3],
+    3: [2, 3],
+    4: [1, 3],
+  };
+
+  const schedule = [];
+  const usedKeys = new Set();
+
+  for (let quarter = 1; quarter <= 4; quarter += 1) {
+    const [minCount, maxCount] = quarterRanges[quarter];
+    const count = pickInt(minCount, maxCount);
+    const monthsPool = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, quarter * 3];
+
+    // Pick distinct months within the quarter cleanly
+    const chosenMonths = [];
+    const pool = monthsPool.slice();
+    while (chosenMonths.length < count && pool.length > 0) {
+      const idx = pickInt(0, pool.length - 1);
+      chosenMonths.push(pool.splice(idx, 1)[0]);
+    }
+    chosenMonths.sort((a, b) => a - b);
+
+    for (const month of chosenMonths) {
+      const lo = month === 1 ? 0.35 : 0.18;
+      let progress = pickFloat(lo, 0.82);
+      let key = `${month}:${progress}`;
+      let guard = 0;
+      while (usedKeys.has(key) && guard < 10) {
+        progress = Number(clamp(progress + 0.07, 0.18, 0.82).toFixed(3));
+        key = `${month}:${progress}`;
+        guard += 1;
+      }
+      usedKeys.add(key);
+      schedule.push({
+        quarter,
+        month,
+        triggerProgress: progress,
+        triggered: false,
+      });
+    }
   }
+
+  schedule.sort((a, b) => a.month - b.month || a.triggerProgress - b.triggerProgress);
   return { schedule, rngState: s };
 }
 
@@ -429,6 +461,7 @@ export function createInitialState(rawData, options = {}) {
       elasticOpexActive: false,
       elasticIdleSeconds: 0,
       idleWarning: false,
+      activeEvent: null,
       activeHazard: null,
     };
   }
@@ -611,6 +644,8 @@ export function createInitialState(rawData, options = {}) {
 
     triggeredIncidentIds: [],
     plannedIncidentMonths: planned.schedule,
+    pendingAlerts: [],
+    preIncidentSpeed: 1,
     activeIncident: null,
     incidentHistory: [],
     memoLog: [],
@@ -639,6 +674,45 @@ export function createInitialState(rawData, options = {}) {
   return state;
 }
 
+export function cloneActiveEvent(ev) {
+  if (!ev) return null;
+  return {
+    ...ev,
+    drainPerMonth: ev.drainPerMonth ? { ...ev.drainPerMonth } : {},
+  };
+}
+
+function cloneIncidentOption(o) {
+  const clonedImmediate = {};
+  if (o.immediateKpiRanges && typeof o.immediateKpiRanges === 'object') {
+    for (const [k, range] of Object.entries(o.immediateKpiRanges)) {
+      clonedImmediate[k] = Array.isArray(range) ? range.slice() : range;
+    }
+  }
+  return {
+    ...o,
+    costRange: Array.isArray(o.costRange) ? o.costRange.slice() : undefined,
+    affectedTraits: Array.isArray(o.affectedTraits) ? o.affectedTraits.slice() : undefined,
+    immediateKpiRanges: o.immediateKpiRanges ? clonedImmediate : undefined,
+    roomImpacts: Array.isArray(o.roomImpacts)
+      ? o.roomImpacts.map((imp) => ({
+          ...imp,
+          workRange: Array.isArray(imp.workRange) ? imp.workRange.slice() : undefined,
+          drainPerMonth: imp.drainPerMonth ? { ...imp.drainPerMonth } : {},
+        }))
+      : [],
+    kpiDeltas: o.kpiDeltas ? { ...o.kpiDeltas } : undefined,
+  };
+}
+
+export function cloneAlert(alert) {
+  if (!alert) return null;
+  return {
+    ...alert,
+    options: Array.isArray(alert.options) ? alert.options.map(cloneIncidentOption) : [],
+  };
+}
+
 function cloneHazard(hazard) {
   if (!hazard) return null;
   return {
@@ -663,6 +737,7 @@ export function cloneState(state) {
       ...d,
       capexOwned: d.capexOwned.slice(),
       deployments: (d.deployments || []).map((dep) => ({ ...dep })),
+      activeEvent: cloneActiveEvent(d.activeEvent),
       activeHazard: cloneHazard(d.activeHazard),
     };
   }
@@ -715,28 +790,13 @@ export function cloneState(state) {
     })),
     triggeredIncidentIds: state.triggeredIncidentIds.slice(),
     plannedIncidentMonths: state.plannedIncidentMonths.map((p) => ({ ...p })),
-    activeIncident: state.activeIncident
-      ? {
-          ...state.activeIncident,
-          options: state.activeIncident.options.map((o) => ({
-            ...o,
-            kpiDeltas: o.kpiDeltas ? { ...o.kpiDeltas } : {},
-            hazards: (o.hazards || []).map((hz) => ({
-              ...hz,
-              perSecDrain: { ...(hz.perSecDrain || {}) },
-              cascadeOnExpire: hz.cascadeOnExpire
-                ? {
-                    ...hz.cascadeOnExpire,
-                    kpiDeltas: hz.cascadeOnExpire.kpiDeltas
-                      ? { ...hz.cascadeOnExpire.kpiDeltas }
-                      : {},
-                  }
-                : null,
-            })),
-          })),
-        }
-      : null,
-    incidentHistory: state.incidentHistory.map((h) => ({ ...h })),
+    pendingAlerts: (state.pendingAlerts || []).map(cloneAlert),
+    activeIncident: cloneAlert(state.activeIncident),
+    incidentHistory: state.incidentHistory.map((h) => ({
+      ...h,
+      rolledKpis: h.rolledKpis ? { ...h.rolledKpis } : undefined,
+      roomsAffected: Array.isArray(h.roomsAffected) ? h.roomsAffected.slice() : undefined,
+    })),
     memoLog: (state.memoLog || []).map((m) => ({ ...m })),
     lastBoardMemo: state.lastBoardMemo ? { ...state.lastBoardMemo } : null,
     missedBlueOptions: state.missedBlueOptions.map((m) => ({ ...m })),

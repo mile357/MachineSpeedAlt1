@@ -395,12 +395,13 @@ button:focus-visible,
   cursor: pointer;
 }
 
-.svg-hazard-btn {
+.svg-event-bar {
   cursor: pointer;
 }
 
-.svg-hazard-btn:hover .svg-hazard-bg {
-  fill: #FEF2F2;
+.svg-event-bar:hover .svg-event-frame {
+  stroke: #991B1B;
+  stroke-width: 2.5;
 }
 
 /* Subtle Living Building Animations (respecting reduced-motion) */
@@ -449,9 +450,6 @@ button:focus-visible,
   :root:not([data-reduce-motion="true"]) .anim-stride-b {
     animation: strideB 0.36s steps(2, start) infinite;
   }
-  :root:not([data-reduce-motion="true"]) .anim-flame {
-    animation: flameFlicker 0.45s steps(2, start) infinite;
-  }
 }
 
 @keyframes radarSweep {
@@ -466,10 +464,6 @@ button:focus-visible,
 @keyframes strideB {
   0% { transform: translateY(-2px); }
   50% { transform: translateY(0); }
-}
-@keyframes flameFlicker {
-  0% { opacity: 1; }
-  50% { opacity: 0.55; }
 }
 
 @keyframes ledBlink {
@@ -805,9 +799,78 @@ button:focus-visible,
 .wf-sub { font-size: 9.5px; font-weight: 700; color: var(--ink-muted); }
 .wf-pill.is-risk .wf-sub { color: var(--crimson); }
 
-/* Board Memo Ticker */
-.memo-card { flex: 1; min-height: 82px; overflow: hidden; }
-.memo-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; flex: 1; }
+/* Live Office Feed (Red Alerts + Board Memo Ticker) */
+.memo-card { flex: 1; min-height: 92px; overflow: hidden; }
+.feed-body { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; min-height: 0; flex: 1; }
+.alerts-list { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.alert-count-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--crimson-bg);
+  color: var(--crimson);
+  border: 1px solid var(--crimson-border);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.alert-feed-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1.5px solid var(--crimson-border);
+  border-left: 3.5px solid var(--crimson);
+  background: var(--crimson-bg);
+  color: var(--crimson);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+}
+.alert-feed-item:hover {
+  border-color: var(--crimson);
+  filter: brightness(0.97);
+}
+.alert-feed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+.alert-feed-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--crimson);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.alert-feed-time {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--crimson);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.alert-feed-bar-svg {
+  width: 100%;
+  height: 4px;
+  display: block;
+}
+.alert-feed-bar-bg {
+  fill: var(--crimson-border);
+  opacity: 0.45;
+}
+.alert-feed-bar-fill {
+  fill: var(--crimson);
+}
+.memo-list { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
 .memo-item {
   font-size: 11px;
   font-weight: 600;
@@ -1087,7 +1150,9 @@ button:focus-visible,
 .option-tag { font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: var(--radius-pill); background: var(--bg-surface-alt); color: var(--ink-secondary); }
 .option-card.is-blue .option-tag { background: var(--cobalt); color: #FFFFFF; }
 .option-desc { font-size: 12px; color: var(--ink-secondary); }
+.option-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
 .option-effects { font-size: 11px; font-weight: 700; color: var(--ink-muted); }
+.option-hint { font-size: 11px; font-weight: 600; color: var(--ink-muted); text-align: center; }
 
 /* Quarterly Initiatives */
 .initiatives-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

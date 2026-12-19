@@ -3,6 +3,12 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Gameplay Refinements Iteration 2 (2026-12-19 — Live Office Feed Incident Redesign)**:
+> 1. **Faster Pacing**: `MONTH_DURATION_SEC = 45` (`135s`/quarter, ~9 min active play at `1×`) and `UPGRADE_QUARTER_WORK = 128` (~95% of a quarter so a `1.0×` Human still finishes right before the next quarter).
+> 2. **Live Office Feed Red Alerts (`20s` Timeout)**: `1–3` quarter-specific incidents trigger per quarter without pausing the simulation, appearing as compact red alert items at the top of the Live Office Feed with a `20s` countdown bar. Ignoring an alert for `20s` automatically executes the `isWorstDefault: true` option.
+> 3. **Ambiguous Response Modal**: Clicking an alert (`OPEN_ALERT`) pauses at `preIncidentSpeed` and presents realistic, ambiguous options with **cost ranges** (`costRange`), **affected traits**, and **damage profile** (`short_term` / `long_term` / `both`). Choosing an option rolls deterministic values within those ranges, spawns room `activeEvent` bars, and resumes directly into `'running'` (no tactical pause step).
+> 4. **Red Active-Event Countdown Bars**: Each affected room displays a red countdown bar (`workRemaining / workTotal`) stacked above any blue upgrade bar; active events drain `drainPerMonth` directly into `state.kpiRates` until cleared by Humans/AI Agents in that room.
+>
 > **Gameplay Refinements Iteration 1 (2026-12-18)**: Simplified and made core mechanics transparent and immediately intuitive:
 > 1. **Pre-Q1 Kickoff + Quarterly Review Upgrade Planning**: Replaced random Quarterly Initiatives with a **Pre-Q1 Kickoff** (quick guided walkthrough + team hiring + initial room upgrade picks) and **Quarterly Board Reviews** (Q1/Q2/Q3) where upgrades are exclusively selected for each room. Upgrades build at a rate equal to the combined **Human** multiplier in the room (`1.0×` finishes right before next quarter; `1.2× + 0.8× = 2.0×` finishes twice as fast; AI Agents do **not** contribute to upgrade build speed). Unfinished upgrades continue into the next quarter.
 > 2. **Quarterly Status Report Slide**: Pops up at each Quarterly Review showing current tracking/status, an explicit breakdown of how room scores drive profit, and a **past-quarter budget breakdown** (Revenue, People/HR, Tech/CapEx, AI Bots, Incident Losses).
@@ -41,7 +47,7 @@
   - `public/assets/building_dark.png` (Dark Slate evening office)
   - Regenerated deterministically via `python3 scripts/generate_building_art.py` (pure Python 3 stdlib `zlib`+`struct`, zero pip deps).
 - **Unified Pixel-Art Avatars**: **HR Hiring Desk**, **In-Room Office Sprites**, and the **In-Room Profile Summary Card** share one deterministic code-drawn shaded pixel-art avatar renderer (`renderUnitAvatarSvg`).
-- **Bottom-of-Room Upgrade Progress Bar**: When an operating room is building an upgrade, a crisp progress bar appears along the bottom edge of the room displaying upgrade name, `%`, and live Human build speed (e.g., `🔧 Auto Tests · 48% (1.5×)` or `⚠ Auto Tests · Needs Human`).
+- **Bottom-of-Room Upgrade & Active Event Bars**: When an operating room is building an upgrade, a blue progress bar appears along the bottom edge (`🔧 Auto Tests · 48% (1.5×)` or `⚠ Auto Tests · Needs Human`). When a room has an `activeEvent`, a crimson countdown bar (`◆ <title>`) sits at the bottom slot (or directly above the blue upgrade bar if both are active), draining `drainPerMonth` until cleared by room staff.
 - **In-Room Profile Summary Card**: Clicking a person or AI bot opens a compact Profile Summary Card anchored inside their current room with `+0.XX×` skill growth badges and hover-synced room highlights.
 
 ---
@@ -80,8 +86,9 @@ type SpeedSetting = 0 | 1 | 2;
 
 ### 2.2 Fixed Constants
 - `TICK_DT = 0.1` seconds (10 fixed logical ticks per simulated second).
-- `MONTH_DURATION_SEC = 78` seconds at `1×` (1 quarter = `234s`; 12 months = `936s` active play + paused reviews/calls ≈ `18–20` min run).
-- `UPGRADE_QUARTER_WORK = 222` work-seconds (at `1.0×` combined human multiplier, an upgrade finishes ~12s before the next quarter begins; at `2.0×`, finishes in `111s`).
+- `MONTH_DURATION_SEC = 45` seconds at `1×` (1 quarter = `135s`; 12 months = `540s` active play + paused reviews/calls ≈ `11–13` min run).
+- `UPGRADE_QUARTER_WORK = 128` work-seconds (at `1.0×` combined human multiplier, an upgrade finishes ~7s before the next quarter begins; at `2.0×`, finishes in `64s`).
+- `ALERT_TIMEOUT_SEC = 20` simulated seconds before an unanswered Live Office Feed red alert auto-triggers its `isWorstDefault: true` option.
 - `TRAIT_SCALE_PER_MONTH = 6.0` trait points/month per `1.0×` deviation from break-even `1.0×` room multiplier.
 - `STARTING_CASH = 650000` (USD).
 - `OVERDRAFT_LIMIT = -50000` (`cash < -50000` triggers immediate Insolvency defeat).
@@ -93,15 +100,16 @@ type SpeedSetting = 0 | 1 | 2;
 - `SKILL_MIN = 0.5`, `SKILL_MAX = 2.0`.
 - `HR_CANDIDATE_COUNT = 3`.
 - `HR_REFRESH_FEE = 10000`.
-- `MAX_INCIDENTS_PER_RUN = 7` (1 Month-2 onboarding + 2 in Q2 + 2 in Q3 + 1–2 in Q4).
+- `INCIDENTS_PER_QUARTER_RANGE = [1, 3]` (deterministic seeded schedule; Q1: 1–2, Q2: 2–3, Q3: 2–3, Q4: 1–3; typically `7–10` incidents per run from the 16-incident quarter-matched pool).
 
 ### 2.3 Canonical `GameState` Shape (JSON-Serializable)
 ```js
 {
   seed: 20260401,
   rngState: 20260401,
-  phase: 'title',                   // 'title' | 'kickoff' | 'running' | 'incident_call' | 'tactical_pause' | 'quarterly_review' | 'victory' | 'defeat'
+  phase: 'title',                   // 'title' | 'kickoff' | 'running' | 'incident_call' | 'quarterly_review' | 'victory' | 'defeat' ('tactical_pause' unused in Iteration 2)
   speed: 0,                         // 0 = paused, 1 = 1x, 2 = 2x
+  preIncidentSpeed: 1,              // saved speed when player opens an alert from the Live Office Feed
   elapsedSec: 0,
   month: 1,                         // integer 1..12
   monthProgress: 0,                 // float 0.0..1.0
@@ -223,9 +231,17 @@ type SpeedSetting = 0 | 1 | 2;
   reviewPickedRooms: [],            // Dept IDs that already selected an upgrade in the current kickoff/review
 
   triggeredIncidentIds: [],
-  plannedIncidentMonths: [],
-  activeIncident: null,
-  incidentHistory: [],
+  plannedIncidentMonths: [],        // scheduled slots { quarter, month, triggerProgress, triggered }
+  pendingAlerts: [                  // unanswered Live Office Feed red alerts (20s countdown)
+    // {
+    //   id, incidentId, quarter, title, summary, category, severity, damageProfile,
+    //   remainingSec, totalSec,
+    //   blueOptionUnlocked, blueOptionUpgradeId, blueOptionUpgradeName,
+    //   options: [/* 2 standard options + blueOption with isBlue/locked */]
+    // }
+  ],
+  activeIncident: null,             // non-null while player has opened an alert modal ('incident_call')
+  incidentHistory: [],              // { id, title, optionId, usedBlueOption, autoExpired, rolledCost, memo, month }
   memoLog: [],
   lastBoardMemo: null,
   missedBlueOptions: [],
@@ -257,7 +273,7 @@ type SpeedSetting = 0 | 1 | 2;
       name: 'Company SSO & App MFA',
       shortName: 'SSO & MFA',
       progressSec: 64.2,            // work-seconds completed
-      totalSec: 222,                // UPGRADE_QUARTER_WORK (finishes right before next quarter at 1.0x)
+      totalSec: 128,                // UPGRADE_QUARTER_WORK (finishes right before next quarter at 1.0x)
       currentSpeed: 1.5,            // combined Human multiplier in this room
       status: 'deploying' | 'paused',
       pausedReason: null | 'needs_human'
@@ -268,7 +284,8 @@ type SpeedSetting = 0 | 1 | 2;
   elasticOpexActive: false,
   elasticIdleSeconds: 0,
   idleWarning: false,
-  activeHazard: null
+  activeEvent: null,                // { id, incidentId, title, room, workRemaining, workTotal, currentSpeed, drainPerMonth, resolutionMemo }
+  activeHazard: null                // retained as null (replaced by activeEvent in Iteration 2)
 }
 ```
 
@@ -279,7 +296,7 @@ type SpeedSetting = 0 | 1 | 2;
   - `buildSpeed = Sum(getEffectiveRoomOutput(human, deptId))`
   - **AI Agents (`kind === 'agent'`) NEVER contribute to upgrade build speed.**
   - If `buildSpeed <= 0`, the upgrade pauses (`status: 'paused', pausedReason: 'needs_human'`).
-  - Otherwise `progressSec += dt * buildSpeed`. At `1.0×`, `222` work-seconds finishes right before the `234s` quarter boundary; at `1.2× + 0.8× = 2.0×`, it finishes in `111s`!
+  - Otherwise `progressSec += dt * buildSpeed`. At `1.0×`, `128` work-seconds finishes right before the `135s` quarter boundary; at `1.2× + 0.8× = 2.0×`, it finishes in `64s`!
 - When `progressSec >= totalSec`, the upgrade moves into `capexOwned`, permanently applies its passive buffs & unlocks its `✦ Blue Option`, and logs a memo.
 
 ---
@@ -311,6 +328,7 @@ ActiveHazardDrain   = Sum(activeHazards.perSecDrain.cash)
     - Seasonal surge pressure (`-3.0/mo` on `surgeDepartments` during surge months)
     - AI Agent Security drag: each active AI Agent subtracts `agent.aiRiskPerMonth` from `kpiRates.securityPosture`
     - Uptime-to-Trust bleed: if `systemUptime < 80`, subtracts `(80 - systemUptime) * 0.12` from `kpiRates.customerTrust`
+    - Active Event drain: when `dept.activeEvent` is non-null, adds each `activeEvent.drainPerMonth[trait]` directly into `kpiRates[trait]` (merged overlapping drains clamped to `>= -35/mo` per trait)
 - **Human Skill Growth**: Every month, each human working inside an operating room gains `+0.05` (scaled by `dt / monthDurationSec`) to `human.skills[room]`, clamped to `[0.5, 2.0]`.
 - **Quarterly AI Agent Skill Drift** (at start of Q2, Q3, Q4 — months `4, 7, 10`):
   - Deterministic PRNG swing in `[driftMin, driftMax]` (min magnitude `0.05`), clamped to `[0.5, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
@@ -333,8 +351,9 @@ Pure, zero-DOM ES module.
 
 ```js
 export const TICK_DT = 0.1;
-export const MONTH_DURATION_SEC = 78;
-export const UPGRADE_QUARTER_WORK = 222;
+export const MONTH_DURATION_SEC = 45;
+export const UPGRADE_QUARTER_WORK = 128;
+export const ALERT_TIMEOUT_SEC = 20;
 export const OVERDRAFT_LIMIT = -50000;
 
 export function createGame(data, options = {})
@@ -356,7 +375,8 @@ export function getRunSummary(state)
 - `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — During `'kickoff'`, places bot immediately in `targetRoom`; otherwise rolls out of `'ai_lab'`.
 - `{ type: 'DECOMMISSION_AGENT', agentId: string }`
 - `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — During `'kickoff'`, moves immediately so room multipliers preview live; otherwise walks via hallway.
-- `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }`
+- `{ type: 'OPEN_ALERT', alertId: string }` — Valid during `'running'` when `alertId` exists in `state.pendingAlerts`. Saves `preIncidentSpeed`, sets `state.activeIncident = { ...alert }`, transitions to `'incident_call'` at `speed: 0`, and emits `ALERT_OPENED`.
+- `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }` — Valid during `'incident_call'`. Removes the matching alert from `pendingAlerts`, rolls deterministic cost (`costRange`), immediate KPI deltas (`immediateKpiRanges`), and room work (`workRange`), creates/stacks `departments[room].activeEvent`, clears `activeIncident`, and resumes straight into `'running'` at `preIncidentSpeed || 1`.
 - `{ type: 'DEPLOY_AND_RESUME', speed?: 1 | 2 }`
 - `{ type: 'SET_SETTING', key: 'autoResumeIncidents', value: boolean }`
 - `{ type: 'RESTART', seed?: number }`
@@ -368,6 +388,7 @@ export function getRunSummary(state)
 - `'CANDIDATE_HIRED'`, `'CANDIDATES_REFRESHED'`, `'STAFF_HIRED'`
 - `'AGENT_DEPLOYED'`, `'AGENT_DECOMMISSIONED'`, `'AGENT_DRIFTED'`
 - `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`
+- `'ALERT_ADDED'`, `'ALERT_OPENED'`, `'ALERT_EXPIRED'`, `'EVENT_EXECUTED'`, `'EVENT_CLEARED'`
 - `'INCIDENT_TRIGGERED'`, `'INCIDENT_OPTION_CHOSEN'`, `'BLUE_OPTION_USED'`, `'HAZARD_CLEARED'`, `'HAZARD_EXPIRED'`, `'INCIDENT_RESOLVED'`
 - `'MONTH_ADVANCED'`, `'QUARTERLY_REVIEW_STARTED'`, `'BOARD_MEMO'`
 - `'OVERDRAFT_WARNING'`, `'VICTORY'`, `'DEFEAT'`, `'ACTION_REJECTED'`
@@ -376,11 +397,21 @@ export function getRunSummary(state)
 
 ## 5. Data Pack JSON Schemas (`public/src/data/*.json`)
 
-- **`fiscalCalendar.json`**: 12 months (`1..12`), 4 quarters (`1..4`) with `targetProfit` matching sum of constituent months.
-- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]` (e.g., `capex_sec_phish_keys` requires `sec_sso_mfa`). Each upgrade uses `deploySeconds: 222` (`UPGRADE_QUARTER_WORK`) and specifies monthly trait deltas (`productQualityMonthlyDelta`, `securityPostureMonthlyDelta`, `systemUptimeMonthlyDelta`, `customerTrustMonthlyDelta`, `devRevenueMultiplierDelta`). All 8 `✦ Blue Option` IDs referenced by `incidents.json` live in `capex`.
+- **`fiscalCalendar.json`**: 12 months (`1..12`), `monthDurationSec: 45`, 4 quarters (`1..4`) with `targetProfit` matching sum of constituent months.
+- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]` (e.g., `capex_sec_phish_keys` requires `sec_sso_mfa`). Each upgrade uses `deploySeconds: 128` (`UPGRADE_QUARTER_WORK`) and specifies monthly trait deltas (`productQualityMonthlyDelta`, `securityPostureMonthlyDelta`, `systemUptimeMonthlyDelta`, `customerTrustMonthlyDelta`, `devRevenueMultiplierDelta`). All `✦ Blue Option` IDs referenced by `incidents.json` live in `capex`.
 - **`agents.json`**: 4 AI Agent models with `setupCost`, `monthlyCompute`, `baseSkill`, `aiRiskPerMonth` (Security Defense drag), `driftMin`, `driftMax`.
 - **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, matched `portraitPools.female` / `portraitPools.male`).
-- **`incidents.json`**: 12 crafted incidents; every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`.
+- **`incidents.json`** (`version: 2`): **16 quarter-specific incidents** (exact `4` per quarter Q1..Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
+  - `id`, `title`, `category`, `severity` (`1..3`), `isOnboarding` (boolean), `quarter` (`1..4`), `minMonth`/`maxMonth` (matching quarter: Q1 `1–3`, Q2 `4–6`, Q3 `7–9`, Q4 `10–12`), `damageProfile` (`'short_term' | 'long_term' | 'both'`), `summary`.
+  - `options`: exact `2` standard options (exact `1` with `isWorstDefault: true`, executed if unanswered after `20s`), plus `blueOption` (`isWorstDefault: false`, `requiredUpgradeId`).
+  - Each option (and `blueOption`) defines:
+    - `id`, `label`, `description` (realistic & slightly ambiguous; no exact seconds or exact numbers)
+    - `isWorstDefault` (boolean), `damageProfile` (`'short_term' | 'long_term' | 'both'`)
+    - `costRange`: `[minCost, maxCost]` (non-negative USD integers)
+    - `affectedTraits`: `1..4` keys from `['productQuality', 'securityPosture', 'systemUptime', 'customerTrust']`
+    - `immediateKpiRanges`: map of trait key → `[minDelta, maxDelta]` (may be `{}`)
+    - `roomImpacts`: `1..3` objects `{ room: DepartmentId, title: string, workRange: [minWork, maxWork], drainPerMonth: { [trait]?: negNum } }`
+    - `resolutionMemo`: string
 
 ---
 
@@ -391,3 +422,7 @@ export function getRunSummary(state)
   - Unified all 4 operating rooms to higher-is-better `0–100` traits (`Product`, `Security`, `Uptime`, `Customers`) driven proportionally around `1.0×` room multiplier, with exact live rates displayed in the sidebar.
   - Tied upgrade selection exclusively to **Pre-Q1 Kickoff** (with guided walkthrough + initial hiring) and **Quarterly Board Reviews** (replacing random Strategic Initiatives), with a **Quarterly Status Report** slide detailing profit drivers and past-quarter budget breakdown.
   - Made upgrade build progress scale directly with **Human** room multipliers (`1.0×` ≈ 1 quarter, AI Agents excluded from build speed) displayed on a bottom-of-room progress bar, and simplified room tech trees into a **Master Upgrade List** gated only by genuine technical prerequisites.
+- **2026-12-19 (Gameplay Refinements Iteration 2 — Live Office Feed Incident Redesign)**:
+  - Tuned pacing to `45s`/month (`135s`/quarter) and `UPGRADE_QUARTER_WORK = 128` work-seconds.
+  - Replaced blocking incident popups and Tactical Pause with non-blocking `20s` Live Office Feed red alerts (`pendingAlerts`), auto-triggering `isWorstDefault: true` on expiry, plus ambiguous response choices (`costRange`, `affectedTraits`, `damageProfile`) that spawn room-level red `activeEvent` countdown bars draining `kpiRates` until cleared.
+  - Expanded `incidents.json` to 16 quarter-matched incidents (`4`/quarter) where all Q1 Blue Options reference root upgrades (`requires: []`).

@@ -11,7 +11,7 @@
       "shortName": "Auto Tests",
       "capexCost": 55000,
       "monthlyUpkeep": 1500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Catches buggy pet releases before launch.",
       "description": "Fast automated smoke checks improve product quality and keep releases from crashing customer apps.",
       "effects": {
@@ -33,7 +33,7 @@
       "shortName": "Safe Prompts",
       "capexCost": 65000,
       "monthlyUpkeep": 2000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Keeps virtual pets charming, safe, and on-topic.",
       "description": "Pre-vetted system prompts boost pet polish and trim embarrassing hallucination drift.",
       "effects": {
@@ -55,7 +55,7 @@
       "shortName": "Signed CI/CD",
       "capexCost": 135000,
       "monthlyUpkeep": 3000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Blocks poisoned third-party pet packages.",
       "description": "Cryptographic build provenance stops tampered SDKs from reaching prod. Requires Automated Pet Tests.",
       "effects": {
@@ -77,7 +77,7 @@
       "shortName": "Eval Harness",
       "capexCost": 125000,
       "monthlyUpkeep": 3000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Auto-tests pets for rogue behavior.",
       "description": "Automated red-prompt checks keep virtual pets from going rogue on release day. Requires Safe Prompt Library.",
       "effects": {
@@ -99,7 +99,7 @@
       "shortName": "Tiny Pet LLM",
       "capexCost": 190000,
       "monthlyUpkeep": 4000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Faster, safer, and boosts profit margin.",
       "description": "Your own compact fine-tune delights fans and lifts revenue margin. Requires AI Eval & Guardrail Harness.",
       "effects": {
@@ -121,7 +121,7 @@
       "shortName": "SSO & MFA",
       "capexCost": 50000,
       "monthlyUpkeep": 1500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Ends shared passwords across the team.",
       "description": "Central sign-on locks down admin dashboards and slashes simple account takeovers.",
       "effects": {
@@ -143,7 +143,7 @@
       "shortName": "EDR Alerts",
       "capexCost": 65000,
       "monthlyUpkeep": 2000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Spots sketchy scripts on laptops fast.",
       "description": "Real-time laptop telemetry catches attackers before they move sideways.",
       "effects": {
@@ -165,7 +165,7 @@
       "shortName": "Zero Trust",
       "capexCost": 165000,
       "monthlyUpkeep": 3500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Traps breaches inside a single room.",
       "description": "Microsegmentation walls staging off from production billing.",
       "effects": {
@@ -187,7 +187,7 @@
       "shortName": "FIDO2 Keys",
       "capexCost": 120000,
       "monthlyUpkeep": 2500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Blocks spoofed CFO wires & OAuth lures.",
       "description": "Phishing-resistant hardware keys make fake login portals harmless. Requires Company SSO & App MFA.",
       "effects": {
@@ -209,7 +209,7 @@
       "shortName": "Auto Playbooks",
       "capexCost": 185000,
       "monthlyUpkeep": 4000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Auto-freezes rogue logins in seconds.",
       "description": "Automated SOAR rules crush lateral spread while you sip espresso. Requires 24/7 Endpoint Alerts.",
       "effects": {
@@ -231,7 +231,7 @@
       "shortName": "Auto-Scale",
       "capexCost": 60000,
       "monthlyUpkeep": 2000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Adds puppy servers automatically on spikes.",
       "description": "Keeps viral signups flowing without manual midnight restarts.",
       "effects": {
@@ -253,7 +253,7 @@
       "shortName": "Uptime Radars",
       "capexCost": 50000,
       "monthlyUpkeep": 1500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Spots slow servers before users notice.",
       "description": "Unified alerts catch memory leaks long before a 503 outage hits.",
       "effects": {
@@ -275,7 +275,7 @@
       "shortName": "Anycast WAF",
       "capexCost": 145000,
       "monthlyUpkeep": 3500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Drops botnet traffic before your GPUs.",
       "description": "Global anycast scrubbing stops scrapers and extortion floods cold.",
       "effects": {
@@ -297,7 +297,7 @@
       "shortName": "Immutable Vault",
       "capexCost": 175000,
       "monthlyUpkeep": 4000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Tell ransomware gangs to kick rocks.",
       "description": "Air-gapped read-only snapshots let you recover cleanly for $0.",
       "effects": {
@@ -319,7 +319,7 @@
       "shortName": "Multi-Region",
       "capexCost": 200000,
       "monthlyUpkeep": 4500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Survives an entire cloud-zone outage.",
       "description": "Live-live failover keeps holiday adoption checkout humming at 99.99%. Requires Smart Auto-Scaling.",
       "effects": {
@@ -341,7 +341,7 @@
       "shortName": "Pet Guides",
       "capexCost": 45000,
       "monthlyUpkeep": 1000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Answers common pet questions automatically.",
       "description": "Friendly interactive guides deflect routine ticket volume every day.",
       "effects": {
@@ -363,7 +363,7 @@
       "shortName": "Triage Macros",
       "capexCost": 55000,
       "monthlyUpkeep": 1500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Cuts angry-owner reply times in half.",
       "description": "One-tap resolution kits turn grumpy customers into loyal advocates.",
       "effects": {
@@ -385,7 +385,7 @@
       "shortName": "Status Hub",
       "capexCost": 110000,
       "monthlyUpkeep": 2500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Transparent updates keep customers calm.",
       "description": "Instant outage status pages prevent panic cancellations mid-crisis.",
       "effects": {
@@ -407,7 +407,7 @@
       "shortName": "Trust Center",
       "capexCost": 135000,
       "monthlyUpkeep": 3000,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Instant proof for regulators & parents.",
       "description": "Continuous compliance evidence calms board audits in one click.",
       "effects": {
@@ -429,7 +429,7 @@
       "shortName": "VIP Concierge",
       "capexCost": 170000,
       "monthlyUpkeep": 3500,
-      "deploySeconds": 222,
+      "deploySeconds": 128,
       "summary": "Turns hiccups into 5-star fan mail.",
       "description": "White-glove support boosts retention and protects pricing power. Requires Fast Refund & Triage Macros.",
       "effects": {

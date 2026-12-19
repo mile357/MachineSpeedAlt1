@@ -1,10 +1,11 @@
 /**
- * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 1)
+ * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 2)
  * Zero-dependency ES module — executed via tests/runner.html.
  */
 
 import { assert, describe, test } from './assert.mjs';
 import {
+  ALERT_TIMEOUT_SEC,
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
   UPGRADE_QUARTER_WORK,
@@ -262,14 +263,14 @@ describe('quarterly-only upgrades, prerequisites & human multiplier build speed'
     const midQuarterBuy = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
     assert.equal(midQuarterBuy.events[0].code, 'REVIEW_ONLY');
 
-    // Step 112s -> 2.0x room (sec) finishes (~111s), while 1.0x room (infra) is around ~50%!
-    s = step(s, 112).state;
-    assert.ok(s.departments.sec.capexOwned.includes('sec_sso_mfa'), '2.0x human room should finish in ~111s');
+    // Step 65s -> 2.0x room (sec) finishes (~64s), while 1.0x room (infra) is around ~50%!
+    s = step(s, 65).state;
+    assert.ok(s.departments.sec.capexOwned.includes('sec_sso_mfa'), '2.0x human room should finish in ~64s');
     assert.ok(!s.departments.infra.capexOwned.includes('infra_autoscale'), '1.0x room should still be ~50% done');
-    assert.inRange(s.departments.infra.deployments[0].progressSec / UPGRADE_QUARTER_WORK, 0.48, 0.56);
+    assert.inRange(s.departments.infra.deployments[0].progressSec / UPGRADE_QUARTER_WORK, 0.45, 0.58);
 
-    // Step remaining 115s (total 227s < 234s quarter!) -> 1.0x room finishes right before next quarter!
-    s = step(s, 115).state;
+    // Step remaining 67s (total 132s < 135s quarter!) -> 1.0x room finishes right before next quarter!
+    s = step(s, 67).state;
     assert.ok(s.departments.infra.capexOwned.includes('infra_autoscale'), '1.0x human room should finish right before next quarter');
   });
 
@@ -401,5 +402,216 @@ describe('services: leaderboard & audio', () => {
     audio.setMuted(true);
     assert.equal(audio.isMuted(), true);
     assert.equal(audio.playChime('select'), false);
+  });
+});
+
+describe('live office feed alerts, ambiguous options & red room event bars', () => {
+  test('scheduled incidents appear in pendingAlerts (20s countdown) without pausing the sim', () => {
+    let s = createGame(DATA, { seed: 901, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [{ quarter: 1, month: 1, triggerProgress: 0.2, triggered: false }];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    assert.equal(s.phase, 'running');
+    assert.equal(s.pendingAlerts.length, 0);
+
+    // Advance past 20% of 45s month (~10s)
+    const r = step(s, 10);
+    s = r.state;
+    assert.equal(s.phase, 'running', 'Scheduled alert must NOT pause the game');
+    assert.equal(s.pendingAlerts.length, 1);
+    assert.ok(r.events.some((e) => e.type === 'ALERT_ADDED'));
+
+    const alert = s.pendingAlerts[0];
+    assert.equal(alert.totalSec, ALERT_TIMEOUT_SEC);
+    assert.inRange(alert.remainingSec, 18.0, 20.0);
+    assert.equal(alert.quarter, 1);
+    assert.equal(alert.options.length, 3);
+    assert.ok(alert.options.some((o) => o.isBlue));
+    assert.equal(alert.options.filter((o) => !o.isBlue && o.isWorstDefault).length, 1);
+  });
+
+  test('OPEN_ALERT pauses and CHOOSE_INCIDENT_OPTION rolls deterministic ranges, spawns activeEvent, and resumes running', () => {
+    const runOnce = () => {
+      let s = createGame(DATA, { seed: 902, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [{ quarter: 1, month: 1, triggerProgress: 0.1, triggered: false }];
+      s = dispatch(s, { type: 'START_QUARTER', speed: 2 }).state;
+      s = step(s, 6).state;
+      assert.equal(s.pendingAlerts.length, 1);
+      const alert = s.pendingAlerts[0];
+
+      const openRes = dispatch(s, { type: 'OPEN_ALERT', alertId: alert.id });
+      s = openRes.state;
+      assert.equal(s.phase, 'incident_call');
+      assert.equal(s.speed, 0);
+      assert.equal(s.preIncidentSpeed, 2);
+      assert.ok(openRes.events.some((e) => e.type === 'ALERT_OPENED'));
+
+      const opt = s.activeIncident.options.find((o) => !o.isBlue && !o.isWorstDefault);
+      const cashBefore = s.treasury.cash;
+      const chooseRes = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt.id });
+      s = chooseRes.state;
+
+      assert.equal(s.phase, 'running', 'Must resume directly to running (no tactical_pause)');
+      assert.equal(s.speed, 2, 'Must restore preIncidentSpeed');
+      assert.equal(s.activeIncident, null);
+      assert.equal(s.pendingAlerts.length, 0);
+      assert.ok(chooseRes.events.some((e) => e.type === 'EVENT_EXECUTED'));
+
+      const rolledCost = cashBefore - s.treasury.cash;
+      assert.inRange(rolledCost, opt.costRange[0], opt.costRange[1]);
+
+      const activeRooms = Object.values(s.departments).filter((d) => Boolean(d.activeEvent));
+      assert.equal(activeRooms.length, opt.roomImpacts.length);
+      for (const imp of opt.roomImpacts) {
+        const evt = s.departments[imp.room].activeEvent;
+        assert.ok(evt, `Expected activeEvent in ${imp.room}`);
+        assert.inRange(evt.workTotal, imp.workRange[0], imp.workRange[1]);
+        assert.equal(evt.workRemaining, evt.workTotal);
+      }
+
+      return {
+        rolledCost,
+        rooms: activeRooms.map((d) => ({ room: d.id, work: d.activeEvent.workTotal })),
+        history: s.incidentHistory,
+      };
+    };
+
+    const a = runOnce();
+    const b = runOnce();
+    assert.deepEqual(a, b, 'Cost and work rolls must be strictly deterministic for the same seed');
+  });
+
+  test('unanswered alert expiring after 20s automatically executes isWorstDefault option', () => {
+    let s = createGame(DATA, { seed: 903, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [{ quarter: 1, month: 1, triggerProgress: 0.1, triggered: false }];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s = step(s, 5).state;
+    assert.equal(s.pendingAlerts.length, 1);
+
+    const alert = s.pendingAlerts[0];
+    const worstOpt = alert.options.find((o) => !o.isBlue && o.isWorstDefault);
+    assert.ok(worstOpt, 'Alert must include a worst-default option');
+
+    // Advance past the 20s expiry window
+    const r = step(s, ALERT_TIMEOUT_SEC + 1);
+    s = r.state;
+    assert.equal(s.pendingAlerts.length, 0, 'Expired alert must be removed');
+    assert.ok(r.events.some((e) => e.type === 'ALERT_EXPIRED'));
+    assert.ok(r.events.some((e) => e.type === 'EVENT_EXECUTED'));
+    assert.equal(s.incidentHistory.length, 1);
+    assert.equal(s.incidentHistory[0].optionId, worstOpt.id);
+    assert.equal(s.incidentHistory[0].autoExpired, true);
+    assert.ok(s.memoLog.some((m) => m.tone === 'bad' && m.text.toLowerCase().includes('missed alert')));
+    const activeCount = Object.values(s.departments).filter((d) => Boolean(d.activeEvent)).length;
+    assert.ok(activeCount >= 1, 'Worst-default option must spawn activeEvent(s)');
+  });
+
+  test('activeEvent drains kpiRates continuously, stalls at 0.0x in empty room, and clears faster with backup', () => {
+    let s = createGame(DATA, { seed: 904, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    // Place controlled 1.0x human in infra, 0 staff in sec, 1.0x human in dev, 1.0x AI in cx
+    s.staff = [
+      { id: 'h_dev', kind: 'human', name: 'Dev', initials: 'DV', role: 'dev', room: 'dev', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, initialSkills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'h_inf', kind: 'human', name: 'Inf', initials: 'IF', role: 'infra', room: 'infra', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, initialSkills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'a_cx', kind: 'agent', modelId: 'agent_copilot_pro', name: 'Bot', initials: 'AI', role: 'cx', room: 'cx', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skill: 1.0, baseSkill: 1.0, driftMin: -0.1, driftMax: 0.1, aiRiskPerMonth: 0, burnout: 0, monthlyCompute: 5000, hiredMonth: 1 },
+    ];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+
+    const baselineSecRate = s.kpiRates.securityPosture;
+    s.departments.sec.activeEvent = {
+      id: 'evt_test_sec',
+      incidentId: 'inc_test',
+      title: 'Test Breach',
+      room: 'sec',
+      workRemaining: 30,
+      workTotal: 30,
+      currentSpeed: 0,
+      drainPerMonth: { securityPosture: -18 },
+      resolutionMemo: 'Cleared test breach.',
+    };
+
+    // Tick 10s with EMPTY sec room -> speed 0.0, workRemaining stays 30, kpiRates drops by 18
+    s = step(s, 10).state;
+    assert.equal(s.departments.sec.activeEvent.currentSpeed, 0);
+    assert.equal(s.departments.sec.activeEvent.workRemaining, 30, 'Empty room must stall at 0.0x');
+    assert.closeTo(s.kpiRates.securityPosture, baselineSecRate - 18, 0.25, 'Drain must reflect live in kpiRates');
+
+    // Move 1 human + 1 AI agent into sec -> combined speed ~2.0x (clears twice as fast as 1.0x!)
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'h_dev', targetRoom: 'sec' }).state;
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'a_cx', targetRoom: 'sec' }).state;
+    // Allow transit (2s) then observe progress over 5s
+    s = step(s, 3).state;
+    const remAfterArrive = s.departments.sec.activeEvent.workRemaining;
+    assert.ok(s.departments.sec.activeEvent.currentSpeed > 1.8, `Expected ~2.0x combined speed, got ${s.departments.sec.activeEvent.currentSpeed}`);
+
+    s = step(s, 5).state;
+    const progressMade = remAfterArrive - s.departments.sec.activeEvent.workRemaining;
+    assert.ok(progressMade > 9.0, `Expected >9 work cleared in 5s at ~2.0x, got ${progressMade}`);
+
+    // Finish clearing the event -> emits EVENT_CLEARED and removes activeEvent
+    const rDone = step(s, 15);
+    s = rDone.state;
+    assert.equal(s.departments.sec.activeEvent, null);
+    assert.ok(rDone.events.some((e) => e.type === 'EVENT_CLEARED' && e.room === 'sec'));
+  });
+
+  test('overlapping events run concurrently across rooms and stack work + drain in the same room', () => {
+    let s = createGame(DATA, { seed: 905, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+
+    // Trigger two alerts in the same room & across rooms by queuing directly via scheduled slots
+    const incA = DATA.incidents.incidents[0];
+    const incB = DATA.incidents.incidents[1];
+    s.departments.sec.activeEvent = {
+      id: 'evt_a',
+      incidentId: incA.id,
+      title: 'First Alert',
+      room: 'sec',
+      workRemaining: 20,
+      workTotal: 20,
+      currentSpeed: 1.0,
+      drainPerMonth: { securityPosture: -12 },
+      resolutionMemo: 'First done.',
+    };
+    s.departments.cx.activeEvent = {
+      id: 'evt_cx',
+      incidentId: incB.id,
+      title: 'CX Overflow',
+      room: 'cx',
+      workRemaining: 18,
+      workTotal: 18,
+      currentSpeed: 1.0,
+      drainPerMonth: { customerTrust: -10 },
+      resolutionMemo: 'CX done.',
+    };
+
+    // Build a pending alert targeting sec (inc_phish_onboarding -> opt_hold_wire targets sec)
+    s.plannedIncidentMonths = [];
+    s.activeIncident = {
+      id: 'alert_stack',
+      incidentId: incA.id,
+      quarter: 1,
+      title: incA.title,
+      summary: incA.summary,
+      category: incA.category,
+      severity: 1,
+      damageProfile: 'short_term',
+      remainingSec: 20,
+      totalSec: 20,
+      blueOptionUnlocked: false,
+      options: incA.options.map((o) => ({ ...o, isBlue: false, locked: false })),
+    };
+    s.phase = 'incident_call';
+    s.preIncidentSpeed = 1;
+    s.speed = 0;
+
+    const stackOpt = s.activeIncident.options[0];
+    s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: stackOpt.id }).state;
+
+    // Both sec (stacked!) and cx (concurrent!) must be active
+    assert.ok(s.departments.cx.activeEvent, 'Concurrent event in cx must remain active');
+    assert.ok(s.departments.sec.activeEvent.workTotal > 20, 'Same-room overlap must stack workTotal');
+    assert.ok(s.departments.sec.activeEvent.workRemaining > 20, 'Same-room overlap must stack workRemaining');
+    assert.equal(s.departments.sec.activeEvent.drainPerMonth.securityPosture, -22, 'Same-room overlap must sum drainPerMonth');
   });
 });

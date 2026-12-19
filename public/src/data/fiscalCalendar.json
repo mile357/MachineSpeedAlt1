@@ -2,7 +2,7 @@
   "version": 1,
   "fiscalYear": "FY26",
   "baseMonthlyRevenue": 100000,
-  "monthDurationSec": 78,
+  "monthDurationSec": 45,
   "months": [
     {
       "month": 1,

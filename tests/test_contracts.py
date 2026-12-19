@@ -28,6 +28,8 @@ TOKENS_CSS = ROOT / "public" / "styles" / "tokens.css"
 
 VALID_ROOMS = {"dev", "sec", "infra", "cx"}
 VALID_ROLES = VALID_ROOMS | {"generalist"}
+VALID_TRAITS = {"productQuality", "securityPosture", "systemUptime", "customerTrust"}
+VALID_DAMAGE_PROFILES = {"short_term", "long_term", "both"}
 VALID_CATEGORIES = {
     "ransomware",
     "rogue_ai",
@@ -92,7 +94,8 @@ class TestDataContracts(unittest.TestCase):
         self.assertEqual([m["month"] for m in months], list(range(1, 13)))
         self.assertEqual(len(quarters), 4)
         self.assertGreater(self.calendar["baseMonthlyRevenue"], 0)
-        self.assertTrue(70 <= self.calendar["monthDurationSec"] <= 90)
+        self.assertEqual(self.calendar["monthDurationSec"], 45)
+        self.assertTrue(35 <= self.calendar["monthDurationSec"] <= 60)
 
         for m in months:
             self.assertIn(m["quarter"], {1, 2, 3, 4})
@@ -125,7 +128,7 @@ class TestDataContracts(unittest.TestCase):
             self.assertIn(item["col"], {0, 1})
             self.assertGreater(item["capexCost"], 0)
             self.assertGreaterEqual(item["monthlyUpkeep"], 0)
-            self.assertTrue(200 <= item["deploySeconds"] <= 234)
+            self.assertTrue(115 <= item["deploySeconds"] <= 135)
             self.assertTrue(item.get("summary"))
             for req in item.get("requires", []):
                 self.assertIn(req, capex_ids)
@@ -190,38 +193,91 @@ class TestDataContracts(unittest.TestCase):
         self.assertEqual(all_pool_names, set(self.candidates["names"]))
 
     def test_incidents_referential_integrity_and_bounds(self) -> None:
-        capex_ids = {c["id"] for c in self.upgrades["capex"]}
+        capex_by_id = {c["id"]: c for c in self.upgrades["capex"]}
+        capex_ids = set(capex_by_id.keys())
+        root_capex_ids = {
+            c["id"] for c in self.upgrades["capex"] if len(c.get("requires", [])) == 0
+        }
         inc_list = self.incidents["incidents"]
-        self.assertGreaterEqual(len(inc_list), 12)
+        self.assertGreaterEqual(len(inc_list), 16)
 
         seen_ids = set()
         onboarding_count = 0
+        by_quarter = {1: 0, 2: 0, 3: 0, 4: 0}
         for inc in inc_list:
             self.assertNotIn(inc["id"], seen_ids)
             seen_ids.add(inc["id"])
             self.assertIn(inc["category"], VALID_CATEGORIES)
             self.assertIn(inc["severity"], {1, 2, 3})
+            self.assertIn(inc["quarter"], {1, 2, 3, 4})
+            by_quarter[inc["quarter"]] += 1
+            self.assertIn(inc["damageProfile"], VALID_DAMAGE_PROFILES)
             self.assertTrue(1 <= inc["minMonth"] <= inc["maxMonth"] <= 12)
             self.assertEqual(len(inc["options"]), 2)
             if inc.get("isOnboarding"):
                 onboarding_count += 1
-                self.assertEqual(inc["minMonth"], 2)
-                self.assertEqual(inc["maxMonth"], 2)
+                self.assertEqual(inc["quarter"], 1)
+
+            # Exactly one standard option must be flagged isWorstDefault: true
+            worst_count = sum(1 for o in inc["options"] if o.get("isWorstDefault") is True)
+            self.assertEqual(
+                worst_count,
+                1,
+                f"{inc['id']} must have exactly 1 standard option with isWorstDefault=true",
+            )
 
             blue = inc.get("blueOption")
             self.assertIsNotNone(blue)
             self.assertIn(blue["requiredUpgradeId"], capex_ids)
+            self.assertIs(blue.get("isWorstDefault"), False)
+            if inc["quarter"] == 1:
+                self.assertIn(
+                    blue["requiredUpgradeId"],
+                    root_capex_ids,
+                    f"Q1 incident {inc['id']} blueOption must reference a root upgrade (requires: [])",
+                )
 
             for opt in [*inc["options"], blue]:
-                hazards = opt.get("hazards", [])
-                self.assertTrue(1 <= len(hazards) <= 3)
-                for hz in hazards:
-                    self.assertIn(hz["room"], VALID_ROOMS)
-                    self.assertGreater(hz["durationSec"], 0)
-                    self.assertGreater(hz["workRequired"], 0)
-                    if hz.get("cascadeOnExpire", {}).get("targetRoom"):
-                        self.assertIn(hz["cascadeOnExpire"]["targetRoom"], VALID_ROOMS)
+                self.assertIn(opt["damageProfile"], VALID_DAMAGE_PROFILES)
+                self.assertIsInstance(opt.get("isWorstDefault"), bool)
+                cost_range = opt.get("costRange")
+                self.assertIsInstance(cost_range, list)
+                self.assertEqual(len(cost_range), 2)
+                self.assertGreaterEqual(cost_range[0], 0)
+                self.assertLessEqual(cost_range[0], cost_range[1])
 
+                affected = opt.get("affectedTraits")
+                self.assertIsInstance(affected, list)
+                self.assertTrue(1 <= len(affected) <= 4)
+                for trait in affected:
+                    self.assertIn(trait, VALID_TRAITS)
+
+                impacts = opt.get("roomImpacts", [])
+                self.assertTrue(1 <= len(impacts) <= 3, f"{inc['id']}/{opt['id']} roomImpacts length 1..3")
+                for imp in impacts:
+                    self.assertIn(imp["room"], VALID_ROOMS)
+                    self.assertTrue(imp.get("title"))
+                    wr = imp.get("workRange")
+                    self.assertIsInstance(wr, list)
+                    self.assertEqual(len(wr), 2)
+                    self.assertGreater(wr[0], 0)
+                    self.assertLessEqual(wr[0], wr[1])
+                    drain = imp.get("drainPerMonth", {})
+                    self.assertIsInstance(drain, dict)
+                    for tk, dv in drain.items():
+                        self.assertIn(tk, VALID_TRAITS)
+                        self.assertLess(dv, 0)
+
+                imm = opt.get("immediateKpiRanges", {})
+                self.assertIsInstance(imm, dict)
+                for tk, rng in imm.items():
+                    self.assertIn(tk, VALID_TRAITS)
+                    self.assertIsInstance(rng, list)
+                    self.assertEqual(len(rng), 2)
+                    self.assertLessEqual(rng[0], rng[1])
+
+        for q, count in by_quarter.items():
+            self.assertGreaterEqual(count, 4, f"Q{q} must have >= 4 incidents (got {count})")
         self.assertGreaterEqual(onboarding_count, 1)
 
     def test_initiatives_shape(self) -> None:

@@ -1,6 +1,6 @@
 /**
  * Staff & AI Agent Output, Corridor Transit, Human Skill Growth, and Burnout
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
  */
 
 import {
@@ -80,11 +80,7 @@ export function previewStaffSelection(state, staffId, data) {
     const mult = round2(getRoomMultiplier(unit, deptId, data));
     const isHome = !isAgent && (unit.role === deptId || mult >= 1.25);
     const isCurrent = !unit.targetRoom && unit.room === deptId;
-    const hasHazard = Boolean(
-      state.departments[deptId].activeHazard &&
-        !state.departments[deptId].activeHazard.cleared &&
-        !state.departments[deptId].activeHazard.expired
-    );
+    const hasActiveEvent = Boolean(state.departments[deptId].activeEvent);
     const slotTag = isAgent ? 'Trait only' : '+Build Speed';
     const timeTag = isCurrent ? 'Here' : state.phase === 'kickoff' ? 'Instant' : `${transitSec.toFixed(1)}s`;
     const prefix = isAgent ? '🤖' : mult >= 1.25 ? '✓' : mult >= 1.0 ? '●' : '▲';
@@ -95,7 +91,8 @@ export function previewStaffSelection(state, staffId, data) {
       label,
       transitSec: isCurrent ? 0 : state.phase === 'kickoff' ? 0 : transitSec,
       isHome,
-      hasHazard,
+      hasHazard: hasActiveEvent,
+      hasActiveEvent,
       burnoutFactor,
       effectiveRate: round2(mult * burnoutFactor),
       unlocksDeploySlot: !isAgent,
@@ -220,9 +217,9 @@ export function tickStaff(state, dt, data) {
       unit.skills[unit.room] = Math.min(maxSkill, curr + growthTick);
     }
 
-    const hazard = state.departments[unit.room]?.activeHazard;
-    if (hazard && !hazard.cleared && !hazard.expired) {
-      unit.burnout = clamp(unit.burnout + 2.6 * dt, 0, 100);
+    const activeEvent = state.departments[unit.room]?.activeEvent;
+    if (activeEvent) {
+      unit.burnout = clamp(unit.burnout + 1.8 * dt, 0, 100);
     } else {
       unit.burnout = clamp(unit.burnout - 2.0 * dt, 0, 100);
     }

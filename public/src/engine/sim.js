@@ -1,9 +1,10 @@
 /**
  * Machine Speed — Fixed-Timestep Simulation Orchestrator
- * Pure zero-DOM ES module implementing docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
+ * Pure zero-DOM ES module implementing docs/CONTRACTS.md (Gameplay Refinements Iteration 2).
  */
 
 import {
+  ALERT_TIMEOUT_SEC,
   DEPARTMENTS,
   HR_REFRESH_FEE,
   MONTH_DURATION_SEC,
@@ -53,10 +54,12 @@ import {
 import {
   checkScheduledIncidents,
   chooseIncidentOption,
-  tickHazards,
+  openAlert,
+  tickActiveEvents,
+  tickPendingAlerts,
 } from './incidents.js';
 
-export { TICK_DT, MONTH_DURATION_SEC, UPGRADE_QUARTER_WORK, OVERDRAFT_LIMIT };
+export { TICK_DT, MONTH_DURATION_SEC, UPGRADE_QUARTER_WORK, ALERT_TIMEOUT_SEC, OVERDRAFT_LIMIT };
 
 /**
  * Build RunSummary payload suitable for Board Report Card and LeaderboardAdapter.submitRun.
@@ -418,24 +421,23 @@ export function step(state, dtSeconds) {
     // 5. Elastic OpEx idle tracking
     events.push(...tickElasticOpexIdle(next, data, TICK_DT));
 
-    // 6. Active hazard drains, containment, and cascades
-    events.push(...tickHazards(next, data, TICK_DT));
+    // 6. Active room event red bars (progress countdown)
+    events.push(...tickActiveEvents(next, data, TICK_DT));
 
-    // 7. Immediate defeat checks
+    // 7. Pending Live Office Feed alerts (20s countdown & worst-case auto-expire)
+    events.push(...tickPendingAlerts(next, data, TICK_DT));
+
+    // 8. Scheduled incidents (adds red alerts to Live Feed without pausing)
+    events.push(...checkScheduledIncidents(next, data));
+
+    // 9. Immediate defeat checks (cash < OVERDRAFT_LIMIT, customerTrust <= 0)
     const defeatEvents = checkImmediateDefeatConditions(next);
     if (defeatEvents.length > 0) {
       events.push(...defeatEvents);
       break;
     }
 
-    // 8. Scheduled incidents
-    const incEvents = checkScheduledIncidents(next, data);
-    if (incEvents.length > 0) {
-      events.push(...incEvents);
-      break;
-    }
-
-    // 9. Month rollover, quarterly review, and quarterly AI agent drift
+    // 10. Month rollover, quarterly review, and quarterly AI agent drift
     if (next.monthProgress >= 1 - 1e-6) {
       events.push(...completeMonth(next, data));
       if (next.phase !== 'running') break;
@@ -1170,6 +1172,15 @@ export function dispatch(state, action) {
       next.onboardingFlags.firstMove = true;
       events.push(res.event);
       events.push(...syncHumanDeploySlots(next, getEffectiveRoomOutput));
+      break;
+    }
+
+    case 'OPEN_ALERT': {
+      const res = openAlert(next, action.alertId);
+      if (!res.ok) {
+        return reject(res.code, res.reason);
+      }
+      events.push(...res.events);
       break;
     }
 
