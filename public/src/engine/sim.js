@@ -1,6 +1,6 @@
 /**
  * Machine Speed — Fixed-Timestep Simulation Orchestrator
- * Pure zero-DOM ES module implementing docs/CONTRACTS.md (7-Room Fauxel Pivot).
+ * Pure zero-DOM ES module implementing docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
  */
 
 import {
@@ -12,10 +12,11 @@ import {
   QUARTERLY_REVIEW_MONTHS,
   STAFF_ROLES,
   TICK_DT,
-  applyKpiDeltas,
+  UPGRADE_QUARTER_WORK,
   clamp,
   cloneState,
-  countStationedHumans,
+  computeHumanBuildSpeed,
+  createEmptyQuarterSpend,
   createInitialState,
   fillHrCandidates,
   generateCandidate,
@@ -37,6 +38,7 @@ import {
   classifyCioArchetype,
   computeFinalValuation,
   computeMonthlyTotals,
+  computeRoomDynamics,
   refreshTreasurySnapshot,
   tickElasticOpexIdle,
 } from './economics.js';
@@ -54,7 +56,7 @@ import {
   tickHazards,
 } from './incidents.js';
 
-export { TICK_DT, MONTH_DURATION_SEC, OVERDRAFT_LIMIT };
+export { TICK_DT, MONTH_DURATION_SEC, UPGRADE_QUARTER_WORK, OVERDRAFT_LIMIT };
 
 /**
  * Build RunSummary payload suitable for Board Report Card and LeaderboardAdapter.submitRun.
@@ -83,18 +85,19 @@ export function getRunSummary(state) {
     finalValuation: valuationInfo.finalValuation,
     archetype,
     kpis: {
-      aiExposure: Math.round(state.kpis.aiExposure),
+      productQuality: Math.round(state.kpis.productQuality),
       securityPosture: Math.round(state.kpis.securityPosture),
       systemUptime: Math.round(state.kpis.systemUptime),
       customerTrust: Math.round(state.kpis.customerTrust),
     },
     spendBreakdown: {
       capex: roundMoney(state.treasury.cumulativeSpend.capex),
+      capexUpkeep: roundMoney(state.treasury.cumulativeSpend.capexUpkeep || 0),
       elasticOpex: roundMoney(state.treasury.cumulativeSpend.elasticOpex),
       payroll: roundMoney(state.treasury.cumulativeSpend.payroll),
       agentCompute: roundMoney(state.treasury.cumulativeSpend.agentCompute || 0),
       incidentLoss: roundMoney(state.treasury.cumulativeSpend.incidentLoss),
-      initiativeCost: roundMoney(state.treasury.cumulativeSpend.initiativeCost),
+      initiativeCost: roundMoney(state.treasury.cumulativeSpend.initiativeCost || 0),
       hrFees: roundMoney(state.treasury.cumulativeSpend.hrFees || 0),
     },
     humanCount,
@@ -114,7 +117,8 @@ export function getRunSummary(state) {
 export function createGame(data, options = {}) {
   const indexed = indexData(data);
   const state = createInitialState(indexed, options);
-  refreshTreasurySnapshot(state, indexed);
+  syncHumanDeploySlots(state, getEffectiveRoomOutput);
+  refreshTreasurySnapshot(state, indexed, getEffectiveRoomOutput);
   return state;
 }
 
@@ -158,23 +162,27 @@ function checkImmediateDefeatConditions(state) {
 }
 
 /**
- * Advance human-gated Tech Tree deployments in all 4 operating departments.
+ * Advance Human-multiplier-scaled upgrade builds in all 4 operating departments.
+ * Only non-transiting HUMANS contribute to upgrade speed (1.0x finishes right before next quarter;
+ * 1.2x + 0.8x = 2.0x builds twice as fast; AI Agents contribute 0 to upgrade build speed).
  */
 function tickDeployments(state, data, dt) {
   const events = [];
-  events.push(...syncHumanDeploySlots(state));
+  events.push(...syncHumanDeploySlots(state, getEffectiveRoomOutput));
 
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
+    const buildSpeed = computeHumanBuildSpeed(state, deptId, getEffectiveRoomOutput);
     const remaining = [];
 
     for (const dep of dept.deployments) {
-      if (dep.status !== 'deploying') {
+      dep.currentSpeed = buildSpeed;
+      if (dep.status !== 'deploying' || buildSpeed <= 0) {
         remaining.push(dep);
         continue;
       }
 
-      dep.progressSec = Math.min(dep.totalSec, Number((dep.progressSec + dt).toFixed(2)));
+      dep.progressSec = Math.min(dep.totalSec, Number((dep.progressSec + dt * buildSpeed).toFixed(2)));
       if (dep.progressSec >= dep.totalSec) {
         const up = data.capexById.get(dep.nodeId);
         if (!dept.capexOwned.includes(dep.nodeId)) {
@@ -184,10 +192,10 @@ function tickDeployments(state, data, dt) {
           state.modifiers.devRevenueMultiplier = clamp(
             state.modifiers.devRevenueMultiplier + up.effects.devRevenueMultiplierDelta,
             0.5,
-            3.5
+            3.0
           );
         }
-        const memo = `${dep.shortName} deployed in ${deptId.toUpperCase()}!`;
+        const memo = `✓ ${dep.shortName} finished building in ${deptId.toUpperCase()}!`;
         pushMemo(state, memo, 'good');
         events.push({
           type: 'TECH_COMPLETED',
@@ -212,9 +220,21 @@ function tickDeployments(state, data, dt) {
     dept.deployments = remaining;
   }
 
-  // Re-sync slots so queued deployments immediately start when one finishes
-  events.push(...syncHumanDeploySlots(state));
+  events.push(...syncHumanDeploySlots(state, getEffectiveRoomOutput));
   return events;
+}
+
+function roundSpendObj(s) {
+  return {
+    revenue: roundMoney(s?.revenue || 0),
+    capex: roundMoney(s?.capex || 0),
+    capexUpkeep: roundMoney(s?.capexUpkeep || 0),
+    elasticOpex: roundMoney(s?.elasticOpex || 0),
+    payroll: roundMoney(s?.payroll || 0),
+    agentCompute: roundMoney(s?.agentCompute || 0),
+    incidentLoss: roundMoney(s?.incidentLoss || 0),
+    hrFees: roundMoney(s?.hrFees || 0),
+  };
 }
 
 function completeMonth(state, data) {
@@ -234,6 +254,7 @@ function completeMonth(state, data) {
 
   state.treasury.monthActualProfit = 0;
 
+  let quarterRecord = null;
   if (state.month % 3 === 0) {
     const q = state.quarter;
     const qCfg = getQuarterConfig(data, q);
@@ -242,12 +263,37 @@ function completeMonth(state, data) {
     const qTarget = qCfg?.targetProfit ?? qMonths.reduce((sum, h) => sum + h.targetProfit, 0);
     const qMissed = qActual < qTarget;
 
-    state.quarterlyResults.push({
+    // Capture full Status Report snapshot before rolling into next quarter
+    const totals = computeMonthlyTotals(state, data);
+    const rates = computeRoomDynamics(state, data, getEffectiveRoomOutput);
+
+    quarterRecord = {
       quarter: q,
       targetProfit: qTarget,
       actualProfit: qActual,
       missed: qMissed,
-    });
+      spend: roundSpendObj(state.treasury.quarterSpend),
+      kpis: {
+        productQuality: Math.round(state.kpis.productQuality),
+        securityPosture: Math.round(state.kpis.securityPosture),
+        systemUptime: Math.round(state.kpis.systemUptime),
+        customerTrust: Math.round(state.kpis.customerTrust),
+      },
+      kpiRates: { ...rates },
+      revenueFactors: { ...totals.revenueFactors },
+      monthlySnapshot: {
+        grossMonthlyRevenue: totals.grossMonthlyRevenue,
+        monthlyPayroll: totals.monthlyPayroll,
+        monthlyAgentCompute: totals.monthlyAgentCompute,
+        monthlyCapexUpkeep: totals.monthlyCapexUpkeep,
+        monthlyElasticOpex: totals.monthlyElasticOpex,
+        netMonthlyCashFlow: totals.netMonthlyCashFlow,
+      },
+      endingCash: roundMoney(state.treasury.cash),
+      driftEvents: [],
+    };
+    state.quarterlyResults.push(quarterRecord);
+    state.treasury.quarterSpend = createEmptyQuarterSpend();
 
     if (qMissed) {
       state.missedQuarterStreak += 1;
@@ -266,24 +312,16 @@ function completeMonth(state, data) {
     }
 
     if (QUARTERLY_REVIEW_MONTHS.includes(state.month)) {
-      const choices = data.initiatives[String(q)] || [];
-      if (choices.length > 0) {
-        state.pendingInitiativeChoices = choices.map((c) => ({
-          ...c,
-          kpiDeltas: c.kpiDeltas ? { ...c.kpiDeltas } : {},
-          modifierDeltas: c.modifierDeltas ? { ...c.modifierDeltas } : {},
-        }));
-        state.phase = 'quarterly_review';
-        state.speed = 0;
-        events.push({
-          type: 'QUARTERLY_REVIEW_STARTED',
-          quarter: q,
-          targetProfit: qTarget,
-          actualProfit: qActual,
-          missed: qMissed,
-          choices: state.pendingInitiativeChoices,
-        });
-      }
+      state.phase = 'quarterly_review';
+      state.speed = 0;
+      state.reviewPickedRooms = [];
+      events.push({
+        type: 'QUARTERLY_REVIEW_STARTED',
+        quarter: q,
+        targetProfit: qTarget,
+        actualProfit: qActual,
+        missed: qMissed,
+      });
     }
   }
 
@@ -302,7 +340,18 @@ function completeMonth(state, data) {
 
     // Quarterly AI Agent random skill drift (start of Q2, Q3, Q4: months 4, 7, 10)
     if (QUARTERLY_DRIFT_MONTHS.includes(state.month)) {
-      events.push(...applyQuarterlyAgentDrift(state));
+      const driftEvents = applyQuarterlyAgentDrift(state);
+      if (quarterRecord && driftEvents.length > 0) {
+        quarterRecord.driftEvents = driftEvents.map((e) => ({
+          agentId: e.agentId,
+          agentName: e.agentName,
+          oldSkill: e.oldSkill,
+          newSkill: e.newSkill,
+          delta: e.delta,
+          message: e.message,
+        }));
+      }
+      events.push(...driftEvents);
     }
   }
 
@@ -354,10 +403,10 @@ export function step(state, dtSeconds) {
     // 1. Staff movement, human skill growth, and burnout
     events.push(...tickStaff(next, TICK_DT, data));
 
-    // 2. Human-gated concurrent Tech Tree deployments
+    // 2. Human-multiplier-scaled quarterly upgrade builds
     events.push(...tickDeployments(next, data, TICK_DT));
 
-    // 3. Passive room dynamics (KPIs, dev growth, AI agent continuous cyber risk)
+    // 3. Proportional room trait dynamics (1.0x = flat, >1.0x rises, <1.0x drops)
     applyPassiveRoomDynamics(next, data, TICK_DT, getEffectiveRoomOutput);
 
     // 4. Economics & treasury tick
@@ -393,12 +442,13 @@ export function step(state, dtSeconds) {
     }
   }
 
-  refreshTreasurySnapshot(next, data);
+  syncHumanDeploySlots(next, getEffectiveRoomOutput);
+  refreshTreasurySnapshot(next, data, getEffectiveRoomOutput);
   return { state: next, events };
 }
 
 /**
- * Pure Selection-IS-Preview helper for Top/Side Report & Room highlighting.
+ * Pure Selection-IS-Preview helper for Sidebar & Room highlighting.
  */
 export function getPreview(state, action) {
   const data = getData(state);
@@ -423,34 +473,45 @@ export function getPreview(state, action) {
         newCash: roundMoney(state.treasury.cash),
         monthlyBurnDelta: 0,
         newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
-        deploySeconds: 0,
-        willPauseForHuman: false,
+        deploySeconds: UPGRADE_QUARTER_WORK,
+        humanBuildSpeed: 0,
+        estQuarters: null,
+        willPauseForHuman: true,
         missingPrereqs: [],
         unlocksBlueOptionLabel: null,
       };
     }
     const owned = hasOwnedUpgrade(state, up.id);
     const deploying = isDeployingUpgrade(state, up.id);
+    const dept = state.departments[up.department];
+    const inReviewWindow = state.phase === 'kickoff' || state.phase === 'quarterly_review';
+    const roomBusy = (dept?.deployments || []).length > 0;
     const missingPrereqs = (up.requires || []).filter((reqId) => !hasOwnedUpgrade(state, reqId));
-    const humansInRoom = countStationedHumans(state, up.department);
-    const activeSlotsUsed = (state.departments[up.department]?.deployments || []).length;
-    const willPauseForHuman = humansInRoom === 0 || activeSlotsUsed >= humansInRoom;
+    const humanBuildSpeed = computeHumanBuildSpeed(state, up.department, getEffectiveRoomOutput);
+    const totalWork = up.deploySeconds || UPGRADE_QUARTER_WORK;
+    const monthDur = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
+    const estQuarters = humanBuildSpeed > 0 ? round2((totalWork / humanBuildSpeed) / (monthDur * 3)) : null;
+    const willPauseForHuman = humanBuildSpeed <= 0;
     const affordable = state.treasury.cash >= up.capexCost;
     const burnDelta = -(up.monthlyUpkeep || 0);
 
     let valid = true;
     let reason = willPauseForHuman
-      ? humansInRoom === 0
-        ? 'Will pause (needs a Human in room)'
-        : 'Queues behind active deployment'
-      : `Deploys in ${up.deploySeconds || 15}s`;
+      ? 'Needs a Human in room to build'
+      : `Builds at ${humanBuildSpeed.toFixed(2)}× (~${(estQuarters * 3).toFixed(1)} mo)`;
 
-    if (owned) {
+    if (!inReviewWindow) {
       valid = false;
-      reason = 'Already deployed';
+      reason = 'Choose upgrades during Quarterly Review';
+    } else if (owned) {
+      valid = false;
+      reason = 'Already completed';
     } else if (deploying) {
       valid = false;
-      reason = 'Already deploying';
+      reason = 'Currently building';
+    } else if (roomBusy) {
+      valid = false;
+      reason = 'Current upgrade still finishing';
     } else if (missingPrereqs.length > 0) {
       valid = false;
       reason = 'Prerequisite required';
@@ -468,7 +529,9 @@ export function getPreview(state, action) {
       newNetMonthlyCashFlow: roundMoney(
         currentTotals.netMonthlyCashFlow + (owned || deploying ? 0 : burnDelta)
       ),
-      deploySeconds: up.deploySeconds || 15,
+      deploySeconds: totalWork,
+      humanBuildSpeed,
+      estQuarters,
       willPauseForHuman,
       missingPrereqs,
       unlocksBlueOptionLabel: up.unlocksBlueOptionLabel || null,
@@ -653,9 +716,43 @@ export function dispatch(state, action) {
       if (next.phase !== 'title') {
         return reject('INVALID_PHASE', 'Game already started');
       }
+      if (action.skipKickoff) {
+        next.phase = 'running';
+        next.speed = typeof action.speed === 'number' ? clamp(action.speed, 0, 2) : 1;
+        events.push({ type: 'GAME_STARTED', seed: next.seed, speed: next.speed });
+      } else {
+        next.phase = 'kickoff';
+        next.speed = 0;
+        next.reviewPickedRooms = [];
+        events.push({ type: 'KICKOFF_STARTED', seed: next.seed });
+      }
+      break;
+    }
+
+    case 'START_QUARTER':
+    case 'COMPLETE_QUARTERLY_REVIEW': {
+      if (next.phase !== 'kickoff' && next.phase !== 'quarterly_review') {
+        return reject('INVALID_PHASE', `Cannot start quarter during ${next.phase}`);
+      }
+      const resumeSpeed = action.speed === 2 ? 2 : 1;
+      const fromPhase = next.phase;
       next.phase = 'running';
-      next.speed = typeof action.speed === 'number' ? clamp(action.speed, 0, 2) : 1;
-      events.push({ type: 'GAME_STARTED', seed: next.seed, speed: next.speed });
+      next.speed = resumeSpeed;
+      next.reviewPickedRooms = [];
+      pushMemo(
+        next,
+        fromPhase === 'kickoff'
+          ? 'Q1 is live! Keep room multipliers above 1.0× to grow scores and finish upgrades.'
+          : `Q${next.quarter} is underway! Team returning from Conference Room.`,
+        'info'
+      );
+      events.push({
+        type: 'QUARTER_STARTED',
+        quarter: next.quarter,
+        fromPhase,
+        speed: resumeSpeed,
+      });
+      events.push({ type: 'SPEED_CHANGED', speed: resumeSpeed });
       break;
     }
 
@@ -667,6 +764,7 @@ export function dispatch(state, action) {
       if (
         next.phase === 'incident_call' ||
         next.phase === 'quarterly_review' ||
+        next.phase === 'kickoff' ||
         next.phase === 'victory' ||
         next.phase === 'defeat' ||
         next.phase === 'title'
@@ -686,16 +784,23 @@ export function dispatch(state, action) {
       if (next.phase === 'victory' || next.phase === 'defeat') {
         return reject('GAME_OVER', 'Game has ended');
       }
+      if (next.phase !== 'kickoff' && next.phase !== 'quarterly_review') {
+        return reject('REVIEW_ONLY', 'Upgrades can only be chosen during Kickoff or Quarterly Reviews');
+      }
       const nodeId = action.nodeId ?? action.upgradeId;
       const up = data.capexById.get(nodeId);
       if (!up) {
         return reject('UNKNOWN_UPGRADE', `Unknown tech node: ${nodeId}`);
       }
       if (hasOwnedUpgrade(next, up.id)) {
-        return reject('ALREADY_OWNED', `${up.shortName} is already deployed`);
+        return reject('ALREADY_OWNED', `${up.shortName} is already completed`);
       }
       if (isDeployingUpgrade(next, up.id)) {
-        return reject('ALREADY_DEPLOYING', `${up.shortName} is already deploying`);
+        return reject('ALREADY_DEPLOYING', `${up.shortName} is already building`);
+      }
+      const dept = next.departments[up.department];
+      if ((dept.deployments || []).length > 0) {
+        return reject('UPGRADE_IN_PROGRESS', `${up.department.toUpperCase()} already has an upgrade building`);
       }
       const missingPrereqs = (up.requires || []).filter((reqId) => !hasOwnedUpgrade(next, reqId));
       if (missingPrereqs.length > 0) {
@@ -707,24 +812,32 @@ export function dispatch(state, action) {
 
       next.treasury.cash -= up.capexCost;
       next.treasury.cumulativeSpend.capex += up.capexCost;
-      const totalSec = Math.max(2, Number(up.deploySeconds || 15));
-      const dept = next.departments[up.department];
+      if (next.treasury.quarterSpend) {
+        next.treasury.quarterSpend.capex += up.capexCost;
+      }
+      const totalSec = Math.max(10, Number(up.deploySeconds || UPGRADE_QUARTER_WORK));
+      const buildSpeed = computeHumanBuildSpeed(next, up.department, getEffectiveRoomOutput);
+
       dept.deployments.push({
         nodeId: up.id,
         name: up.name,
         shortName: up.shortName,
         progressSec: 0,
         totalSec,
-        status: 'queued',
-        pausedReason: null,
+        currentSpeed: buildSpeed,
+        status: buildSpeed > 0 ? 'deploying' : 'paused',
+        pausedReason: buildSpeed > 0 ? null : 'needs_human',
       });
+      if (!next.reviewPickedRooms.includes(up.department)) {
+        next.reviewPickedRooms.push(up.department);
+      }
 
-      const slotEvents = syncHumanDeploySlots(next);
-      const depEntry = dept.deployments.find((d) => d.nodeId === up.id);
+      const slotEvents = syncHumanDeploySlots(next, getEffectiveRoomOutput);
+      const depEntry = dept.deployments[0];
       next.onboardingFlags.firstSpend = true;
 
       if (depEntry.status === 'paused') {
-        pushMemo(next, `${up.shortName} paused — assign a Human to ${up.department.toUpperCase()}!`, 'warn');
+        pushMemo(next, `${up.shortName} queued in ${up.department.toUpperCase()} — assign a Human to start building!`, 'warn');
         events.push({
           type: 'TECH_PAUSED',
           departmentId: up.department,
@@ -733,7 +846,7 @@ export function dispatch(state, action) {
           reason: 'needs_human',
         });
       } else {
-        pushMemo(next, `Deploying ${up.shortName} in ${up.department.toUpperCase()} (${totalSec}s).`, 'info');
+        pushMemo(next, `Queued ${up.shortName} in ${up.department.toUpperCase()} (${buildSpeed.toFixed(1)}× human speed).`, 'info');
       }
 
       events.push({
@@ -742,6 +855,7 @@ export function dispatch(state, action) {
         departmentId: up.department,
         cost: up.capexCost,
         totalSec,
+        currentSpeed: buildSpeed,
         status: depEntry.status,
         pausedReason: depEntry.pausedReason,
         name: up.name,
@@ -794,6 +908,7 @@ export function dispatch(state, action) {
         return reject('INSUFFICIENT_CASH', `Need $${cand.hireFee.toLocaleString()} to hire ${cand.name}`);
       }
 
+      const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
       const unit = {
         id: `st_${next.nextStaffSeq}`,
         kind: 'human',
@@ -804,9 +919,9 @@ export function dispatch(state, action) {
         portraitId: cand.portraitId,
         avatarId: cand.avatarId || cand.portraitId,
         role: cand.primaryRole,
-        room: 'hr',
-        originRoom: 'hr',
-        targetRoom: action.targetRoom,
+        room: instantPlace ? action.targetRoom : 'hr',
+        originRoom: instantPlace ? null : 'hr',
+        targetRoom: instantPlace ? null : action.targetRoom,
         transitProgress: 0,
         transitDurationSec: getTransitDuration({ kind: 'human', role: cand.primaryRole }, data),
         skills: { ...cand.skills },
@@ -819,14 +934,17 @@ export function dispatch(state, action) {
       next.nextStaffSeq += 1;
       next.treasury.cash -= cand.hireFee;
       next.treasury.cumulativeSpend.hrFees += cand.hireFee;
+      if (next.treasury.quarterSpend) {
+        next.treasury.quarterSpend.hrFees += cand.hireFee;
+      }
       next.staff.push(unit);
       next.onboardingFlags.firstSpend = true;
 
-      // Replace hired candidate slot with a fresh generated candidate
       next.hr.candidates.splice(idx, 1, generateCandidate(next, data));
       fillHrCandidates(next, data);
+      syncHumanDeploySlots(next, getEffectiveRoomOutput);
 
-      pushMemo(next, `Hired ${unit.name} (${unit.title}) → walking to ${action.targetRoom.toUpperCase()}!`, 'good');
+      pushMemo(next, `Hired ${unit.name} (${unit.title}) → ${action.targetRoom.toUpperCase()}!`, 'good');
       events.push({
         type: 'CANDIDATE_HIRED',
         staffId: unit.id,
@@ -844,13 +962,14 @@ export function dispatch(state, action) {
         hireFee: cand.hireFee,
       });
       events.push({
-        type: 'STAFF_DISPATCHED',
+        type: instantPlace ? 'STAFF_ARRIVED' : 'STAFF_DISPATCHED',
         staffId: unit.id,
         kind: 'human',
         name: unit.name,
         fromRoom: 'hr',
+        room: action.targetRoom,
         targetRoom: action.targetRoom,
-        transitSec: unit.transitDurationSec,
+        transitSec: instantPlace ? 0 : unit.transitDurationSec,
       });
       break;
     }
@@ -865,6 +984,9 @@ export function dispatch(state, action) {
       }
       next.treasury.cash -= fee;
       next.treasury.cumulativeSpend.hrFees += fee;
+      if (next.treasury.quarterSpend) {
+        next.treasury.quarterSpend.hrFees += fee;
+      }
       next.hr.candidates = [];
       fillHrCandidates(next, data);
       pushMemo(next, `HR refreshed the desk with 3 new candidates (-$${Math.round(fee / 1000)}k).`, 'info');
@@ -890,6 +1012,7 @@ export function dispatch(state, action) {
       const existingSame = next.staff.filter((u) => u.kind === 'agent' && u.modelId === model.id).length;
       const agentName = `${model.shortName} #${existingSame + 1}`;
       const transitSec = round2(2.0 / Math.max(0.5, model.sprintSpeed || 1.35));
+      const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
       const unit = {
         id: `ag_${next.nextStaffSeq}`,
         kind: 'agent',
@@ -899,9 +1022,9 @@ export function dispatch(state, action) {
         title: model.name,
         color: model.color || '#6366F1',
         tier: model.tier || 1,
-        room: 'ai_lab',
-        originRoom: 'ai_lab',
-        targetRoom: action.targetRoom,
+        room: instantPlace ? action.targetRoom : 'ai_lab',
+        originRoom: instantPlace ? null : 'ai_lab',
+        targetRoom: instantPlace ? null : action.targetRoom,
         transitProgress: 0,
         transitDurationSec: transitSec,
         skill: round2(model.baseSkill),
@@ -918,12 +1041,15 @@ export function dispatch(state, action) {
       next.nextStaffSeq += 1;
       next.treasury.cash -= model.setupCost;
       next.treasury.cumulativeSpend.agentCompute += model.setupCost;
+      if (next.treasury.quarterSpend) {
+        next.treasury.quarterSpend.agentCompute += model.setupCost;
+      }
       next.staff.push(unit);
       next.onboardingFlags.firstSpend = true;
 
       pushMemo(
         next,
-        `Rolled out ${agentName} (${unit.skill.toFixed(2)}×) → ${action.targetRoom.toUpperCase()} (+${model.aiRiskPerMonth} Risk/mo)`,
+        `Rolled out ${agentName} (${unit.skill.toFixed(2)}×) → ${action.targetRoom.toUpperCase()} (-${model.aiRiskPerMonth} Sec/mo)`,
         'info'
       );
       events.push({
@@ -935,13 +1061,14 @@ export function dispatch(state, action) {
         setupCost: model.setupCost,
       });
       events.push({
-        type: 'STAFF_DISPATCHED',
+        type: instantPlace ? 'STAFF_ARRIVED' : 'STAFF_DISPATCHED',
         staffId: unit.id,
         kind: 'agent',
         name: unit.name,
         fromRoom: 'ai_lab',
+        room: action.targetRoom,
         targetRoom: action.targetRoom,
-        transitSec,
+        transitSec: instantPlace ? 0 : transitSec,
       });
       break;
     }
@@ -955,7 +1082,7 @@ export function dispatch(state, action) {
         return reject('AGENT_NOT_FOUND', `AI Agent not found: ${action.agentId}`);
       }
       const [removed] = next.staff.splice(idx, 1);
-      pushMemo(next, `Decommissioned ${removed.name} (saved compute & cyber risk).`, 'info');
+      pushMemo(next, `Decommissioned ${removed.name} (saved compute & Security drag).`, 'info');
       events.push({
         type: 'AGENT_DECOMMISSIONED',
         agentId: removed.id,
@@ -1014,9 +1141,12 @@ export function dispatch(state, action) {
       next.nextStaffSeq += 1;
       next.treasury.cash -= arch.hireFee;
       next.treasury.cumulativeSpend.hrFees += arch.hireFee;
+      if (next.treasury.quarterSpend) {
+        next.treasury.quarterSpend.hrFees += arch.hireFee;
+      }
       next.staff.push(staffMember);
       next.onboardingFlags.firstSpend = true;
-      syncHumanDeploySlots(next);
+      syncHumanDeploySlots(next, getEffectiveRoomOutput);
 
       events.push({
         type: 'STAFF_HIRED',
@@ -1039,7 +1169,7 @@ export function dispatch(state, action) {
       }
       next.onboardingFlags.firstMove = true;
       events.push(res.event);
-      events.push(...syncHumanDeploySlots(next));
+      events.push(...syncHumanDeploySlots(next, getEffectiveRoomOutput));
       break;
     }
 
@@ -1064,44 +1194,6 @@ export function dispatch(state, action) {
       break;
     }
 
-    case 'CHOOSE_INITIATIVE': {
-      if (next.phase !== 'quarterly_review') {
-        return reject('INVALID_PHASE', 'No quarterly review active');
-      }
-      const card = next.pendingInitiativeChoices.find((c) => c.id === action.initiativeId);
-      if (!card) {
-        return reject('INVALID_INITIATIVE', `Unknown initiative: ${action.initiativeId}`);
-      }
-      if (typeof card.cashDelta === 'number' && Number.isFinite(card.cashDelta)) {
-        next.treasury.cash += card.cashDelta;
-        if (card.cashDelta < 0) {
-          next.treasury.cumulativeSpend.initiativeCost += Math.abs(card.cashDelta);
-        }
-      }
-      applyKpiDeltas(next, card.kpiDeltas);
-      if (card.modifierDeltas) {
-        for (const [k, v] of Object.entries(card.modifierDeltas)) {
-          if (typeof v === 'number' && Number.isFinite(v) && k in next.modifiers) {
-            next.modifiers[k] += v;
-          }
-        }
-        next.modifiers.elasticOpexDiscount = clamp(next.modifiers.elasticOpexDiscount, 0, 0.5);
-        next.modifiers.devRevenueMultiplier = clamp(next.modifiers.devRevenueMultiplier, 0.5, 3.5);
-      }
-      next.activeInitiatives.push(card.id);
-      next.pendingInitiativeChoices = [];
-      pushMemo(next, `Board approved: ${card.title}`, 'info');
-      next.phase = 'running';
-      next.speed = 1;
-      events.push({
-        type: 'INITIATIVE_CHOSEN',
-        initiativeId: card.id,
-        title: card.title,
-      });
-      events.push(...checkImmediateDefeatConditions(next));
-      break;
-    }
-
     case 'SET_SETTING': {
       if (action.key === 'autoResumeIncidents') {
         next.settings.autoResumeIncidents = Boolean(action.value);
@@ -1115,6 +1207,7 @@ export function dispatch(state, action) {
       return reject('UNKNOWN_ACTION', `Unknown action type: ${action.type}`);
   }
 
-  refreshTreasurySnapshot(next, data);
+  syncHumanDeploySlots(next, getEffectiveRoomOutput);
+  refreshTreasurySnapshot(next, data, getEffectiveRoomOutput);
   return { state: next, events };
 }

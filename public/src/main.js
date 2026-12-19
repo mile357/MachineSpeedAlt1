@@ -27,6 +27,7 @@ const EVENT_TO_AUDIO = {
   BLUE_OPTION_USED: 'blue_option',
   HAZARD_CLEARED: 'cleared',
   QUARTERLY_REVIEW_STARTED: 'quarter',
+  QUARTER_STARTED: 'select',
   VICTORY: 'victory',
   DEFEAT: 'defeat'
 };
@@ -66,6 +67,8 @@ async function boot() {
     hoveredRoomId: null,
     activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
     techTreeRoom: null,
+    kickoffIntroOpen: true,
+    quarterlySlideOpen: true,
     menuOpen: false,
     showScoresModal: false,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
@@ -74,7 +77,6 @@ async function boot() {
   };
 
   let lastProfileKey = '';
-
   let memoTimer = null;
   let lastFrameMs = performance.now();
   let lastActivityMs = performance.now();
@@ -84,6 +86,7 @@ async function boot() {
   const menuEl = document.getElementById('menu-popover');
   const buildingSvgEl = document.getElementById('building-svg');
   const officeTipEl = document.getElementById('office-tip');
+  const planningBarEl = document.getElementById('planning-bar');
   const profileCardEl = document.getElementById('unit-profile-card');
   const overlayEl = document.getElementById('overlay-layer');
   const tacticalEl = document.getElementById('tactical-banner');
@@ -117,11 +120,23 @@ async function boot() {
 
       if (ev.type === 'BOARD_MEMO' && ev.text) showToast(ev.text);
       else if (ev.type === 'HAZARD_EXPIRED' && ev.cascadeLabel) showToast(`Cascade: ${ev.cascadeLabel}`);
-      else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Tech'} is now live!`);
-      else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Tech'} paused — send a Human to resume!`);
+      else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Upgrade'} is now live!`);
+      else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Upgrade'} paused — send a Human to build!`);
       else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
 
-      if (ev.type === 'INCIDENT_TRIGGERED' || ev.type === 'QUARTERLY_REVIEW_STARTED') {
+      if (ev.type === 'KICKOFF_STARTED') {
+        ui.kickoffIntroOpen = true;
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        closeModals();
+      }
+      if (ev.type === 'QUARTERLY_REVIEW_STARTED') {
+        ui.quarterlySlideOpen = true;
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        closeModals();
+      }
+      if (ev.type === 'INCIDENT_TRIGGERED') {
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
@@ -161,7 +176,9 @@ async function boot() {
         lastActivityMs = performance.now();
         if (state.phase === 'title') {
           sendAction({ type: 'START_GAME' });
-          if (speed !== 1) sendAction({ type: 'SET_SPEED', speed });
+          return;
+        }
+        if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
           return;
         }
         if (state.phase === 'tactical_pause' && speed > 0) {
@@ -208,6 +225,8 @@ async function boot() {
         ui.menuOpen = false;
         closeModals();
         ui.selectedStaffId = null;
+        ui.kickoffIntroOpen = true;
+        ui.quarterlySlideOpen = true;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
       }
@@ -230,13 +249,25 @@ async function boot() {
           audio.playChime('select');
           renderAll();
         } else if (roomId === 'conference') {
-          showToast(state.phase === 'quarterly_review'
-            ? 'Board Review in progress!'
-            : `Conference Room · Next Board Vote end of Q${Math.min(3, state.quarter)}`);
+          if (state.phase === 'quarterly_review') {
+            ui.quarterlySlideOpen = true;
+            audio.playChime('select');
+            renderAll();
+          } else if (state.phase === 'kickoff') {
+            ui.kickoffIntroOpen = true;
+            audio.playChime('select');
+            renderAll();
+          } else {
+            showToast(`Conference Room · Next Board Review & Upgrade Pick at end of Q${Math.min(3, state.quarter)}`);
+          }
         }
       },
-      onOpenTechTree(deptId) {
+      onOpenUpgrades(deptId) {
         lastActivityMs = performance.now();
+        if (state.phase !== 'kickoff' && state.phase !== 'quarterly_review') {
+          showToast('Upgrades are chosen during Quarterly Board Reviews!');
+          return;
+        }
         ui.selectedStaffId = null;
         ui.activeModal = 'tech_tree';
         ui.techTreeRoom = deptId;
@@ -281,9 +312,6 @@ async function boot() {
           audio.playChime('select');
           renderAll();
         }
-      },
-      onToggleOpex(deptId) {
-        sendAction({ type: 'TOGGLE_OPEX', departmentId: deptId });
       }
     }
   });
@@ -291,12 +319,42 @@ async function boot() {
   const overlays = createOverlays({
     overlayEl,
     tacticalEl,
+    planningBarEl,
     data,
     callbacks: {
       onStartGame() {
         audio.playChime('select');
         requestWakeLock();
         sendAction({ type: 'START_GAME' });
+      },
+      onCloseKickoffIntro() {
+        ui.kickoffIntroOpen = false;
+        audio.playChime('select');
+        renderAll();
+      },
+      onOpenKickoffIntro() {
+        closeModals();
+        ui.kickoffIntroOpen = true;
+        audio.playChime('select');
+        renderAll();
+      },
+      onCloseQuarterlySlide() {
+        ui.quarterlySlideOpen = false;
+        audio.playChime('select');
+        renderAll();
+      },
+      onOpenQuarterlySlide() {
+        closeModals();
+        ui.quarterlySlideOpen = true;
+        audio.playChime('select');
+        renderAll();
+      },
+      onStartQuarter() {
+        closeModals();
+        ui.selectedStaffId = null;
+        ui.kickoffIntroOpen = false;
+        ui.quarterlySlideOpen = false;
+        sendAction({ type: 'START_QUARTER', speed: 1 });
       },
       onCloseModal() {
         closeModals();
@@ -323,19 +381,17 @@ async function boot() {
         sendAction({ type: 'DECOMMISSION_AGENT', agentId });
       },
       onBuyTech(nodeId) {
-        sendAction({ type: 'BUY_TECH', nodeId });
-      },
-      onToggleOpex(deptId) {
-        sendAction({ type: 'TOGGLE_OPEX', departmentId: deptId });
+        const res = sendAction({ type: 'BUY_TECH', nodeId });
+        if (!res.events.some((e) => e.type === 'ACTION_REJECTED')) {
+          closeModals();
+          renderAll();
+        }
       },
       onChooseIncidentOption(optionId) {
         sendAction({ type: 'CHOOSE_INCIDENT_OPTION', optionId });
       },
       onDeployAndResume() {
         sendAction({ type: 'DEPLOY_AND_RESUME', speed: 1 });
-      },
-      onChooseInitiative(initiativeId) {
-        sendAction({ type: 'CHOOSE_INITIATIVE', initiativeId });
       },
       async onOpenScores() {
         leaderboardEntries = await leaderboard.listTop(10);
@@ -349,6 +405,8 @@ async function boot() {
       onRestart() {
         closeModals();
         ui.selectedStaffId = null;
+        ui.kickoffIntroOpen = true;
+        ui.quarterlySlideOpen = true;
         submittedRunId = null;
         sendAction({ type: 'RESTART', seed: nextSeed() });
       }
@@ -384,7 +442,6 @@ async function boot() {
       : ['dev', 'sec', 'infra', 'cx'].map((d) => `${(u.skills?.[d] ?? 0).toFixed(2)}:${(u.initialSkills?.[d] ?? 0).toFixed(2)}`).join(',');
     const key = `${u.id}|${posKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
     if (key === lastProfileKey) {
-      // Update hover highlight classes in-place (zero DOM thrash during pointer hover!)
       for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
         btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
       }
@@ -431,11 +488,11 @@ async function boot() {
       const drift = u.lastDriftDelta || 0;
       const riskChip = document.createElement('span');
       riskChip.className = 'delta-chip is-bad';
-      riskChip.textContent = `+${u.aiRiskPerMonth} Risk/mo`;
-      const noSlot = document.createElement('span');
-      noSlot.className = 'delta-chip is-warn';
-      noSlot.textContent = 'No Tech Slots';
-      tags.append(riskChip, noSlot);
+      riskChip.textContent = `-${u.aiRiskPerMonth} Sec/mo`;
+      const noBuild = document.createElement('span');
+      noBuild.className = 'delta-chip is-warn';
+      noBuild.textContent = 'No Tech Build';
+      tags.append(riskChip, noBuild);
       if (drift !== 0) {
         const dChip = document.createElement('span');
         dChip.className = `delta-chip ${drift > 0 ? 'is-good' : 'is-bad'}`;
@@ -443,10 +500,10 @@ async function boot() {
         tags.appendChild(dChip);
       }
     } else {
-      const slotChip = document.createElement('span');
-      slotChip.className = 'delta-chip is-good';
-      slotChip.textContent = 'Tech Slot ✓';
-      tags.appendChild(slotChip);
+      const buildChip = document.createElement('span');
+      buildChip.className = 'delta-chip is-good';
+      buildChip.textContent = 'Builds Upgrades ✓';
+      tags.appendChild(buildChip);
       if ((u.burnout || 0) > 50) {
         const bChip = document.createElement('span');
         bChip.className = 'delta-chip is-warn';
@@ -546,10 +603,21 @@ async function boot() {
       if (!u) return null;
       return {
         valid: true,
-        label: `Moving ${u.name} · ${u.kind === 'agent' ? 'Bot (no Tech slots)' : 'Human (+Tech slot)'}`
+        label: `Moving ${u.name} · ${u.kind === 'agent' ? 'Bot (Trait only)' : 'Human (Trait + Upgrade Speed)'}`
       };
     }
     return null;
+  }
+
+  function updateOfficeTip() {
+    if (!officeTipEl) return;
+    if (state.phase === 'kickoff') {
+      officeTipEl.textContent = 'Kickoff: Hire in HR/AI Lab · Click any room to pick Q1 upgrades · Click people to arrange';
+    } else if (state.phase === 'quarterly_review') {
+      officeTipEl.textContent = 'Quarterly Review: Click any room to choose its next upgrade, then click ▶ Start Quarter';
+    } else {
+      officeTipEl.textContent = 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds room score steady';
+    }
   }
 
   function renderAll(dtVisual = 0) {
@@ -558,6 +626,7 @@ async function boot() {
       : null;
     const activeCue = resolveActiveCue(state);
 
+    updateOfficeTip();
     report.update(state, buildPreviewInfo());
     renderMenu();
     renderProfileCard();
@@ -574,6 +643,8 @@ async function boot() {
       state,
       activeModal: ui.activeModal,
       techTreeRoom: ui.techTreeRoom,
+      kickoffIntroOpen: ui.kickoffIntroOpen,
+      quarterlySlideOpen: ui.quarterlySlideOpen,
       showScoresModal: ui.showScoresModal,
       leaderboardEntries,
       personalBest: leaderboardEntries[0] || null
@@ -629,7 +700,6 @@ async function boot() {
       handleEvents(res.events);
       renderAll(dt);
     } else if (floorplan.isGatheringActive()) {
-      // Smoothly animate Conference Room gather/return walk even while paused for Quarterly Review!
       floorplan.update(state, {
         selectedStaffId: ui.selectedStaffId,
         selectedPreview: null,
@@ -643,6 +713,8 @@ async function boot() {
         lastActivityMs = nowMs;
         closeModals();
         ui.selectedStaffId = null;
+        ui.kickoffIntroOpen = true;
+        ui.quarterlySlideOpen = true;
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });
         renderAll(dt);

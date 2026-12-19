@@ -125,17 +125,20 @@ class TestDataContracts(unittest.TestCase):
             self.assertIn(item["col"], {0, 1})
             self.assertGreater(item["capexCost"], 0)
             self.assertGreaterEqual(item["monthlyUpkeep"], 0)
-            self.assertTrue(10 <= item["deploySeconds"] <= 40)
+            self.assertTrue(200 <= item["deploySeconds"] <= 234)
             self.assertTrue(item.get("summary"))
             for req in item.get("requires", []):
                 self.assertIn(req, capex_ids)
             by_dept[item["department"]].append(item)
 
-        # Verify 2-2-1 diamond DAG per department
+        # Verify 5 master-list upgrades per department and logical FIDO2 -> MFA dependency
         for dept, nodes in by_dept.items():
             self.assertEqual(len(nodes), 5, f"{dept} must have 5 tech nodes")
-            tiers = [sum(1 for n in nodes if n["tier"] == t) for t in (1, 2, 3)]
-            self.assertEqual(tiers, [2, 2, 1], f"{dept} must follow 2-2-1 tier shape")
+            # At least 2 immediately available upgrades per room
+            roots = [n for n in nodes if len(n.get("requires", [])) == 0]
+            self.assertGreaterEqual(len(roots), 2, f"{dept} must have >=2 immediately available upgrades")
+        fido = next(n for n in capex if n["id"] == "capex_sec_phish_keys")
+        self.assertIn("sec_sso_mfa", fido.get("requires", []))
 
         opex_depts = {item["department"] for item in opex}
         self.assertEqual(opex_depts, VALID_ROOMS)

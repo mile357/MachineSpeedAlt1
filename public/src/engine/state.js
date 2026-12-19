@@ -1,6 +1,6 @@
 /**
- * Canonical GameState Constants, Factory, HR Generator, Tech Slot Sync & Cloning
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (7-Room Fauxel Pivot).
+ * Canonical GameState Constants, Factory, HR Generator, Tech Build Sync & Cloning
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
  */
 
 import { normalizeSeed, nextFloat, nextInt } from './rng.js';
@@ -12,6 +12,8 @@ export const STAFF_ROLES = ['dev', 'sec', 'infra', 'cx', 'generalist'];
 
 export const TICK_DT = 0.1;
 export const MONTH_DURATION_SEC = 78;
+export const UPGRADE_QUARTER_WORK = 222; // 3 * 78 = 234s/quarter; 1.0x human finishes ~12s before next quarter
+export const TRAIT_SCALE_PER_MONTH = 6.0; // pts/mo per 1.0x deviation from break-even 1.0x room multiplier
 export const STARTING_CASH = 650000;
 export const OVERDRAFT_LIMIT = -50000;
 export const IDLE_OPEX_WARNING_SEC = 10;
@@ -26,6 +28,19 @@ export const HR_CANDIDATE_COUNT = 3;
 export const HR_REFRESH_FEE = 10000;
 export const MAX_INCIDENTS_PER_RUN = 7;
 export const MAX_MEMO_LOG = 20;
+
+export function createEmptyQuarterSpend() {
+  return {
+    revenue: 0,
+    capex: 0,
+    capexUpkeep: 0,
+    elasticOpex: 0,
+    payroll: 0,
+    agentCompute: 0,
+    incidentLoss: 0,
+    hrFees: 0,
+  };
+}
 
 export function clamp(val, min, max) {
   const n = Number(val);
@@ -201,7 +216,6 @@ export function generateCandidate(state, data, preferredRole = null) {
   let portraitId;
   const poolKeys = cfg.portraitPools ? Object.keys(cfg.portraitPools) : [];
   if (poolKeys.length > 0) {
-    // Pick a matching (portrait, name) pool so HR portraits align with candidate names
     const poolKey = poolKeys[rollInt(state, 0, poolKeys.length - 1)];
     const pool = cfg.portraitPools[poolKey];
     const poolNames = pool?.names || cfg.names || ['Maya', 'Devon', 'Sora', 'Elena'];
@@ -289,22 +303,54 @@ export function countStationedHumans(state, deptId) {
   return count;
 }
 
+function defaultHumanEffectiveOutput(unit, deptId) {
+  if (unit.kind !== 'human') return 0;
+  const rawSkill =
+    unit.skills && typeof unit.skills[deptId] === 'number'
+      ? clamp(unit.skills[deptId], SKILL_MIN, SKILL_MAX)
+      : unit.role === deptId
+        ? 1.5
+        : unit.role === 'generalist'
+          ? 1.0
+          : 0.8;
+  const b = clamp(unit.burnout || 0, 0, 100);
+  const bf = b <= BURNOUT_WARNING_THRESHOLD
+    ? 1.0
+    : round2(clamp(1.0 - ((b - BURNOUT_WARNING_THRESHOLD) / (100 - BURNOUT_WARNING_THRESHOLD)) * 0.4, 0.6, 1.0));
+  return rawSkill * bf;
+}
+
+export function computeHumanBuildSpeed(state, deptId, getEffectiveOutput = null) {
+  const data = getData(state);
+  let total = 0;
+  for (const unit of state.staff) {
+    if (unit.kind !== 'human' || unit.targetRoom || unit.room !== deptId) continue;
+    total += getEffectiveOutput
+      ? getEffectiveOutput(state, unit, deptId, data)
+      : defaultHumanEffectiveOutput(unit, deptId);
+  }
+  return round2(total);
+}
+
 /**
- * Derive maxConcurrentDeploys and deployment paused/queued status per room.
- * Only non-transiting HUMANS unlock Tech Tree deployment slots.
- * AI Agents NEVER unlock Tech Tree deployment slots.
- * Returns any newly paused events.
+ * Derive per-room Human build speed and active deployment paused/deploying status.
+ * Only non-transiting HUMANS contribute to upgrade build speed (AI Agents NEVER do).
  */
-export function syncHumanDeploySlots(state) {
+export function syncHumanDeploySlots(state, getEffectiveOutput = null) {
   const events = [];
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
     const slots = countStationedHumans(state, deptId);
+    const buildSpeed = computeHumanBuildSpeed(state, deptId, getEffectiveOutput);
     dept.maxConcurrentDeploys = slots;
+    if (state.roomHumanMultipliers) {
+      state.roomHumanMultipliers[deptId] = buildSpeed;
+    }
 
-    dept.deployments.forEach((dep, idx) => {
+    dept.deployments.forEach((dep) => {
       const prevStatus = dep.status;
-      if (slots === 0) {
+      dep.currentSpeed = buildSpeed;
+      if (buildSpeed <= 0) {
         dep.status = 'paused';
         dep.pausedReason = 'needs_human';
         if (prevStatus === 'deploying') {
@@ -316,12 +362,9 @@ export function syncHumanDeploySlots(state) {
             reason: 'needs_human',
           });
         }
-      } else if (idx < slots) {
+      } else {
         dep.status = 'deploying';
         dep.pausedReason = null;
-      } else {
-        dep.status = 'queued';
-        dep.pausedReason = 'waiting_slot';
       }
     });
   }
@@ -460,11 +503,17 @@ export function createInitialState(rawData, options = {}) {
     };
   });
 
+  const initialPhase = options.startPhase
+    ? options.startPhase
+    : options.skipTitle
+      ? 'running'
+      : 'title';
+
   const state = {
     seed,
     rngState: planned.rngState,
-    phase: options.skipTitle ? 'running' : 'title',
-    speed: options.skipTitle ? 1 : 0,
+    phase: initialPhase,
+    speed: initialPhase === 'running' ? 1 : 0,
     elapsedSec: 0,
     month: 1,
     monthProgress: 0,
@@ -475,6 +524,14 @@ export function createInitialState(rawData, options = {}) {
     treasury: {
       cash: STARTING_CASH,
       grossMonthlyRevenue: 0,
+      revenueFactors: {
+        baseMonthlyRevenue: data.fiscalCalendar?.baseMonthlyRevenue ?? 100000,
+        seasonalMultiplier: 0.78,
+        productFactor: 1.15,
+        uptimeFactor: 0.96,
+        trustFactor: 0.91,
+        upgradeRevenueBonus: 1.0,
+      },
       monthlyPayroll: 0,
       monthlyAgentCompute: 0,
       monthlyCapexUpkeep: 0,
@@ -485,8 +542,10 @@ export function createInitialState(rawData, options = {}) {
       monthActualProfit: 0,
       runwayMonths: null,
       overdraftActive: false,
+      quarterSpend: createEmptyQuarterSpend(),
       cumulativeSpend: {
         capex: 0,
+        capexUpkeep: 0,
         elasticOpex: 0,
         payroll: 0,
         agentCompute: 0,
@@ -497,15 +556,35 @@ export function createInitialState(rawData, options = {}) {
     },
 
     kpis: {
-      aiExposure: 15,
-      securityPosture: 55,
-      systemUptime: 98,
-      customerTrust: 85,
+      productQuality: 55,
+      securityPosture: 60,
+      systemUptime: 92,
+      customerTrust: 82,
+    },
+
+    kpiRates: {
+      productQuality: 0,
+      securityPosture: 0,
+      systemUptime: 0,
+      customerTrust: 0,
+    },
+
+    roomMultipliers: {
+      dev: 0,
+      sec: 0,
+      infra: 0,
+      cx: 0,
+    },
+
+    roomHumanMultipliers: {
+      dev: 0,
+      sec: 0,
+      infra: 0,
+      cx: 0,
     },
 
     modifiers: {
       devRevenueMultiplier: 1.0,
-      aiExposureGrowthBonus: 0,
       securityDrainBonus: 0,
       infraCapacityBonus: 0,
       cxTrustBufferBonus: 0,
@@ -526,6 +605,7 @@ export function createInitialState(rawData, options = {}) {
     quarterlyResults: [],
     quarterlyDriftLog: [],
     missedQuarterStreak: 0,
+    reviewPickedRooms: [],
     activeInitiatives: [],
     pendingInitiativeChoices: [],
 
@@ -555,7 +635,7 @@ export function createInitialState(rawData, options = {}) {
   attachData(state, data);
   fillHrCandidates(state, data);
   syncHumanDeploySlots(state);
-  pushMemo(state, 'FY26 opened! Visit HR to hire talent or AI Lab to deploy bots.', 'info');
+  pushMemo(state, 'FY26 Kickoff! Hire your team in HR/AI Lab and pick Q1 upgrades for each room.', 'info');
   return state;
 }
 
@@ -591,9 +671,16 @@ export function cloneState(state) {
     ...state,
     treasury: {
       ...state.treasury,
+      revenueFactors: state.treasury.revenueFactors ? { ...state.treasury.revenueFactors } : {},
+      quarterSpend: state.treasury.quarterSpend
+        ? { ...state.treasury.quarterSpend }
+        : createEmptyQuarterSpend(),
       cumulativeSpend: { ...state.treasury.cumulativeSpend },
     },
     kpis: { ...state.kpis },
+    kpiRates: state.kpiRates ? { ...state.kpiRates } : { productQuality: 0, securityPosture: 0, systemUptime: 0, customerTrust: 0 },
+    roomMultipliers: state.roomMultipliers ? { ...state.roomMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
+    roomHumanMultipliers: state.roomHumanMultipliers ? { ...state.roomHumanMultipliers } : { dev: 0, sec: 0, infra: 0, cx: 0 },
     modifiers: { ...state.modifiers },
     departments,
     hr: {
@@ -609,10 +696,19 @@ export function cloneState(state) {
       initialSkills: m.initialSkills ? { ...m.initialSkills } : undefined,
     })),
     boardHistory: state.boardHistory.map((h) => ({ ...h })),
-    quarterlyResults: state.quarterlyResults.map((q) => ({ ...q })),
+    quarterlyResults: state.quarterlyResults.map((q) => ({
+      ...q,
+      spend: q.spend ? { ...q.spend } : undefined,
+      kpis: q.kpis ? { ...q.kpis } : undefined,
+      kpiRates: q.kpiRates ? { ...q.kpiRates } : undefined,
+      revenueFactors: q.revenueFactors ? { ...q.revenueFactors } : undefined,
+      monthlySnapshot: q.monthlySnapshot ? { ...q.monthlySnapshot } : undefined,
+      driftEvents: Array.isArray(q.driftEvents) ? q.driftEvents.map((d) => ({ ...d })) : undefined,
+    })),
     quarterlyDriftLog: (state.quarterlyDriftLog || []).map((d) => ({ ...d })),
-    activeInitiatives: state.activeInitiatives.slice(),
-    pendingInitiativeChoices: state.pendingInitiativeChoices.map((c) => ({
+    reviewPickedRooms: (state.reviewPickedRooms || []).slice(),
+    activeInitiatives: (state.activeInitiatives || []).slice(),
+    pendingInitiativeChoices: (state.pendingInitiativeChoices || []).map((c) => ({
       ...c,
       kpiDeltas: c.kpiDeltas ? { ...c.kpiDeltas } : {},
       modifierDeltas: c.modifierDeltas ? { ...c.modifierDeltas } : {},
@@ -657,10 +753,14 @@ export function cloneState(state) {
 
 export function applyKpiDeltas(state, deltas) {
   if (!deltas || typeof deltas !== 'object') return;
-  for (const key of ['aiExposure', 'securityPosture', 'systemUptime', 'customerTrust']) {
+  for (const key of ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust']) {
     if (typeof deltas[key] === 'number' && Number.isFinite(deltas[key])) {
       state.kpis[key] = clamp(state.kpis[key] + deltas[key], 0, 100);
     }
+  }
+  // Translate legacy positive aiExposure penalties from incidents into Security Defense hits
+  if (typeof deltas.aiExposure === 'number' && Number.isFinite(deltas.aiExposure) && deltas.aiExposure !== 0) {
+    state.kpis.securityPosture = clamp(state.kpis.securityPosture - deltas.aiExposure * 0.5, 0, 100);
   }
 }
 

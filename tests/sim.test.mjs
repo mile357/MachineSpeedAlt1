@@ -1,12 +1,13 @@
 /**
- * Deterministic Unit & Integration Tests for Machine Speed (7-Room Fauxel Pivot)
- * Zero-dependency ES module — executed via tests/runner.html (headless Vivaldi CDP).
+ * Deterministic Unit & Integration Tests for Machine Speed (Gameplay Refinements Iteration 1)
+ * Zero-dependency ES module — executed via tests/runner.html.
  */
 
 import { assert, describe, test } from './assert.mjs';
 import {
   MONTH_DURATION_SEC,
   OVERDRAFT_LIMIT,
+  UPGRADE_QUARTER_WORK,
   createGame,
   dispatch,
   getPreview,
@@ -53,13 +54,13 @@ describe('determinism', () => {
   test('same seed and action sequence yield identical GameState', () => {
     const run = () => {
       let s = createGame(DATA, { seed: 424242 });
-      s = dispatch(s, { type: 'START_GAME' }).state;
+      s = dispatch(s, { type: 'START_GAME' }).state; // enters kickoff
       const cand = s.hr.candidates[0];
       s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: 'dev' }).state;
       s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+      s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
       s = step(s, 35).state;
-      s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: 'infra', active: true }).state;
-      s = step(s, 45).state;
       return JSON.stringify(s);
     };
     assert.equal(run(), run());
@@ -67,10 +68,9 @@ describe('determinism', () => {
 });
 
 describe('HR office candidates & human skill growth', () => {
-  test('HR starts with 3 unique random candidates, hires walk out of HR, refresh works', () => {
+  test('HR starts with 3 unique random candidates, hires walk out of HR during running, refresh works', () => {
     let s = createGame(DATA, { seed: 303, skipTitle: true });
     assert.equal(s.hr.candidates.length, 3);
-    // Verify portrait/name pool pairing across initial candidates
     const pools = DATA.candidates.portraitPools;
     for (const c of s.hr.candidates) {
       const inFemale = pools.female.portraits.includes(c.portraitId) && pools.female.names.includes(c.name);
@@ -98,6 +98,7 @@ describe('HR office candidates & human skill growth', () => {
     assert.ok(!s.hr.candidates.some((c) => c.id === cand.id), 'Hired candidate replaced');
     assert.equal(s.treasury.cash, cashBefore - cand.hireFee);
     assert.equal(s.treasury.cumulativeSpend.hrFees, cand.hireFee);
+    assert.equal(s.treasury.quarterSpend.hrFees, cand.hireFee);
 
     const spawned = s.staff.find((u) => u.name === cand.name);
     assert.ok(spawned);
@@ -129,70 +130,77 @@ describe('HR office candidates & human skill growth', () => {
   });
 });
 
-describe('AI Lab agents, cyber risk & quarterly random drift', () => {
-  test('Deploying AI agent rolls out of ai_lab, raises Cyber Risk, never unlocks Tech slots', () => {
-    let s = createGame(DATA, { seed: 404, skipTitle: true });
-    const cash0 = s.treasury.cash;
-    const prev = getPreview(s, {
-      type: 'DEPLOY_AGENT',
-      modelId: 'agent_copilot_pro',
-      targetRoom: 'dev',
-    });
-    assert.equal(prev.valid, true);
-    assert.equal(prev.cashDelta, -55000);
-    assert.equal(prev.aiRiskPerMonth, 3.5);
+describe('proportional room traits (1.0x flat, >1.0x up, <1.0x down) & AI bots', () => {
+  test('1.0x room multiplier holds trait flat; >1.0x increases; <1.0x decreases proportionally', () => {
+    let s = createGame(DATA, { seed: 410, startPhase: 'kickoff' });
+    // Clear staff and place exact controlled multipliers: dev=1.0, infra=1.5, cx=0.5, sec=0.0
+    s.staff = [
+      { id: 'u_dev', kind: 'human', name: 'Dev1', initials: 'D1', role: 'generalist', room: 'dev', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, initialSkills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'u_inf', kind: 'human', name: 'Inf1', initials: 'I1', role: 'infra', room: 'infra', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 0.8, sec: 0.8, infra: 1.5, cx: 0.8 }, initialSkills: { dev: 0.8, sec: 0.8, infra: 1.5, cx: 0.8 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'u_cx', kind: 'human', name: 'Cx1', initials: 'C1', role: 'cx', room: 'cx', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 0.5, sec: 0.5, infra: 0.5, cx: 0.5 }, initialSkills: { dev: 0.5, sec: 0.5, infra: 0.5, cx: 0.5 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+    ];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
 
+    // Right at start of Month 1 (no surges, no bots, no upgrades):
+    assert.equal(s.roomMultipliers.dev, 1.0);
+    assert.equal(s.kpiRates.productQuality, 0);
+    assert.ok(s.kpiRates.systemUptime > 0, `Expected positive uptime rate at 1.5x, got ${s.kpiRates.systemUptime}`);
+    assert.ok(s.kpiRates.customerTrust < 0, `Expected negative trust rate at 0.5x, got ${s.kpiRates.customerTrust}`);
+    assert.ok(s.kpiRates.securityPosture < 0, `Expected negative security rate at 0.0x, got ${s.kpiRates.securityPosture}`);
+
+    const before = { ...s.kpis };
+    s = step(s, 20).state;
+    // Product stays almost flat (only tiny growth from +0.05/mo human skill growth over 20s)
+    assert.ok(Math.abs(s.kpis.productQuality - before.productQuality) < 0.25);
+    assert.ok(s.kpis.systemUptime > before.systemUptime);
+    assert.ok(s.kpis.customerTrust < before.customerTrust);
+    assert.ok(s.kpis.securityPosture < before.securityPosture);
+  });
+
+  test('AI Agents contribute to room trait multipliers & Security drag, NEVER to upgrade build speed', () => {
+    let s = createGame(DATA, { seed: 404, startPhase: 'kickoff' });
+    // Deploy AI agent into empty Product/Dev room (0 humans there!)
     const depRes = dispatch(s, {
       type: 'DEPLOY_AGENT',
-      modelId: 'agent_copilot_pro',
+      modelId: 'agent_copilot_pro', // baseSkill 1.05, aiRiskPerMonth 3.5
       targetRoom: 'dev',
     });
     s = depRes.state;
-    assert.equal(s.treasury.cash, cash0 - 55000);
     const bot = s.staff.find((u) => u.kind === 'agent');
     assert.ok(bot);
-    assert.equal(bot.originRoom, 'ai_lab');
-    assert.equal(bot.targetRoom, 'dev');
+    assert.equal(bot.room, 'dev', 'During kickoff, agent places immediately');
+    assert.equal(s.roomMultipliers.dev, 1.05, 'AI Agent must contribute to room trait multiplier');
+    assert.equal(s.roomHumanMultipliers.dev, 0, 'AI Agent must NEVER contribute to Human upgrade build speed');
+    assert.ok(s.kpiRates.productQuality > 0, '1.05x AI Agent should lift Product rate > 0');
 
-    // Arrive in dev (0 humans in dev!)
-    s = step(s, 3.0).state;
-    assert.equal(s.staff.find((u) => u.id === bot.id).room, 'dev');
-    assert.equal(s.departments.dev.maxConcurrentDeploys, 0, 'AI agent must NEVER unlock deploy slot');
-
-    const selPrev = getPreview(s, { type: 'SELECT_STAFF', staffId: bot.id });
-    assert.equal(selPrev.rooms.dev.unlocksDeploySlot, false);
-
-    // Buy T1 tech in dev with only an AI Agent stationed → must PAUSE (needs_human)
+    // Queue upgrade in dev -> must be paused (needs_human) despite AI agent in room!
     const buyRes = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
     s = buyRes.state;
     assert.equal(s.departments.dev.deployments[0].status, 'paused');
     assert.equal(s.departments.dev.deployments[0].pausedReason, 'needs_human');
-    assert.ok(buyRes.events.some((e) => e.type === 'TECH_PAUSED'));
+    assert.equal(s.departments.dev.deployments[0].currentSpeed, 0);
 
-    // Cyber risk rises noticeably faster with agent active vs without
-    let sNoAgent = createGame(DATA, { seed: 404, skipTitle: true });
-    s = step(s, 30).state;
-    sNoAgent = step(sNoAgent, 30).state;
-    assert.ok(
-      s.kpis.aiExposure > sNoAgent.kpis.aiExposure,
-      'AI Agent must raise Cyber Risk continuously'
-    );
+    // Start Q1 and step 20s -> upgrade progress must remain 0!
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s = step(s, 20).state;
+    assert.equal(s.departments.dev.deployments[0].progressSec, 0, 'AI agent must not advance upgrade bar');
 
-    // Decommissioning sheds compute & removes agent
+    // Decommissioning sheds compute & Security drag
+    const secRateWithBot = s.kpiRates.securityPosture;
     const decRes = dispatch(s, { type: 'DECOMMISSION_AGENT', agentId: bot.id });
     s = decRes.state;
     assert.equal(s.staff.filter((u) => u.kind === 'agent').length, 0);
     assert.equal(s.treasury.monthlyAgentCompute, 0);
-    assert.ok(decRes.events.some((e) => e.type === 'AGENT_DECOMMISSIONED'));
+    assert.ok(s.kpiRates.securityPosture > secRateWithBot, 'Decommissioning bot should relieve Security drag');
   });
 
-  test('AI Agent skill drifts randomly once per quarter at Q2 boundary', () => {
-    let s = createGame(DATA, { seed: 505, skipTitle: true });
+  test('AI Agent skill drifts randomly at Q2 boundary & is captured in Quarterly Status Report', () => {
+    let s = createGame(DATA, { seed: 505, startPhase: 'kickoff' });
     s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: 'cx' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
     const bot = s.staff.find((u) => u.kind === 'agent');
     const initialSkill = bot.skill;
 
-    // Teleport cleanly to end of Month 3 with scheduled incidents done
     s.month = 3;
     s.quarter = 1;
     s.monthProgress = 0.99;
@@ -205,103 +213,112 @@ describe('AI Lab agents, cyber risk & quarterly random drift', () => {
 
     const r = step(s, 2.0);
     s = r.state;
+    assert.equal(s.phase, 'quarterly_review');
     assert.equal(s.month, 4);
     assert.ok(r.events.some((e) => e.type === 'AGENT_DRIFTED'));
     assert.equal(s.quarterlyDriftLog.length, 1);
     const updatedBot = s.staff.find((u) => u.id === bot.id);
     assert.notEqual(updatedBot.skill, initialSkill);
     assert.inRange(updatedBot.skill, 0.5, 2.0);
+
+    // Status Report snapshot exists with budget breakdown and drift recap
+    const q1 = s.quarterlyResults[0];
+    assert.ok(q1 && q1.spend && q1.revenueFactors && q1.monthlySnapshot);
+    assert.equal(q1.driftEvents.length, 1);
+    assert.ok(q1.spend.agentCompute > 0);
   });
 });
 
-describe('branching Tech Trees & human-gated concurrent deployment', () => {
-  test('Tech prerequisites enforced; pulling last human pauses deployment mid-flight', () => {
-    let s = createGame(DATA, { seed: 606, skipTitle: true });
-    // Tier-2 node requires sec_sso_mfa first
+describe('quarterly-only upgrades, prerequisites & human multiplier build speed', () => {
+  test('Upgrades only allowed in Kickoff/Review; 1.0x finishes in ~1 quarter; 1.2x + 0.8x = 2.0x builds 2x faster', () => {
+    let s = createGame(DATA, { seed: 606 });
+    s = dispatch(s, { type: 'START_GAME' }).state;
+    assert.equal(s.phase, 'kickoff');
+
+    // Technical prerequisite enforced: Hardware FIDO2 Keys requires Company SSO & App MFA
     const prereqFail = dispatch(s, { type: 'BUY_TECH', nodeId: 'capex_sec_phish_keys' });
     assert.equal(prereqFail.events[0].type, 'ACTION_REJECTED');
     assert.equal(prereqFail.events[0].code, 'MISSING_PREREQ');
 
-    // Buy Tier-1 node in Security (Alice is stationed there → 1 human slot)
-    const buy1 = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' });
-    s = buy1.state;
-    assert.equal(s.departments.sec.deployments[0].status, 'deploying');
+    // Place exact 1.0x human in infra, and 1.2x + 0.8x = 2.0x humans in sec
+    s.staff = [
+      { id: 'h1', kind: 'human', name: 'Solo', initials: 'SO', role: 'generalist', room: 'infra', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, initialSkills: { dev: 1.0, sec: 1.0, infra: 1.0, cx: 1.0 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'h2', kind: 'human', name: 'Lead', initials: 'LE', role: 'sec', room: 'sec', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 0.8, sec: 1.2, infra: 0.8, cx: 0.8 }, initialSkills: { dev: 0.8, sec: 1.2, infra: 0.8, cx: 0.8 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+      { id: 'h3', kind: 'human', name: 'Pair', initials: 'PA', role: 'dev', room: 'sec', originRoom: null, targetRoom: null, transitProgress: 0, transitDurationSec: 2, skills: { dev: 1.2, sec: 0.8, infra: 0.8, cx: 0.8 }, initialSkills: { dev: 1.2, sec: 0.8, infra: 0.8, cx: 0.8 }, burnout: 0, monthlySalary: 10000, hiredMonth: 1 },
+    ];
+    s.plannedIncidentMonths.forEach((p) => { p.triggered = true; });
 
-    // Queue a second Tier-1 node in Security (only 1 human → queued behind first!)
-    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_edr_alerts' }).state;
-    assert.equal(s.departments.sec.deployments[1].status, 'queued');
-    assert.equal(s.departments.sec.deployments[1].pausedReason, 'waiting_slot');
+    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'infra_autoscale' }).state;
+    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
 
-    // Advance 5s so first node makes progress
-    s = step(s, 5.0).state;
-    const progressBefore = s.departments.sec.deployments[0].progressSec;
-    assert.ok(progressBefore > 4.0);
+    // Cannot queue a second upgrade in same room while one is building
+    const dupRes = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_edr_alerts' });
+    assert.equal(dupRes.events[0].code, 'UPGRADE_IN_PROGRESS');
 
-    // Move Alice out of Security → deployment pauses immediately!
-    const moveRes = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'infra' });
-    s = moveRes.state;
-    assert.equal(s.departments.sec.maxConcurrentDeploys, 0);
-    assert.equal(s.departments.sec.deployments[0].status, 'paused');
-    assert.equal(s.departments.sec.deployments[0].pausedReason, 'needs_human');
-    assert.ok(moveRes.events.some((e) => e.type === 'TECH_PAUSED'));
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    assert.equal(s.phase, 'running');
 
-    // While paused, progress does NOT advance
-    s = step(s, 5.0).state;
-    assert.equal(s.departments.sec.deployments[0].progressSec, progressBefore);
+    // Buying tech outside kickoff/quarterly_review is rejected
+    const midQuarterBuy = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
+    assert.equal(midQuarterBuy.events[0].code, 'REVIEW_ONLY');
 
-    // Return Alice to Security → resumes and completes sec_sso_mfa
-    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'sec' }).state;
-    s = step(s, 14.0).state;
-    assert.ok(s.departments.sec.capexOwned.includes('sec_sso_mfa'));
-    // Queued second node automatically starts deploying
-    assert.equal(s.departments.sec.deployments[0].nodeId, 'sec_edr_alerts');
-    assert.equal(s.departments.sec.deployments[0].status, 'deploying');
+    // Step 112s -> 2.0x room (sec) finishes (~111s), while 1.0x room (infra) is around ~50%!
+    s = step(s, 112).state;
+    assert.ok(s.departments.sec.capexOwned.includes('sec_sso_mfa'), '2.0x human room should finish in ~111s');
+    assert.ok(!s.departments.infra.capexOwned.includes('infra_autoscale'), '1.0x room should still be ~50% done');
+    assert.inRange(s.departments.infra.deployments[0].progressSec / UPGRADE_QUARTER_WORK, 0.48, 0.56);
+
+    // Step remaining 115s (total 227s < 234s quarter!) -> 1.0x room finishes right before next quarter!
+    s = step(s, 115).state;
+    assert.ok(s.departments.infra.capexOwned.includes('infra_autoscale'), '1.0x human room should finish right before next quarter');
   });
 
-  test('Completing T1+T2 Security tech unlocks Month-2 Blue Option', () => {
-    let s = createGame(DATA, { seed: 20260401, skipTitle: true });
-    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
-    s = step(s, 13.0).state;
-    assert.ok(s.departments.sec.capexOwned.includes('sec_sso_mfa'));
+  test('Unfinished upgrade carries over into next quarter and blocks picking a new one for that room', () => {
+    let s = createGame(DATA, { seed: 607, startPhase: 'kickoff' });
+    // Put zero humans in dev and pick a dev upgrade -> stays at 0%
+    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
 
-    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'capex_sec_phish_keys' }).state;
-    s = step(s, 20.0).state;
-    assert.ok(s.departments.sec.capexOwned.includes('capex_sec_phish_keys'));
+    // Advance straight to Q1 quarterly review
+    s.month = 3;
+    s.quarter = 1;
+    s.monthProgress = 0.99;
+    s.plannedIncidentMonths.forEach((p) => { p.triggered = true; });
+    s.boardHistory = [
+      { month: 1, quarter: 1, targetProfit: 16000, actualProfit: 30000, missedTarget: false },
+      { month: 2, quarter: 1, targetProfit: 22000, actualProfit: 30000, missedTarget: false },
+    ];
+    s.treasury.monthActualProfit = 35000;
+    s = step(s, 2.0).state;
+    assert.equal(s.phase, 'quarterly_review');
+    assert.equal(s.departments.dev.deployments.length, 1, 'Unfinished upgrade must carry over');
 
-    let guard = 0;
-    while (s.phase === 'running' && guard < 200) {
-      s = step(s, 1.0).state;
-      guard += 1;
-    }
-    assert.equal(s.phase, 'incident_call');
-    assert.equal(s.activeIncident.id, 'inc_phish_onboarding');
-    assert.equal(s.activeIncident.blueOptionUnlocked, true);
-    assert.equal(s.missedBlueOptions.length, 0);
-
-    const optRes = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_blue_fido_drill' });
-    assert.ok(optRes.events.some((e) => e.type === 'BLUE_OPTION_USED'));
+    const blocked = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_prompt_templates' });
+    assert.equal(blocked.events[0].code, 'UPGRADE_IN_PROGRESS');
   });
 });
 
-describe('economics, OpEx, staff & defeat invariants', () => {
-  test('Insufficient cash rejects CapEx/Tech cleanly', () => {
-    let s = createGame(DATA, { seed: 8 });
+describe('economics, revenue factors, burnout & defeat invariants', () => {
+  test('Product, Uptime, and Customers directly scale Gross Monthly Revenue', () => {
+    let sHigh = createGame(DATA, { seed: 701, startPhase: 'kickoff' });
+    let sLow = createGame(DATA, { seed: 701, startPhase: 'kickoff' });
+
+    sHigh.kpis = { productQuality: 90, securityPosture: 80, systemUptime: 98, customerTrust: 95 };
+    sLow.kpis = { productQuality: 30, securityPosture: 80, systemUptime: 50, customerTrust: 40 };
+
+    sHigh = dispatch(sHigh, { type: 'START_QUARTER', speed: 1 }).state;
+    sLow = dispatch(sLow, { type: 'START_QUARTER', speed: 1 }).state;
+
+    assert.ok(sHigh.treasury.grossMonthlyRevenue > sLow.treasury.grossMonthlyRevenue * 2,
+      `Expected high traits revenue (${sHigh.treasury.grossMonthlyRevenue}) > 2x low traits (${sLow.treasury.grossMonthlyRevenue})`);
+  });
+
+  test('Insufficient cash rejects Tech cleanly', () => {
+    let s = createGame(DATA, { seed: 8, startPhase: 'kickoff' });
     s.treasury.cash = 10000;
     const res = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
     assert.equal(res.state.treasury.cash, 10000);
     assert.equal(res.events[0].code, 'INSUFFICIENT_CASH');
-  });
-
-  test('Elastic OpEx toggles ON/OFF and flags idleWarning after >10s calm', () => {
-    let s = createGame(DATA, { seed: 9, skipTitle: true });
-    s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: 'infra', active: true }).state;
-    assert.equal(s.departments.infra.elasticOpexActive, true);
-    const stepRes = step(s, 11.2);
-    s = stepRes.state;
-    assert.equal(s.departments.infra.idleWarning, true);
-    assert.ok(stepRes.events.some((e) => e.type === 'OPEX_IDLE_WARNING'));
-    s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: 'infra', active: false }).state;
-    assert.equal(s.departments.infra.idleWarning, false);
   });
 
   test('Burnout tapers human output only above 50%; agents never burn out', () => {
@@ -310,7 +327,7 @@ describe('economics, OpEx, staff & defeat invariants', () => {
     assert.equal(getBurnoutFactor(100, 'agent'), 1.0);
   });
 
-  test('Insolvency, Trust=0, and 2 missed quarters trigger defeat', () => {
+  test('Insolvency, Customers=0, and 2 missed quarters trigger defeat', () => {
     let s = createGame(DATA, { seed: 99, skipTitle: true });
     s.treasury.cash = OVERDRAFT_LIMIT - 100;
     assert.equal(step(s, 0.5).state.defeatReason, 'insolvency');
@@ -342,11 +359,11 @@ describe('economics, OpEx, staff & defeat invariants', () => {
 
     const balanced = structuredClone(base);
     balanced.treasury.cash = 900000;
-    balanced.kpis = { aiExposure: 18, securityPosture: 82, systemUptime: 96, customerTrust: 92 };
+    balanced.kpis = { productQuality: 88, securityPosture: 82, systemUptime: 96, customerTrust: 92 };
 
     const stripMined = structuredClone(base);
     stripMined.treasury.cash = 1080000;
-    stripMined.kpis = { aiExposure: 88, securityPosture: 18, systemUptime: 35, customerTrust: 32 };
+    stripMined.kpis = { productQuality: 30, securityPosture: 18, systemUptime: 35, customerTrust: 32 };
 
     const balSummary = getRunSummary(balanced);
     const stripSummary = getRunSummary(stripMined);

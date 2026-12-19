@@ -1,6 +1,6 @@
 /**
  * Incident Director, Blue Option Gating, Multi-Room Hazards, and Cascades
- * Pure zero-DOM ES module matching docs/CONTRACTS.md.
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
  */
 
 import { nextFloat } from './rng.js';
@@ -22,10 +22,10 @@ function nextHazardId(simTick, room) {
 }
 
 export function computeThreatScale(state) {
-  const devBonus = Math.max(0, (state.modifiers.devRevenueMultiplier - 1.0) * 0.25);
-  const exposureBonus = (clamp(state.kpis.aiExposure, 0, 100) / 100) * 0.25;
+  const productBonus = Math.max(0, ((state.kpis.productQuality ?? 55) - 55) / 100) * 0.35;
+  const securityGap = ((100 - clamp(state.kpis.securityPosture ?? 60, 0, 100)) / 100) * 0.28;
   const modBonus = state.modifiers.threatSeverityBonus || 0;
-  return clamp(1.0 + modBonus + devBonus + exposureBonus, 0.85, 1.55);
+  return clamp(0.95 + modBonus + productBonus + securityGap, 0.85, 1.5);
 }
 
 export function selectIncidentForSlot(state, data, slot) {
@@ -174,6 +174,7 @@ function buildActiveHazard(state, incidentId, def, isOnboarding) {
     isPrimary: Boolean(def.isPrimary),
     perSecDrain: {
       cash: roundMoney((perSec.cash || 0) * drainScale),
+      productQuality: (perSec.productQuality || 0) * drainScale,
       aiExposure: (perSec.aiExposure || 0) * drainScale,
       securityPosture: (perSec.securityPosture || 0) * drainScale,
       systemUptime: (perSec.systemUptime || 0) * drainScale,
@@ -188,6 +189,14 @@ function buildActiveHazard(state, incidentId, def, isOnboarding) {
     expired: false,
     cleared: false,
   };
+}
+
+function recordIncidentLoss(state, amount) {
+  if (amount <= 0) return;
+  state.treasury.cumulativeSpend.incidentLoss += amount;
+  if (state.treasury.quarterSpend) {
+    state.treasury.quarterSpend.incidentLoss += amount;
+  }
 }
 
 export function chooseIncidentOption(state, data, optionId) {
@@ -210,7 +219,7 @@ export function chooseIncidentOption(state, data, optionId) {
   if (typeof opt.cashDelta === 'number' && Number.isFinite(opt.cashDelta)) {
     state.treasury.cash += opt.cashDelta;
     if (opt.cashDelta < 0) {
-      state.treasury.cumulativeSpend.incidentLoss += Math.abs(opt.cashDelta);
+      recordIncidentLoss(state, Math.abs(opt.cashDelta));
       state.treasury.monthActualProfit += opt.cashDelta;
     }
   }
@@ -324,10 +333,11 @@ export function tickHazards(state, data, dt) {
     const drainCash = (hz.perSecDrain?.cash || 0) * dt;
     if (drainCash > 0) {
       state.treasury.cash -= drainCash;
-      state.treasury.cumulativeSpend.incidentLoss += drainCash;
+      recordIncidentLoss(state, drainCash);
       state.treasury.monthActualProfit -= drainCash;
     }
     applyKpiDeltas(state, {
+      productQuality: (hz.perSecDrain?.productQuality || 0) * dt,
       aiExposure: (hz.perSecDrain?.aiExposure || 0) * dt,
       securityPosture: (hz.perSecDrain?.securityPosture || 0) * dt,
       systemUptime: (hz.perSecDrain?.systemUptime || 0) * dt,
@@ -377,7 +387,7 @@ export function tickHazards(state, data, dt) {
         if (typeof cascade.cashDelta === 'number' && Number.isFinite(cascade.cashDelta)) {
           state.treasury.cash += cascade.cashDelta;
           if (cascade.cashDelta < 0) {
-            state.treasury.cumulativeSpend.incidentLoss += Math.abs(cascade.cashDelta);
+            recordIncidentLoss(state, Math.abs(cascade.cashDelta));
             state.treasury.monthActualProfit += cascade.cashDelta;
           }
         }
@@ -402,6 +412,7 @@ export function tickHazards(state, data, dt) {
               isPrimary: false,
               perSecDrain: {
                 cash: 250,
+                productQuality: 0,
                 aiExposure: 0,
                 securityPosture: 0,
                 systemUptime: 0,
@@ -409,7 +420,7 @@ export function tickHazards(state, data, dt) {
               },
               cascadeOnExpire: {
                 type: 'kpi_hit',
-                label: 'Unanswered tickets erode Trust (-8)',
+                label: 'Unanswered tickets erode Customers (-8)',
                 cashDelta: -10000,
                 kpiDeltas: { customerTrust: -8 },
               },

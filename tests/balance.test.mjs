@@ -1,7 +1,7 @@
 /**
- * Headless Strategy Balance Tests for Machine Speed (7-Room Fauxel Pivot)
- * Plays full 12-month runs exercising HR hiring, AI agent deployment & drift,
- * Tech Tree deployment, incidents, and quarterly reviews.
+ * Headless Strategy Balance Tests for Machine Speed (Gameplay Refinements Iteration 1)
+ * Plays full 12-month runs exercising Pre-Q1 Kickoff, HR hiring, AI agent deployment & drift,
+ * Quarterly Review upgrade picking (Human-speed builds), incidents, and Status Report snapshots.
  */
 
 import { assert, describe, test } from './assert.mjs';
@@ -31,6 +31,9 @@ function assertNoBadNumbers(state, label) {
     assert.ok(Number.isFinite(v), `${label}: KPI ${k} is finite (${v})`);
     assert.inRange(v, 0, 100, `${label}: KPI ${k} in [0,100]`);
   }
+  for (const [k, v] of Object.entries(state.kpiRates || {})) {
+    assert.ok(Number.isFinite(v), `${label}: kpiRate ${k} is finite (${v})`);
+  }
   assert.ok(Number.isFinite(state.treasury.cash), `${label}: cash is finite`);
   assert.ok(Number.isFinite(state.treasury.netMonthlyCashFlow), `${label}: netMonthlyCashFlow is finite`);
   assert.ok(Number.isFinite(state.treasury.monthlyAgentCompute), `${label}: monthlyAgentCompute is finite`);
@@ -46,14 +49,29 @@ function assertNoBadNumbers(state, label) {
   }
 }
 
+function tryPickQuarterlyUpgrades(state, candidates) {
+  let s = state;
+  for (const nodeId of candidates) {
+    if (s.treasury.cash < 180000) break;
+    const res = dispatch(s, { type: 'BUY_TECH', nodeId });
+    if (res.events.some((e) => e.type === 'TECH_QUEUED')) {
+      s = res.state;
+    }
+  }
+  return s;
+}
+
 function playHybridRun(seed) {
   let s = createGame(DATA, { seed });
   s = dispatch(s, { type: 'START_GAME' }).state;
+  assert.equal(s.phase, 'kickoff');
 
-  // Hire 1 human from HR into Dev (unlocks Dev Tech Tree!) + deploy 1 AI Agent into CX
-  const cand = s.hr.candidates[0];
-  s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: 'dev' }).state;
+  // Kickoff: hire a strong Dev human (or best candidate for dev) + deploy 1 FetchBot in CX + start Q1 upgrades
+  const bestDevCand = [...s.hr.candidates].sort((a, b) => (b.skills.dev || 0) - (a.skills.dev || 0))[0];
+  s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: bestDevCand.id, targetRoom: 'dev' }).state;
   s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+  s = tryPickQuarterlyUpgrades(s, ['dev_auto_tests', 'sec_sso_mfa', 'infra_autoscale']);
+  s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
 
   let incidentsSeen = 0;
   let quartersReviewed = 0;
@@ -71,35 +89,23 @@ function playHybridRun(seed) {
     }
 
     if (s.phase === 'tactical_pause') {
-      for (const room of ['dev', 'sec', 'infra', 'cx']) {
-        if (s.departments[room].activeHazard && !s.departments[room].elasticOpexActive) {
-          s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: room, active: true }).state;
-        }
-      }
       s = dispatch(s, { type: 'DEPLOY_AND_RESUME', speed: 1 }).state;
       continue;
     }
 
     if (s.phase === 'quarterly_review') {
       quartersReviewed += 1;
-      const pick = s.pendingInitiativeChoices[0];
-      s = dispatch(s, { type: 'CHOOSE_INITIATIVE', initiativeId: pick.id }).state;
-      if (s.treasury.cash > 280000) {
-        for (const nodeId of ['sec_sso_mfa', 'capex_sec_phish_keys', 'dev_auto_tests']) {
-          const buyRes = dispatch(s, { type: 'BUY_TECH', nodeId });
-          if (buyRes.events[0]?.type === 'TECH_QUEUED') {
-            s = buyRes.state;
-            break;
-          }
-        }
-      }
+      const qRec = s.quarterlyResults[s.quarterlyResults.length - 1];
+      assert.ok(qRec && qRec.spend && qRec.revenueFactors, 'Quarterly Status Report snapshot present');
+      s = tryPickQuarterlyUpgrades(s, [
+        'capex_sec_phish_keys',
+        'dev_prompt_templates',
+        'capex_infra_immutable_backups',
+        'cx_help_docs',
+        'capex_dev_eval_harness',
+      ]);
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
       continue;
-    }
-
-    for (const room of ['dev', 'sec', 'infra', 'cx']) {
-      if (s.departments[room].idleWarning) {
-        s = dispatch(s, { type: 'TOGGLE_OPEX', departmentId: room, active: false }).state;
-      }
     }
 
     const r = step(s, 1.0);
@@ -114,7 +120,7 @@ function playHybridRun(seed) {
 }
 
 describe('balance & pacing across full FY26 hybrid runs', () => {
-  test('multiple seeds complete 12 months with 6-7 incidents, 3 reviews, AI drift, and victory', () => {
+  test('multiple seeds complete 12 months with kickoff, 3 quarterly reviews, AI drift, and victory', () => {
     const seeds = [20260401, 20260402, 20260403, 20260404];
     for (const seed of seeds) {
       const { state, incidentsSeen, quartersReviewed } = playHybridRun(seed);
@@ -130,7 +136,7 @@ describe('balance & pacing across full FY26 hybrid runs', () => {
       assert.ok(state.summary !== null);
       assert.ok(state.summary.finalValuation > 0);
       assert.inRange(state.summary.healthMultiplier, 0.5, 1.8);
-      assert.ok(state.summary.techsCompleted >= 1, 'Expected at least 1 deployed Tech Tree node');
+      assert.ok(state.summary.techsCompleted >= 3, `Expected >= 3 completed upgrades, got ${state.summary.techsCompleted}`);
       assert.inRange(state.elapsedSec, MONTH_DURATION_SEC * 11.5, MONTH_DURATION_SEC * 12.2);
     }
   });

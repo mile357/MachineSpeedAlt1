@@ -1,6 +1,6 @@
 /**
  * Staff & AI Agent Output, Corridor Transit, Human Skill Growth, and Burnout
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (7-Room Fauxel Pivot).
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
  */
 
 import {
@@ -85,15 +85,15 @@ export function previewStaffSelection(state, staffId, data) {
         !state.departments[deptId].activeHazard.cleared &&
         !state.departments[deptId].activeHazard.expired
     );
-    const slotTag = isAgent ? 'AI' : '+Slot';
-    const timeTag = isCurrent ? 'Here' : `${transitSec.toFixed(1)}s`;
+    const slotTag = isAgent ? 'Trait only' : '+Build Speed';
+    const timeTag = isCurrent ? 'Here' : state.phase === 'kickoff' ? 'Instant' : `${transitSec.toFixed(1)}s`;
     const prefix = isAgent ? '🤖' : mult >= 1.25 ? '✓' : mult >= 1.0 ? '●' : '▲';
     const label = `${prefix} ${mult.toFixed(2)}× · ${slotTag} · ${timeTag}`;
 
     rooms[deptId] = {
       multiplier: mult,
       label,
-      transitSec: isCurrent ? 0 : transitSec,
+      transitSec: isCurrent ? 0 : state.phase === 'kickoff' ? 0 : transitSec,
       isHome,
       hasHazard,
       burnoutFactor,
@@ -114,7 +114,7 @@ export function previewStaffSelection(state, staffId, data) {
 }
 
 /**
- * Initiate a corridor transit move (works for both Humans and AI Agents).
+ * Initiate a corridor transit move (instant during kickoff/quarterly_review planning).
  */
 export function dispatchStaffMove(state, staffId, targetRoom, data) {
   if (!DEPARTMENTS.includes(targetRoom)) {
@@ -132,6 +132,27 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
   }
 
   const origin = unit.targetRoom ? unit.originRoom || unit.room : unit.room;
+
+  if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
+    unit.room = targetRoom;
+    unit.originRoom = null;
+    unit.targetRoom = null;
+    unit.transitProgress = 0;
+    return {
+      ok: true,
+      event: {
+        type: 'STAFF_ARRIVED',
+        staffId: unit.id,
+        kind: unit.kind,
+        name: unit.name,
+        fromRoom: origin,
+        room: targetRoom,
+        targetRoom,
+        transitSec: 0,
+      },
+    };
+  }
+
   unit.originRoom = origin;
   unit.targetRoom = targetRoom;
   unit.transitProgress = 0;
@@ -191,7 +212,6 @@ export function tickStaff(state, dt, data) {
       continue;
     }
 
-    // Gradual human skill improvement in active operating department
     if (DEPARTMENTS.includes(unit.room)) {
       if (!unit.skills) {
         unit.skills = { dev: 0.8, sec: 0.8, infra: 0.8, cx: 0.8 };
@@ -200,7 +220,6 @@ export function tickStaff(state, dt, data) {
       unit.skills[unit.room] = Math.min(maxSkill, curr + growthTick);
     }
 
-    // Human burnout during crises & recovery in calm rooms
     const hazard = state.departments[unit.room]?.activeHazard;
     if (hazard && !hazard.cleared && !hazard.expired) {
       unit.burnout = clamp(unit.burnout + 2.6 * dt, 0, 100);

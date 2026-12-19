@@ -3,9 +3,8 @@
  * Layers crisp pixel-art building bitmaps (building_daylight.png / building_dark.png,
  * 230×190 × 4 = 920×760) beneath matched 3-tone shaded SVG sprites (shape-rendering="crispEdges"),
  * subtle ambient animations, true multi-segment doorway hallway pathing,
- * in-room Deployment Wrench pills, pixel-flame Hazard Containment rings,
- * and Selection-IS-Preview floor overlays.
- * ZERO redundant bottom chip bars — ONLY the living in-room characters!
+ * bottom-of-room Upgrade Building progress bars, clickable Kickoff/Review room pickers,
+ * pixel-flame Hazard Containment rings, and Selection-IS-Preview floor overlays.
  */
 
 import { formatMoney } from './topStrip.js';
@@ -37,7 +36,7 @@ const ROOM_BOUNDS = {
   cx:         { x: 492, y: 520, w: 408, h: 224, door: [492, 636], hall: [460, 636], wing: 'ops' }
 };
 
-// Stations aligned directly to desks, chairs, racks & walls in building_*.png
+// Stations aligned to desks/racks with comfortable clearance above bottom-of-room Upgrade Progress Bar
 const STATIONS = {
   hr: [
     { x: 162, y: 186, pose: 'standing_idle' },
@@ -51,44 +50,44 @@ const STATIONS = {
     { x: 460, y: 188, pose: 'standing_idle' }
   ],
   dev: [
-    { x: 108, y: 416, pose: 'seated_desk' },
-    { x: 228, y: 416, pose: 'seated_desk' },
-    { x: 108, y: 486, pose: 'seated_desk' },
-    { x: 228, y: 486, pose: 'seated_desk' },
-    { x: 364, y: 422, pose: 'standing_idle' },
-    { x: 344, y: 466, pose: 'standing_idle' }
+    { x: 108, y: 406, pose: 'seated_desk' },
+    { x: 228, y: 406, pose: 'seated_desk' },
+    { x: 108, y: 468, pose: 'seated_desk' },
+    { x: 228, y: 468, pose: 'seated_desk' },
+    { x: 364, y: 414, pose: 'standing_idle' },
+    { x: 344, y: 458, pose: 'standing_idle' }
   ],
   sec: [
-    { x: 604, y: 416, pose: 'seated_desk' },
-    { x: 724, y: 416, pose: 'seated_desk' },
-    { x: 604, y: 486, pose: 'seated_desk' },
-    { x: 724, y: 486, pose: 'seated_desk' },
-    { x: 832, y: 426, pose: 'standing_radar' },
-    { x: 840, y: 472, pose: 'standing_idle' }
+    { x: 604, y: 406, pose: 'seated_desk' },
+    { x: 724, y: 406, pose: 'seated_desk' },
+    { x: 604, y: 468, pose: 'seated_desk' },
+    { x: 724, y: 468, pose: 'seated_desk' },
+    { x: 832, y: 418, pose: 'standing_radar' },
+    { x: 840, y: 464, pose: 'standing_idle' }
   ],
   infra: [
-    { x: 74,  y: 636, pose: 'standing_server' },
-    { x: 236, y: 658, pose: 'seated_desk' },
-    { x: 138, y: 636, pose: 'standing_server' },
-    { x: 236, y: 712, pose: 'seated_desk' },
-    { x: 120, y: 682, pose: 'standing_server' },
-    { x: 364, y: 706, pose: 'standing_idle' }
+    { x: 74,  y: 628, pose: 'standing_server' },
+    { x: 236, y: 646, pose: 'seated_desk' },
+    { x: 138, y: 628, pose: 'standing_server' },
+    { x: 236, y: 694, pose: 'seated_desk' },
+    { x: 120, y: 672, pose: 'standing_server' },
+    { x: 364, y: 690, pose: 'standing_idle' }
   ],
   cx: [
-    { x: 604, y: 648, pose: 'seated_headset' },
-    { x: 724, y: 648, pose: 'seated_headset' },
-    { x: 604, y: 718, pose: 'seated_headset' },
-    { x: 724, y: 718, pose: 'seated_headset' },
-    { x: 844, y: 648, pose: 'standing_idle' },
-    { x: 836, y: 704, pose: 'standing_idle' }
+    { x: 604, y: 638, pose: 'seated_headset' },
+    { x: 724, y: 638, pose: 'seated_headset' },
+    { x: 604, y: 698, pose: 'seated_headset' },
+    { x: 724, y: 698, pose: 'seated_headset' },
+    { x: 844, y: 638, pose: 'standing_idle' },
+    { x: 836, y: 692, pose: 'standing_idle' }
   ]
 };
 
 const OPS_META = [
-  { id: 'dev',   title: 'Product / Dev',   kpiKey: 'aiExposure',      kpiLabel: 'Risk',  lowerIsBetter: true },
-  { id: 'sec',   title: 'Security',        kpiKey: 'securityPosture', kpiLabel: 'Def',   lowerIsBetter: false },
-  { id: 'infra', title: 'Servers & Cloud', kpiKey: 'systemUptime',    kpiLabel: 'Up',    lowerIsBetter: false },
-  { id: 'cx',    title: 'Help Desk',       kpiKey: 'customerTrust',   kpiLabel: 'Trust', lowerIsBetter: false }
+  { id: 'dev',   title: 'Product / Dev',   kpiKey: 'productQuality',  kpiLabel: 'Prod' },
+  { id: 'sec',   title: 'Security',        kpiKey: 'securityPosture', kpiLabel: 'Sec'  },
+  { id: 'infra', title: 'Servers & Cloud', kpiKey: 'systemUptime',    kpiLabel: 'Up'   },
+  { id: 'cx',    title: 'Help Desk',       kpiKey: 'customerTrust',   kpiLabel: 'Cust' }
 ];
 
 const ROLE_PALETTE = {
@@ -157,12 +156,6 @@ function pointAlongPolyline(pts, t) {
   return pts[pts.length - 1];
 }
 
-/**
- * Shared 1-to-1 deterministic appearance palette used by:
- *   1. HR Hiring Desk candidate avatar SVG
- *   2. In-Room office pixel sprite (walking / seated / standing)
- *   3. In-Room Profile Summary Card avatar SVG
- */
 export function getHumanAppearance(unitOrCand) {
   const key = String(unitOrCand?.avatarId || unitOrCand?.portraitId || unitOrCand?.name || unitOrCand?.id || 'default');
   const hash = Array.from(key).reduce((acc, ch, i) => acc + ch.charCodeAt(0) * (i + 3), 0);
@@ -174,10 +167,6 @@ export function getHumanAppearance(unitOrCand) {
   };
 }
 
-/**
- * Render a standalone crisp pixel-art SVG avatar matching the exact office sprite.
- * Works identically for HR candidates, human employees, and AI Agent bots!
- */
 export function renderUnitAvatarSvg(unitOrCand) {
   const isAgent = unitOrCand?.kind === 'agent';
   const svg = el('svg', {
@@ -194,44 +183,32 @@ export function renderUnitAvatarSvg(unitOrCand) {
   return svg;
 }
 
-/**
- * 3-tone shaded pixel-art AI Agent bot (matches proto_dev_after.png FetchBot!).
- */
 function drawPixelBot(parent, x, y, unit, isWalking = false) {
   const accent = unit.color || '#0EA5E9';
   const wrap = el('g', { transform: `translate(${Math.round(x)},${Math.round(y)})` }, parent);
   const g = el('g', { class: isWalking ? 'anim-walk' : 'anim-bot-hover', 'shape-rendering': 'crispEdges' }, wrap);
 
-  // Hover ground shadow
   el('ellipse', { cx: 0, cy: 13, rx: 11, ry: 3, fill: 'rgba(15,23,42,0.28)' }, g);
-  // Antenna + glowing amber tip
   el('rect', { x: -1, y: -26, width: 2, height: 6, fill: '#1E293B' }, g);
   el('rect', { x: -3, y: -29, width: 6, height: 4, fill: '#FBBF24', stroke: '#1E293B', 'stroke-width': 1 }, g);
   el('rect', { x: -2, y: -28, width: 2, height: 2, fill: '#FEF08A' }, g);
-  // Side wheel pods
   el('rect', { x: -14, y: 1, width: 3, height: 9, fill: '#475569', stroke: '#1E293B', 'stroke-width': 1 }, g);
   el('rect', { x: 11, y: 1, width: 3, height: 9, fill: '#475569', stroke: '#1E293B', 'stroke-width': 1 }, g);
-  // Glossy white-and-sky chassis (3-tone shading)
   el('rect', { x: -12, y: -20, width: 24, height: 20, fill: '#F8FAFC', stroke: '#1E293B', 'stroke-width': 2 }, g);
   el('rect', { x: -10, y: -18, width: 20, height: 3, fill: '#FFFFFF' }, g);
   el('rect', { x: -10, y: -4, width: 20, height: 2, fill: '#BAE6FD' }, g);
   el('rect', { x: 8, y: -16, width: 2, height: 14, fill: '#CBD5E1' }, g);
-  // Dark visor + blinking cyan pixel eyes
   el('rect', { x: -9, y: -15, width: 18, height: 9, fill: '#0F172A' }, g);
   el('rect', { x: -7, y: -13, width: 5, height: 5, fill: '#38BDF8', class: 'anim-led-a' }, g);
   el('rect', { x: 2, y: -13, width: 5, height: 5, fill: '#38BDF8', class: 'anim-led-b' }, g);
   el('rect', { x: -6, y: -12, width: 2, height: 2, fill: '#E0F2FE' }, g);
   el('rect', { x: 3, y: -12, width: 2, height: 2, fill: '#E0F2FE' }, g);
-  // Colored tier collar + LEDs
   el('rect', { x: -10, y: 0, width: 20, height: 9, fill: accent, stroke: '#1E293B', 'stroke-width': 2 }, g);
   el('rect', { x: -8, y: 2, width: 16, height: 2, fill: 'rgba(255,255,255,0.35)' }, g);
   el('rect', { x: -5, y: 4, width: 3, height: 3, fill: '#34D399' }, g);
   el('rect', { x: 2, y: 4, width: 3, height: 3, fill: '#FBBF24' }, g);
 }
 
-/**
- * 3-tone shaded pixel-art Human sprite (matches proto_dev_after.png Nadia!).
- */
 function drawPixelHuman(parent, x, y, unit, pose = 'standing_idle', stride = 0) {
   const { skin, hair, shirt } = getHumanAppearance(unit);
   const isSeated = pose === 'seated_desk' || pose === 'seated_headset';
@@ -241,44 +218,34 @@ function drawPixelHuman(parent, x, y, unit, pose = 'standing_idle', stride = 0) 
   const g = el('g', { class: animCls, 'shape-rendering': 'crispEdges' }, wrap);
 
   if (isSeated) {
-    // Tiny hands typing on keyboard in front
     el('rect', { x: -10, y: -14, width: 4, height: 4, fill: skin }, g);
     el('rect', { x: 6, y: -14, width: 4, height: 4, fill: skin }, g);
-    // Shaded hoodie shoulders tucked into chair
     el('rect', { x: -13, y: -9, width: 26, height: 15, fill: shirt.mid, stroke: '#1E293B', 'stroke-width': 2 }, g);
     el('rect', { x: -11, y: -7, width: 22, height: 3, fill: shirt.hi }, g);
     el('rect', { x: -11, y: -4, width: 3, height: 8, fill: shirt.dk }, g);
     el('rect', { x: 8, y: -4, width: 3, height: 8, fill: shirt.dk }, g);
-    // Hoodie hood drape
     el('rect', { x: -6, y: -9, width: 12, height: 6, fill: shirt.dk }, g);
     el('rect', { x: -4, y: -7, width: 8, height: 3, fill: shirt.mid }, g);
-    // Head + multi-tone rounded hair (back view facing monitor)
     el('rect', { x: -11, y: -26, width: 22, height: 18, fill: hair.mid, stroke: '#1E293B', 'stroke-width': 2 }, g);
     el('rect', { x: -8, y: -24, width: 10, height: 4, fill: hair.hi }, g);
     el('rect', { x: -9, y: -13, width: 18, height: 3, fill: hair.dk }, g);
     el('rect', { x: -13, y: -17, width: 3, height: 4, fill: skin }, g);
     el('rect', { x: 10, y: -17, width: 3, height: 4, fill: skin }, g);
   } else {
-    // Ground shadow
     el('ellipse', { cx: 0, cy: 13, rx: 10, ry: 3, fill: 'rgba(15,23,42,0.26)' }, g);
-    // 2-frame crisp pixel walking legs!
     const lOff = pose === 'walk' ? (stride ? -2 : 2) : 0;
     const rOff = pose === 'walk' ? (stride ? 2 : -2) : 0;
     el('rect', { x: -7, y: 5 + lOff, width: 5, height: 9, fill: '#1E293B' }, g);
     el('rect', { x: 2, y: 5 + rOff, width: 5, height: 9, fill: '#1E293B' }, g);
-    // Torso (3-tone shaded hoodie/shirt)
     el('rect', { x: -11, y: -8, width: 22, height: 14, fill: shirt.mid, stroke: '#1E293B', 'stroke-width': 2 }, g);
     el('rect', { x: -9, y: -6, width: 18, height: 3, fill: shirt.hi }, g);
     el('rect', { x: -9, y: -3, width: 3, height: 7, fill: shirt.dk }, g);
-    // Arms
     el('rect', { x: -14, y: -6, width: 4, height: 10, fill: skin, stroke: '#1E293B', 'stroke-width': 1.5 }, g);
     el('rect', { x: 10, y: -6, width: 4, height: 10, fill: skin, stroke: '#1E293B', 'stroke-width': 1.5 }, g);
-    // Tilting pixel wrench when standing at Server Rack!
     if (pose === 'standing_server') {
       el('rect', { x: 13, y: -15, width: 4, height: 12, fill: '#94A3B8', stroke: '#1E293B', 'stroke-width': 1.2, class: 'anim-wrench' }, g);
       el('rect', { x: 12, y: -18, width: 6, height: 4, fill: '#CBD5E1', stroke: '#1E293B', 'stroke-width': 1 }, g);
     }
-    // Head + expressive face + shaded hair
     el('rect', { x: -10, y: -25, width: 20, height: 17, fill: skin, stroke: '#1E293B', 'stroke-width': 2 }, g);
     el('rect', { x: -11, y: -28, width: 22, height: 8, fill: hair.mid, stroke: '#1E293B', 'stroke-width': 1.8 }, g);
     el('rect', { x: -8, y: -26, width: 9, height: 3, fill: hair.hi }, g);
@@ -289,13 +256,11 @@ function drawPixelHuman(parent, x, y, unit, pose = 'standing_idle', stride = 0) 
     el('rect', { x: -3, y: -11, width: 6, height: 2, fill: '#9A3412' }, g);
   }
 
-  // Headset for Help Desk
   if (pose === 'seated_headset') {
     el('rect', { x: -13, y: -20, width: 3, height: 6, fill: '#0F172A' }, g);
     el('rect', { x: 10, y: -20, width: 3, height: 6, fill: '#0F172A' }, g);
   }
 
-  // Burnout alert badge ONLY > 50%
   if ((unit.burnout || 0) > 50) {
     el('rect', { x: 7, y: -30, width: 10, height: 10, fill: '#F59E0B', stroke: '#1E293B', 'stroke-width': 1.5 }, g);
     const ex = el('text', { x: 12, y: -22, 'text-anchor': 'middle', 'font-size': '8', 'font-weight': '900', fill: '#1E293B' }, g);
@@ -304,7 +269,6 @@ function drawPixelHuman(parent, x, y, unit, pose = 'standing_idle', stride = 0) 
 }
 
 export function createOfficeFloorplan({ svgEl, data, callbacks }) {
-  // Base pixel-art building PNG layer (swaps Daylight <-> Dark Slate cleanly!)
   const bgImage = el('image', {
     class: 'building-bitmap',
     x: 0, y: 0, width: 920, height: 760,
@@ -314,6 +278,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
   const ambientLayer = el('g', { id: 'layer-ambient' }, svgEl);
   const petsLayer = el('g', { id: 'layer-pets' }, svgEl);
+  const reviewPickLayer = el('g', { id: 'layer-review-picks' }, svgEl);
   const dropLayer = el('g', { id: 'layer-drop' }, svgEl);
   const actorsLayer = el('g', { id: 'layer-actors' }, svgEl);
   const chromeLayer = el('g', { id: 'layer-chrome' }, svgEl);
@@ -324,6 +289,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   let builtTheme = null;
   let lastActorsKey = '';
   let lastChromeKey = '';
+  let lastReviewPickKey = '';
   let lastDropKey = '';
   let lastDropHoverKey = '';
   const dropZoneRefs = {};
@@ -350,42 +316,37 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   ];
   const confMugsLayer = el('g', { id: 'layer-conf-mugs', 'shape-rendering': 'crispEdges' }, ambientLayer);
   const gatherState = {
-    mode: 'office',     // 'office' | 'gathering' | 'gathered' | 'returning'
-    progress: 0,        // 0..1
+    mode: 'office',
+    progress: 0,
     lastWantGather: false
   };
 
   function buildAmbientAnimations() {
     ambientLayer.textContent = '';
 
-    // 1. Rising 1px coffee steam puff at Dev espresso bar (Conference Room stays empty during normal play!)
     const s = el('rect', { x: 382, y: 372, width: 3, height: 5, fill: '#FFFFFF', opacity: 0.7, class: 'anim-steam' }, ambientLayer);
     s.setAttribute('shape-rendering', 'crispEdges');
 
-    // 2. Twinkling Server Rack LED columns aligned to shifted racks (9, 23, 37) * 4
     for (const rx of [48, 104, 160]) {
       el('rect', { x: rx, y: 592, width: 4, height: 4, fill: '#34D399', class: 'anim-led-a' }, ambientLayer);
       el('rect', { x: rx + 12, y: 604, width: 4, height: 4, fill: '#FBBF24', class: 'anim-led-b' }, ambientLayer);
       el('rect', { x: rx, y: 616, width: 4, height: 4, fill: '#38BDF8', class: 'anim-led-a' }, ambientLayer);
     }
 
-    // 3. Subtle sweeping radar scan bar in Security wall monitor
     el('rect', { x: 564, y: 328, width: 4, height: 22, fill: '#34D399', opacity: 0.65, class: 'anim-radar-sweep' }, ambientLayer);
 
-    // 4. Blinking cyan eyes in AI Lab charging pods
     for (const py of [104, 160]) {
       el('rect', { x: 656, y: py, width: 4, height: 4, fill: '#A5F3FC', class: 'anim-led-a' }, ambientLayer);
       el('rect', { x: 668, y: py, width: 4, height: 4, fill: '#A5F3FC', class: 'anim-led-b' }, ambientLayer);
     }
 
-    // Re-attach dynamic Conference Room coffee mugs layer
     ambientLayer.appendChild(confMugsLayer);
     lastMugsKey = '';
   }
 
-  function updatePetsPen(frozen, revMultiplier, month) {
-    const petCount = month >= 8 || revMultiplier >= 1.5 ? 4 : month >= 4 || revMultiplier >= 1.25 ? 3 : month >= 2 || revMultiplier >= 1.08 ? 2 : 1;
-    const key = `${frozen}|${petCount}|${revMultiplier.toFixed(2)}`;
+  function updatePetsPen(frozen, productScore, productFactor, month) {
+    const petCount = month >= 8 || productScore >= 80 ? 4 : month >= 4 || productScore >= 68 ? 3 : month >= 2 || productScore >= 58 ? 2 : 1;
+    const key = `${frozen}|${petCount}|${productFactor.toFixed(2)}`;
     if (key === lastPetsKey) return;
     lastPetsKey = key;
     petsLayer.textContent = '';
@@ -395,7 +356,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       el('rect', { x: 708, y: 84, width: 172, height: 96, fill: 'rgba(254,226,226,0.72)', stroke: '#B91C1C', 'stroke-width': 3 }, g);
     }
 
-    // 1. Pixel Pup (warm amber multi-tone, inside AI Lab pen at x=734, y=144)
     const p1Wrap = el('g', { transform: 'translate(734,144)' }, g);
     const p1 = el('g', { class: frozen ? '' : 'anim-pet-a' }, p1Wrap);
     el('ellipse', { cx: 0, cy: 10, rx: 10, ry: 3, fill: 'rgba(15,23,42,0.18)' }, p1);
@@ -407,7 +367,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     el('rect', { x: 3, y: -5, width: 3, height: 3, fill: '#1E293B' }, p1);
     el('rect', { x: -2, y: -1, width: 4, height: 3, fill: '#78350F' }, p1);
 
-    // 2. Astro Kitten
     if (petCount >= 2) {
       const p2Wrap = el('g', { transform: 'translate(778,144)' }, g);
       const p2 = el('g', { class: frozen ? '' : 'anim-pet-b' }, p2Wrap);
@@ -420,7 +379,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       el('rect', { x: 3, y: -5, width: 3, height: 3, fill: '#1E293B' }, p2);
     }
 
-    // 3. Robo Hamster
     if (petCount >= 3) {
       const p3Wrap = el('g', { transform: 'translate(822,146)' }, g);
       const p3 = el('g', { class: frozen ? '' : 'anim-pet-a' }, p3Wrap);
@@ -431,7 +389,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       el('rect', { x: 2, y: -5, width: 3, height: 3, fill: '#34D399' }, p3);
     }
 
-    // 4. Cyber Corgi
     if (petCount >= 4) {
       const p4Wrap = el('g', { transform: 'translate(860,144)' }, g);
       const p4 = el('g', { class: frozen ? '' : 'anim-pet-b' }, p4Wrap);
@@ -452,7 +409,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
     el('rect', { x: 716, y: 162, width: 152, height: 16, rx: 8, fill: '#FFFFFF', stroke: frozen ? '#B91C1C' : '#64748B', 'stroke-width': 1.2 }, g);
     const t = el('text', { x: 792, y: 173.5, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: frozen ? '#B91C1C' : '#0F172A' }, g);
-    t.textContent = frozen ? 'Safe Mode · Incident' : `${petCount} AI ${petCount === 1 ? 'Pet' : 'Pets'} · ${revMultiplier.toFixed(2)}× Rev`;
+    t.textContent = frozen ? 'Safe Mode · Incident' : `${petCount} AI ${petCount === 1 ? 'Pet' : 'Pets'} · ${productFactor.toFixed(2)}× Rev`;
   }
 
   function makeSvgButton({ x, y, w, h, label, bg, stroke, textColor, testId, onClick }) {
@@ -464,7 +421,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       'aria-label': label
     });
     el('rect', { class: 'svg-btn-bg', x, y, width: w, height: h, rx: 7, fill: bg, stroke, 'stroke-width': 2 }, g);
-    const t = el('text', { class: 'svg-btn-text', x: x + w / 2, y: y + h / 2 + 4, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: textColor }, g);
+    const t = el('text', { class: 'svg-btn-text', x: x + w / 2, y: y + h / 2 + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: textColor }, g);
     t.textContent = label;
     g.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
     g.addEventListener('keydown', (e) => {
@@ -488,6 +445,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       bgImage.setAttribute('href', darkTheme ? BUILDING_ASSETS.dark : BUILDING_ASSETS.light);
       buildAmbientAnimations();
       lastChromeKey = '';
+      lastReviewPickKey = '';
       lastActorsKey = '';
       lastDropKey = '';
       lastCueKey = '';
@@ -496,24 +454,87 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     }
 
     const anyHazard = Object.values(state.departments).some((d) => Boolean(d.activeHazard));
-    updatePetsPen(anyHazard, state.modifiers?.devRevenueMultiplier || 1, state.month);
+    const prodFactor = state.treasury?.revenueFactors?.productFactor ?? 1.15;
+    updatePetsPen(anyHazard, state.kpis?.productQuality ?? 55, prodFactor, state.month);
 
-    // ── 1. Room Signs, KPI Badges, Support Room Click Zones & Tech Tree Buttons ──
+    const isKickoff = state.phase === 'kickoff';
+    const isReview = state.phase === 'quarterly_review';
+    const inPlanningWindow = isKickoff || isReview;
+
+    // ── 0. Whole-Room Clickable Upgrade Pickers during Kickoff / Quarterly Review ──
+    const reviewPickKey = inPlanningWindow && !selectedStaffId
+      ? `${state.phase}|${OPS_META.map((m) => {
+          const d = state.departments[m.id];
+          const picked = (state.reviewPickedRooms || []).includes(m.id);
+          return `${m.id}:${d.deployments.length}:${picked ? 1 : 0}:${d.deployments[0]?.nodeId || ''}`;
+        }).join(',')}`
+      : 'off';
+
+    if (reviewPickKey !== lastReviewPickKey) {
+      lastReviewPickKey = reviewPickKey;
+      reviewPickLayer.textContent = '';
+
+      if (inPlanningWindow && !selectedStaffId) {
+        for (const meta of OPS_META) {
+          const rb = ROOM_BOUNDS[meta.id];
+          const dept = state.departments[meta.id];
+          const hasDep = (dept.deployments || []).length > 0;
+          const pickedHere = (state.reviewPickedRooms || []).includes(meta.id);
+          const strokeClr = pickedHere ? '#047857' : hasDep ? '#B45309' : '#1D4ED8';
+          const fillClr = pickedHere ? '#047857' : hasDep ? '#F59E0B' : '#1D4ED8';
+
+          const rg = el('g', {
+            class: 'svg-review-room',
+            role: 'button',
+            tabindex: '0',
+            'data-testid': `pick-room-${meta.id}`,
+            'aria-label': `Choose upgrade for ${meta.title}`
+          }, reviewPickLayer);
+          el('rect', {
+            class: 'svg-review-tint',
+            x: rb.x + 3, y: rb.y + 3, width: rb.w - 6, height: rb.h - 6, rx: 5,
+            fill: fillClr,
+            'fill-opacity': hasDep ? '0.07' : '0.11',
+            stroke: strokeClr,
+            'stroke-width': hasDep ? '2.5' : '3',
+            'stroke-dasharray': hasDep ? '6 4' : '8 4'
+          }, rg);
+
+          if (!hasDep) {
+            const cx = rb.x + rb.w / 2;
+            const cy = rb.y + rb.h - 16;
+            el('rect', { x: cx - 86, y: cy - 11, width: 172, height: 22, rx: 11, fill: '#1D4ED8', stroke: '#FFFFFF', 'stroke-width': 2 }, rg);
+            const pt = el('text', { x: cx, y: cy + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#FFFFFF' }, rg);
+            pt.textContent = '+ Click to Choose Upgrade';
+          }
+
+          rg.addEventListener('click', (e) => {
+            e.stopPropagation();
+            callbacks.onOpenUpgrades(meta.id);
+          });
+          rg.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); }
+          });
+        }
+      }
+    }
+
+    // ── 1. Room Signs, Trait Badges, Live Multiplier Pills & Bottom Upgrade Progress Bars ──
     const hrCount = state.hr?.candidates?.length ?? 3;
     const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
-    const isReview = state.phase === 'quarterly_review';
 
-    const chromeKeyParts = [hrCount, agentCount, isReview ? 1 : 0, state.quarter, darkTheme ? 1 : 0];
+    const chromeKeyParts = [hrCount, agentCount, state.phase, state.quarter, darkTheme ? 1 : 0];
     for (const meta of OPS_META) {
       const d = state.departments[meta.id];
+      const mult = state.roomMultipliers?.[meta.id] ?? 0;
+      const picked = (state.reviewPickedRooms || []).includes(meta.id);
       chromeKeyParts.push(
         meta.id,
-        Math.round(state.kpis[meta.kpiKey]),
+        Math.round(state.kpis?.[meta.kpiKey] ?? 0),
+        mult.toFixed(2),
         d.capexOwned.length,
-        d.maxConcurrentDeploys,
-        d.elasticOpexActive ? 1 : 0,
-        d.idleWarning ? 1 : 0,
-        (d.deployments || []).map((x) => `${x.nodeId}:${x.status}:${Math.round((x.progressSec / Math.max(1, x.totalSec)) * 20)}`).join(',')
+        picked ? 1 : 0,
+        (d.deployments || []).map((x) => `${x.nodeId}:${x.status}:${(x.currentSpeed || 0).toFixed(1)}:${Math.round((x.progressSec / Math.max(1, x.totalSec)) * 40)}`).join(',')
       );
     }
     const chromeKey = chromeKeyParts.join('|');
@@ -524,7 +545,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       // Support wing interactive zones + crisp corner signs
       const supportDefs = [
         { id: 'hr', x: 20, y: 16, w: 272, h: 208, title: 'HR Office', pill: `Hire (${hrCount})`, pillBg: '#1D4ED8', pillFg: '#FFFFFF' },
-        { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${state.quarter} Vote!` : `Q${state.quarter} Ready`, pillBg: isReview ? '#B45309' : labelBg, pillFg: isReview ? '#FFFFFF' : labelFg },
+        { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : `Next: Q${Math.min(3, state.quarter)}`, pillBg: isReview ? '#B45309' : labelBg, pillFg: isReview ? '#FFFFFF' : labelFg },
         { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: `${agentCount} ${agentCount === 1 ? 'Bot' : 'Bots'}`, pillBg: agentCount > 0 ? '#047857' : '#1D4ED8', pillFg: '#FFFFFF' }
       ];
       for (const sr of supportDefs) {
@@ -545,77 +566,113 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const st = el('text', { x: sr.x + 16, y: sr.y + sr.h - 13, 'font-size': '10.5', 'font-weight': '800', fill: labelFg }, rg);
         st.textContent = sr.title;
 
-        el('rect', { x: sr.x + sr.w - 86, y: sr.y + sr.h - 29, width: 78, height: 24, rx: 7, fill: sr.pillBg, stroke: wall, 'stroke-width': 1.8 }, rg);
-        const pt = el('text', { x: sr.x + sr.w - 47, y: sr.y + sr.h - 13, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: sr.pillFg }, rg);
+        el('rect', { x: sr.x + sr.w - 92, y: sr.y + sr.h - 29, width: 84, height: 24, rx: 7, fill: sr.pillBg, stroke: wall, 'stroke-width': 1.8 }, rg);
+        const pt = el('text', { x: sr.x + sr.w - 50, y: sr.y + sr.h - 13, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: sr.pillFg }, rg);
         pt.textContent = sr.pill;
       }
 
-      // Operating rooms: clean top band (rb.y+4..rb.y+28) clears EVERY piece of wall art & server rack!
+      // Operating rooms: clean top band + bottom-of-room Upgrade Building Progress Bar
       for (const meta of OPS_META) {
         const rb = ROOM_BOUNDS[meta.id];
         const dept = state.departments[meta.id];
-        const kpiVal = state.kpis[meta.kpiKey];
-        const kpiState = classifyKpi(kpiVal, meta.lowerIsBetter);
-        const kpiTxt = meta.id === 'infra' ? `${kpiVal.toFixed(kpiVal >= 99 ? 1 : 0)}%` : `${Math.round(kpiVal)}%`;
+        const kpiVal = state.kpis?.[meta.kpiKey] ?? 0;
+        const kpiState = classifyKpi(kpiVal);
+        const kpiTxt = `${Math.round(kpiVal)}%`;
 
-        const titleW = meta.id === 'infra' ? 124 : 112;
+        const titleW = meta.id === 'infra' ? 118 : 106;
         el('rect', { x: rb.x + 8, y: rb.y + 4, width: titleW, height: 22, rx: 6, fill: labelBg, stroke: wall, 'stroke-width': 1.6 }, chromeLayer);
-        const rt = el('text', { x: rb.x + 16, y: rb.y + 19, 'font-size': '10.5', 'font-weight': '800', fill: labelFg }, chromeLayer);
+        const rt = el('text', { x: rb.x + 15, y: rb.y + 19, 'font-size': '10.2', 'font-weight': '800', fill: labelFg }, chromeLayer);
         rt.textContent = meta.title;
 
-        const kpiX = rb.x + 8 + titleW + 6;
-        el('rect', { x: kpiX, y: rb.y + 4, width: 76, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
-        const kt = el('text', { x: kpiX + 38, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
+        // Room Trait Pill
+        const kpiX = rb.x + 8 + titleW + 5;
+        el('rect', { x: kpiX, y: rb.y + 4, width: 74, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
+        const kt = el('text', { x: kpiX + 37, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
         kt.textContent = `${kpiState.glyph} ${meta.kpiLabel} ${kpiTxt}`;
 
+        // Live Combined Room Multiplier Pill (1.0x = steady, >1.0x rises, <1.0x drops)
+        const roomMult = state.roomMultipliers?.[meta.id] ?? 0;
+        const multState = roomMult > 1.01
+          ? { bg: '#ECFDF5', fg: '#047857', arrow: '▲' }
+          : roomMult < 0.99
+            ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
+            : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
+        const multX = kpiX + 79;
+        el('rect', { x: multX, y: rb.y + 4, width: 58, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
+        const mt = el('text', { x: multX + 29, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: multState.fg }, chromeLayer);
+        mt.textContent = `${multState.arrow} ${roomMult.toFixed(1)}×`;
+
+        // Right header action/status badge
         const ownedCount = (dept.capexOwned || []).length;
         const deps = dept.deployments || [];
-        const anyPaused = deps.some((d) => d.status === 'paused' && d.pausedReason === 'needs_human');
-        const techLabel = anyPaused
-          ? `⚠ Tech ${ownedCount}/5`
-          : deps.length > 0
-            ? `🔧 Live ${ownedCount}/5`
-            : `🔧 Tech ${ownedCount}/5`;
-        chromeLayer.appendChild(makeSvgButton({
-          x: rb.x + rb.w - 118,
-          y: rb.y + 3,
-          w: 110,
-          h: 24,
-          label: techLabel,
-          bg: anyPaused ? '#FFFBEB' : btnBg,
-          stroke: anyPaused ? '#B45309' : btnStroke,
-          textColor: anyPaused ? '#92400E' : btnFg,
-          testId: `tech-btn-${meta.id}`,
-          onClick: () => callbacks.onOpenTechTree(meta.id)
-        }));
+        const pickedHere = (state.reviewPickedRooms || []).includes(meta.id);
 
-        // Active Deployment Wrench Pill
+        if (inPlanningWindow) {
+          const btnLabel = pickedHere
+            ? '✓ Queued'
+            : deps.length > 0
+              ? '⏳ In Progress'
+              : '+ Upgrade';
+          chromeLayer.appendChild(makeSvgButton({
+            x: rb.x + rb.w - 104,
+            y: rb.y + 3,
+            w: 96,
+            h: 24,
+            label: btnLabel,
+            bg: pickedHere ? '#ECFDF5' : deps.length > 0 ? '#FFFBEB' : btnBg,
+            stroke: pickedHere ? '#047857' : deps.length > 0 ? '#B45309' : btnStroke,
+            textColor: pickedHere ? '#047857' : deps.length > 0 ? '#92400E' : btnFg,
+            testId: `tech-btn-${meta.id}`,
+            onClick: () => callbacks.onOpenUpgrades(meta.id)
+          }));
+        } else if (ownedCount > 0) {
+          el('rect', { x: rb.x + rb.w - 80, y: rb.y + 4, width: 72, height: 22, rx: 11, fill: labelBg, stroke: '#047857', 'stroke-width': 1.4 }, chromeLayer);
+          const ot = el('text', { x: rb.x + rb.w - 44, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: '#047857' }, chromeLayer);
+          ot.textContent = `✓ ${ownedCount} Live`;
+        }
+
+        // Bottom-of-Room "Upgrade Building" Progress Bar
         if (deps.length > 0) {
           const d0 = deps[0];
           const pct = Math.max(0, Math.min(100, Math.round((d0.progressSec / Math.max(1, d0.totalSec)) * 100)));
-          const paused = d0.status === 'paused' || d0.pausedReason === 'needs_human';
-          const dg = el('g', { class: 'svg-btn', role: 'button', tabindex: '0' }, chromeLayer);
-          el('rect', { x: rb.x + 8, y: rb.y + 31, width: 178, height: 22, rx: 6, fill: paused ? '#FFFBEB' : '#EFF6FF', stroke: paused ? '#B45309' : '#1D4ED8', 'stroke-width': 1.6 }, dg);
-          el('rect', { x: rb.x + 12, y: rb.y + 46, width: 170, height: 4, rx: 2, fill: '#E2E8F0' }, dg);
-          el('rect', { x: rb.x + 12, y: rb.y + 46, width: (1.7 * pct).toFixed(1), height: 4, rx: 2, fill: paused ? '#B45309' : '#1D4ED8' }, dg);
-          const dt = el('text', { x: rb.x + 15, y: rb.y + 43, 'font-size': '9.5', 'font-weight': '800', fill: paused ? '#92400E' : '#1D4ED8' }, dg);
-          dt.textContent = paused ? `⚠ ${d0.shortName}: Needs Human` : `🔧 ${d0.shortName} · ${pct}%`;
-          dg.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onOpenTechTree(meta.id); });
-        }
+          const speed = Number(d0.currentSpeed || 0);
+          const paused = d0.status === 'paused' || speed <= 0;
+          const barX = rb.x + 8;
+          const barY = rb.y + rb.h - 24;
+          const barW = rb.w - 16;
+          const barH = 19;
+          const innerW = barW - 4;
+          const fillW = Math.max(pct > 0 ? 4 : 0, (innerW * pct) / 100);
 
-        if (dept.elasticOpexActive && dept.idleWarning) {
-          chromeLayer.appendChild(makeSvgButton({
-            x: rb.x + rb.w - 150,
-            y: rb.y + 31,
-            w: 142,
-            h: 22,
-            label: '▲ Cloud idle — Pause',
-            bg: '#FFFBEB',
-            stroke: '#B45309',
-            textColor: '#92400E',
-            testId: `idle-nudge-${meta.id}`,
-            onClick: () => callbacks.onToggleOpex(meta.id)
-          }));
+          const bgG = el('g', {
+            class: inPlanningWindow ? 'svg-btn' : '',
+            'data-testid': `upgrade-bar-${meta.id}`
+          }, chromeLayer);
+
+          // Outer frame
+          el('rect', {
+            x: barX, y: barY, width: barW, height: barH, rx: 6,
+            fill: paused ? '#FFFBEB' : (darkTheme ? '#0F172A' : '#FFFFFF'),
+            stroke: paused ? '#B45309' : '#1D4ED8',
+            'stroke-width': 1.8
+          }, bgG);
+          // Track + Progress Fill
+          el('rect', { x: barX + 2, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: paused ? '#FEF3C7' : (darkTheme ? '#1E293B' : '#DBEAFE') }, bgG);
+          if (fillW > 0) {
+            el('rect', { x: barX + 2, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: paused ? '#D97706' : '#2563EB' }, bgG);
+          }
+          // Left label + Right %/speed
+          const textColor = pct > 52 && !paused ? '#FFFFFF' : (paused ? '#92400E' : (darkTheme ? '#F8FAFC' : '#0F172A'));
+          const leftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: textColor }, bgG);
+          leftTxt.textContent = paused ? `⚠ ${d0.shortName} · Needs Human` : `🔧 ${d0.shortName}`;
+
+          const rightColor = pct > 88 && !paused ? '#FFFFFF' : (paused ? '#92400E' : (darkTheme ? '#E2E8F0' : '#1E3A8A'));
+          const rightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: rightColor }, bgG);
+          rightTxt.textContent = paused ? `${pct}% · 0.0×` : `${pct}% · ${speed.toFixed(1)}×`;
+
+          if (inPlanningWindow) {
+            bgG.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); });
+          }
         }
       }
     }
@@ -640,7 +697,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           const bg = prev.multiplier >= 1.25 ? '#ECFDF5' : prev.multiplier < 0.95 ? '#FFFBEB' : '#EFF6FF';
           const handlePick = (e) => {
             e.stopPropagation();
-            if (prev.transitSec > 0) callbacks.onRoomClick(meta.id);
+            if (!isCurrent) callbacks.onRoomClick(meta.id);
             else callbacks.onSelectStaff(selectedStaffId);
           };
 
@@ -689,8 +746,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         if (active) {
           const { rb, prev, color } = ref;
           const lg = el('g', { 'pointer-events': 'none' }, dropLabelLayer);
-          el('rect', { x: rb.x + rb.w / 2 - 96, y: rb.y + rb.h - 32, width: 192, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
-          const lt = el('text', { x: rb.x + rb.w / 2, y: rb.y + rb.h - 15, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '800', fill: '#FFFFFF' }, lg);
+          el('rect', { x: rb.x + rb.w / 2 - 96, y: rb.y + rb.h - 50, width: 192, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
+          const lt = el('text', { x: rb.x + rb.w / 2, y: rb.y + rb.h - 33, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '800', fill: '#FFFFFF' }, lg);
           lt.textContent = `Click to move here · ${prev.multiplier.toFixed(2)}×`;
         }
       }
@@ -708,7 +765,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         gatherState.progress = wantGather ? 1 : 0;
       } else {
         gatherState.mode = wantGather ? 'gathering' : 'returning';
-        // Preserve smooth reversal if toggled mid-walk
         gatherState.progress = wantGather ? gatherState.progress : (1 - gatherState.progress);
         if (gatherState.progress < 0 || gatherState.progress > 1) gatherState.progress = 0;
       }
@@ -724,7 +780,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       }
     }
 
-    // Steaming coffee mugs appear on the Conference Room table once team is gathered!
     const mugCount = gatherState.mode === 'gathered' ? Math.min(state.staff.length, 8) : 0;
     const mugsKey = `${mugCount}`;
     if (mugsKey !== lastMugsKey) {
@@ -803,14 +858,12 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           'aria-label': `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${getUnitSkill(u, u.room).toFixed(1)}x`
         }, actorsLayer);
 
-        // Generous >= 48×54px clickable hit box
         el('rect', { x: x - 24, y: y - 30, width: 48, height: 56, rx: 10, fill: 'transparent' }, ag);
         el('circle', { class: 'svg-actor-ring', cx: x, cy: y - 6, r: 23, fill: 'rgba(29,78,216,0.12)', stroke: isSel ? '#1D4ED8' : '#60A5FA', 'stroke-width': isSel ? 3 : 2, opacity: isSel ? '1' : '0' }, ag);
 
         if (u.kind === 'agent') drawPixelBot(ag, x, y - 4, u, pose === 'walk');
         else drawPixelHuman(ag, x, y, u, pose, stride);
 
-        // Crisp Retina floating nameplate beneath character
         const drift = u.kind === 'agent' ? (u.lastDriftDelta || 0) : 0;
         const shortName = u.kind === 'agent' ? u.name.split(' ')[0].slice(0, 8) : u.name.split(' ')[0];
         const sk = getUnitSkill(u, u.targetRoom || u.room);
@@ -829,7 +882,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       });
     }
 
-    // ── 4. Active Room Hazards (Pixel Flame + Radial SVG Countdown Card) ──
+    // ── 4. Active Room Hazards (lifted cleanly above bottom Upgrade Progress Bar) ──
     const activeHazKey = OPS_META.map((m) => `${m.id}:${state.departments[m.id].activeHazard?.id || ''}`).join('|');
     if (activeHazKey !== lastHazKey) {
       lastHazKey = activeHazKey;
@@ -841,10 +894,9 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         if (!h) continue;
         const rb = ROOM_BOUNDS[meta.id];
         const hx = rb.x + rb.w - 208;
-        const hy = rb.y + rb.h - 62;
+        const hy = rb.y + rb.h - 84;
 
         const hg = el('g', { class: 'svg-hazard-btn', role: 'button', tabindex: '0', 'data-testid': `hazard-${meta.id}` }, hazardLayer);
-        // Animated pixel flame beacon beside card!
         const fl = el('g', { class: 'anim-flame', 'shape-rendering': 'crispEdges', transform: `translate(${hx - 18},${hy + 12})` }, hg);
         el('rect', { x: 2, y: 8, width: 12, height: 14, fill: '#DC2626' }, fl);
         el('rect', { x: 4, y: 4, width: 8, height: 10, fill: '#F97316' }, fl);
@@ -904,13 +956,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   };
 }
 
-function classifyKpi(val, lowerIsBetter) {
-  if (lowerIsBetter) {
-    if (val >= 60) return { bg: '#FEF2F2', fg: '#B91C1C', glyph: '◆' };
-    if (val >= 35) return { bg: '#FFFBEB', fg: '#B45309', glyph: '▲' };
-    return { bg: '#ECFDF5', fg: '#047857', glyph: '●' };
-  }
+function classifyKpi(val) {
   if (val < 40) return { bg: '#FEF2F2', fg: '#B91C1C', glyph: '◆' };
-  if (val < 70) return { bg: '#FFFBEB', fg: '#B45309', glyph: '▲' };
+  if (val < 65) return { bg: '#FFFBEB', fg: '#B45309', glyph: '▲' };
   return { bg: '#ECFDF5', fg: '#047857', glyph: '●' };
 }

@@ -1,9 +1,9 @@
 /**
  * Side "Quarterly Board Report" Executive Clipboard (topStrip.js)
  * Right-hand ~28% sidebar (~344px at 1280×800), ALWAYS visible even during overlays.
- * Contains: Report Header Clip, Cash on Hand + Monthly Profit (+ Runway when < 0),
- * FY26 Profit Slide SVG, 4 Plain-English Health Bars, Team/AI Summary,
- * Live Office Memo Feed, and large bottom Speed Controls + ••• Menu.
+ * Displays: Report Header, Cash on Hand + Monthly Profit (+ Runway when < 0),
+ * FY26 Profit Slide SVG, 4 Uniform Room Trait Bars (with live score + increase/decrease rate),
+ * Team/AI Summary, Live Office Feed, and bottom Speed Controls + ••• Menu.
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -27,11 +27,18 @@ export function formatMoney(n, { signed = false, compact = true } = {}) {
   return `${sign}$${abs.toLocaleString('en-US')}`;
 }
 
-const VITAL_DEFS = [
-  { key: 'aiExposure', label: 'Cyber Risk', lowerIsBetter: true },
-  { key: 'securityPosture', label: 'Security Defense', lowerIsBetter: false },
-  { key: 'systemUptime', label: 'Server Uptime', lowerIsBetter: false },
-  { key: 'customerTrust', label: 'Happy Customers', lowerIsBetter: false }
+export function formatTraitRate(rate) {
+  const r = Number(rate || 0);
+  if (Math.abs(r) < 0.05) return { text: '— 0.0/m', cls: 'is-flat' };
+  if (r > 0) return { text: `▲+${r.toFixed(1)}/m`, cls: 'is-up' };
+  return { text: `▼${r.toFixed(1)}/m`, cls: 'is-down' };
+}
+
+export const VITAL_DEFS = [
+  { key: 'productQuality', room: 'dev', label: 'Product' },
+  { key: 'securityPosture', room: 'sec', label: 'Security' },
+  { key: 'systemUptime', room: 'infra', label: 'Uptime' },
+  { key: 'customerTrust', room: 'cx', label: 'Customers' }
 ];
 
 export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callbacks }) {
@@ -88,7 +95,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   const costMini = document.createElement('div');
   costMini.className = 'cost-mini tabular';
-  costMini.textContent = 'Payroll $0 · AI $0 · Cloud $0';
+  costMini.textContent = 'Pay $0 · AI $0 · Tech $0';
 
   const runwayEl = document.createElement('span');
   runwayEl.className = 'runway-pill tabular hidden';
@@ -173,12 +180,16 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   slideCard.append(sLabel, sparkSvg);
 
-  // ── 4. Four Plain-English Health Bars ──
+  // ── 4. Four Uniform Room Trait Bars (Score + Live Increase/Decrease Rate) ──
   const vitalsCard = document.createElement('div');
   vitalsCard.className = 'sb-card';
   const vLabel = document.createElement('div');
   vLabel.className = 'sb-card-label';
-  vLabel.textContent = 'Office Vital Signs';
+  const vLeft = document.createElement('span');
+  vLeft.textContent = 'Room Traits';
+  const vRight = document.createElement('span');
+  vRight.textContent = 'Score · Rate/mo';
+  vLabel.append(vLeft, vRight);
 
   const vitalsList = document.createElement('div');
   vitalsList.className = 'vitals-list';
@@ -186,17 +197,23 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   for (const def of VITAL_DEFS) {
     const row = document.createElement('div');
     row.className = 'vital-row tabular';
+    row.setAttribute('data-testid', `vital-${def.key}`);
     const lbl = document.createElement('span');
+    lbl.className = 'vital-label';
     lbl.textContent = def.label;
-    const svg = svgEl('svg', { class: 'vital-svg', viewBox: '0 0 120 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    svgEl('rect', { class: 'vital-bg', x: 0, y: 0, width: 120, height: 9, rx: 4.5 }, svg);
-    const fill = svgEl('rect', { class: 'vital-fill is-good', x: 0, y: 0, width: 60, height: 9, rx: 4.5 }, svg);
+    const svg = svgEl('svg', { class: 'vital-svg', viewBox: '0 0 100 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    svgEl('rect', { class: 'vital-bg', x: 0, y: 0, width: 100, height: 9, rx: 4.5 }, svg);
+    const fill = svgEl('rect', { class: 'vital-fill is-good', x: 0, y: 0, width: 55, height: 9, rx: 4.5 }, svg);
     const val = document.createElement('span');
     val.className = 'vital-val';
     val.textContent = '—';
-    row.append(lbl, svg, val);
+    const rate = document.createElement('span');
+    rate.className = 'vital-rate is-flat';
+    rate.setAttribute('data-testid', `vital-rate-${def.key}`);
+    rate.textContent = '— 0.0/m';
+    row.append(lbl, svg, val, rate);
     vitalsList.appendChild(row);
-    vitalRefs[def.key] = { def, fill, val };
+    vitalRefs[def.key] = { def, fill, val, rate };
   }
   vitalsCard.append(vLabel, vitalsList);
 
@@ -210,7 +227,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   humanVal.textContent = '👤 3 Humans';
   const humanSub = document.createElement('span');
   humanSub.className = 'wf-sub';
-  humanSub.textContent = 'Unlock Tech Slots';
+  humanSub.textContent = 'Build Upgrades + Grow';
   humanPill.append(humanVal, humanSub);
 
   const agentPill = document.createElement('div');
@@ -220,7 +237,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   agentVal.textContent = '🤖 0 AI Agents';
   const agentSub = document.createElement('span');
   agentSub.className = 'wf-sub';
-  agentSub.textContent = '+0 Risk/mo';
+  agentSub.textContent = '0 Security drag';
   agentPill.append(agentVal, agentSub);
   wfRow.append(humanPill, agentPill);
 
@@ -338,7 +355,14 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const t = state.treasury;
     const mData = months[state.month - 1];
     eyebrow.textContent = `AI Pets Co. · Q${state.quarter} FY26 Report`;
-    period.textContent = `Month ${state.month} · ${mData?.label || ''} · Q${state.quarter}`;
+    if (state.phase === 'kickoff') {
+      period.textContent = 'Kickoff · Setup Q1 Team & Upgrades';
+    } else if (state.phase === 'quarterly_review') {
+      const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
+      period.textContent = `Q${doneQ} Review · Plan Q${state.quarter}`;
+    } else {
+      period.textContent = `Month ${state.month} · ${mData?.label || ''} · Q${state.quarter}`;
+    }
 
     // Cash & Monthly Profit
     cashEl.textContent = formatMoney(t.cash, { compact: true });
@@ -351,8 +375,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
     const payroll = Math.round(t.monthlyPayroll || 0);
     const aiComp = Math.round(t.monthlyAgentCompute || 0);
-    const cloud = Math.round((t.monthlyElasticOpex || 0) + (t.monthlyCapexUpkeep || 0));
-    costMini.textContent = `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Ops ${formatMoney(cloud)}`;
+    const upkeep = Math.round((t.monthlyCapexUpkeep || 0) + (t.monthlyElasticOpex || 0));
+    costMini.textContent = `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)}`;
 
     // Live Selection-IS-Preview delta
     if (previewInfo && previewInfo.label) {
@@ -375,7 +399,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     // Profit Slide SVG
     const history = state.boardHistory || [];
     const curX = (state.month - 1) + (state.monthProgress || 0);
-    const curProfit = t.monthActualProfit !== undefined && state.phase !== 'title'
+    const curProfit = t.monthActualProfit !== undefined && state.phase !== 'title' && state.phase !== 'kickoff'
       ? (state.monthProgress > 0.05 ? t.monthActualProfit / Math.max(0.15, state.monthProgress) : flow)
       : flow;
 
@@ -388,7 +412,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     } else if (state.elapsedSec > 0) {
       pts.push(`${xForMonth(0).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
     }
-    if (state.phase !== 'title') {
+    if (state.phase !== 'title' && state.phase !== 'kickoff') {
       pts.push(`${xForMonth(curX).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
     }
     actualLine.setAttribute('points', pts.join(' '));
@@ -401,14 +425,19 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     playheadDot.setAttribute('cx', px.toFixed(1));
     playheadDot.setAttribute('cy', py.toFixed(1));
 
-    // 4 Health Bars
+    // 4 Uniform Room Trait Bars + Live Rate/mo
     for (const def of VITAL_DEFS) {
       const ref = vitalRefs[def.key];
-      const v = Math.max(0, Math.min(100, Number(state.kpis[def.key] || 0)));
-      const cls = classifyVital(v, def.lowerIsBetter);
-      ref.fill.setAttribute('width', (1.2 * v).toFixed(1));
+      const v = Math.max(0, Math.min(100, Number(state.kpis?.[def.key] ?? 0)));
+      const cls = classifyVital(v);
+      ref.fill.setAttribute('width', v.toFixed(1));
       ref.fill.setAttribute('class', `vital-fill ${cls}`);
-      ref.val.textContent = def.key === 'systemUptime' ? `${v.toFixed(v >= 99 ? 1 : 0)}%` : `${Math.round(v)}%`;
+      ref.val.textContent = `${Math.round(v)}%`;
+
+      const rateVal = state.kpiRates?.[def.key] ?? 0;
+      const fmt = formatTraitRate(rateVal);
+      ref.rate.textContent = fmt.text;
+      ref.rate.className = `vital-rate ${fmt.cls}`;
     }
 
     // Team & AI Summary
@@ -417,8 +446,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const agentRisk = agents.reduce((sum, a) => sum + (a.aiRiskPerMonth || 0), 0);
     humanVal.textContent = `👤 ${humans.length} ${humans.length === 1 ? 'Human' : 'Humans'}`;
     agentVal.textContent = `🤖 ${agents.length} AI ${agents.length === 1 ? 'Agent' : 'Agents'}`;
-    agentSub.textContent = agentRisk > 0 ? `+${agentRisk.toFixed(1)} Risk/mo · Drifts Q` : '0 Cyber Risk added';
-    agentPill.classList.toggle('is-risk', agentRisk >= 6);
+    agentSub.textContent = agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Tech Build` : '0 Security drag';
+    agentPill.classList.toggle('is-risk', agentRisk >= 4);
 
     // Live Office Feed
     const log = (state.memoLog || []).slice(0, 4);
@@ -429,7 +458,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       if (log.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'memo-item';
-        empty.textContent = 'Office quiet. Click HR, AI Lab, or any Tech Tree to begin FY26.';
+        empty.textContent = 'Office quiet. Click HR, AI Lab, or any room to begin FY26.';
         memoList.appendChild(empty);
       } else {
         for (const item of log) {
@@ -442,22 +471,21 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     }
 
     // Speed buttons
+    const lockedPhase = state.phase === 'kickoff' || state.phase === 'quarterly_review' || state.phase === 'incident_call';
     const isPaused = state.speed === 0 || state.phase !== 'running';
     btnPause.setAttribute('aria-pressed', String(isPaused));
     btn1x.setAttribute('aria-pressed', String(!isPaused && state.speed === 1));
     btn2x.setAttribute('aria-pressed', String(!isPaused && state.speed === 2));
+    btnPause.disabled = lockedPhase;
+    btn1x.disabled = lockedPhase;
+    btn2x.disabled = lockedPhase;
   }
 
   return { update, renderMenu };
 }
 
-function classifyVital(val, lowerIsBetter) {
-  if (lowerIsBetter) {
-    if (val >= 60) return 'is-crit';
-    if (val >= 35) return 'is-warn';
-    return 'is-good';
-  }
+export function classifyVital(val) {
   if (val < 40) return 'is-crit';
-  if (val < 70) return 'is-warn';
+  if (val < 65) return 'is-warn';
   return 'is-good';
 }

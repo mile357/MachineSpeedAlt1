@@ -1,6 +1,6 @@
 /**
- * Economics, Cash Flow, AI Agent Risk/Drift, OpEx Idle Tracking & Valuation
- * Pure zero-DOM ES module matching docs/CONTRACTS.md (7-Room Fauxel Pivot).
+ * Economics, Cash Flow, Proportional Room Trait Dynamics, AI Agent Drift & Valuation
+ * Pure zero-DOM ES module matching docs/CONTRACTS.md (Gameplay Refinements Iteration 1).
  */
 
 import { nextFloat } from './rng.js';
@@ -11,6 +11,7 @@ import {
   OVERDRAFT_LIMIT,
   SKILL_MAX,
   SKILL_MIN,
+  TRAIT_SCALE_PER_MONTH,
   clamp,
   getMonthConfig,
   pushMemo,
@@ -18,18 +19,30 @@ import {
   roundMoney,
 } from './state.js';
 
+export function getProductFactor(productQuality) {
+  return clamp(0.6 + 1.0 * (clamp(productQuality, 0, 100) / 100), 0.6, 1.6);
+}
+
+export function getUptimeFactor(systemUptime) {
+  return clamp(0.55 + 0.45 * (clamp(systemUptime, 0, 100) / 100), 0.55, 1.0);
+}
+
 export function getCustomerTrustFactor(customerTrust) {
-  return clamp(0.45 + 0.55 * (customerTrust / 100), 0.45, 1.05);
+  return clamp(0.5 + 0.5 * (clamp(customerTrust, 0, 100) / 100), 0.5, 1.0);
 }
 
 export function computeMonthlyTotals(state, data) {
   const monthCfg = getMonthConfig(data, state.month);
   const baseRevenue = data?.fiscalCalendar?.baseMonthlyRevenue ?? 100000;
   const seasonal = monthCfg?.seasonalMultiplier ?? 1.0;
+  const productFactor = getProductFactor(state.kpis.productQuality);
+  const uptimeFactor = getUptimeFactor(state.kpis.systemUptime);
   const trustFactor = getCustomerTrustFactor(state.kpis.customerTrust);
-  const devMult = clamp(state.modifiers.devRevenueMultiplier, 0.5, 4.0);
+  const upgradeBonus = clamp(state.modifiers.devRevenueMultiplier ?? 1.0, 0.5, 3.0);
 
-  const grossMonthlyRevenue = roundMoney(baseRevenue * seasonal * devMult * trustFactor);
+  const grossMonthlyRevenue = roundMoney(
+    baseRevenue * seasonal * productFactor * uptimeFactor * trustFactor * upgradeBonus
+  );
 
   let monthlyPayroll = 0;
   let monthlyAgentCompute = 0;
@@ -86,6 +99,14 @@ export function computeMonthlyTotals(state, data) {
 
   return {
     grossMonthlyRevenue,
+    revenueFactors: {
+      baseMonthlyRevenue: baseRevenue,
+      seasonalMultiplier: round2(seasonal),
+      productFactor: round2(productFactor),
+      uptimeFactor: round2(uptimeFactor),
+      trustFactor: round2(trustFactor),
+      upgradeRevenueBonus: round2(upgradeBonus),
+    },
     monthlyPayroll: roundMoney(monthlyPayroll),
     monthlyAgentCompute: roundMoney(monthlyAgentCompute),
     monthlyCapexUpkeep: roundMoney(monthlyCapexUpkeep),
@@ -98,9 +119,103 @@ export function computeMonthlyTotals(state, data) {
   };
 }
 
-export function refreshTreasurySnapshot(state, data) {
+/**
+ * Compute live room multipliers (Humans+Bots for traits; Humans-only for upgrades)
+ * and exact monthly trait change rates exposed directly to the UI sidebar.
+ *
+ * Core Rule:
+ *   combinedRoomMultiplier === 1.0 -> 0.0/mo base change
+ *   combinedRoomMultiplier  >  1.0 -> increases proportionally (+(M - 1) * 6.0 / mo)
+ *   combinedRoomMultiplier  <  1.0 -> decreases proportionally ((M - 1) * 6.0 / mo)
+ * Plus transparent additive modifiers: completed upgrades, seasonal surges, and AI Bot Security drag.
+ */
+export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
+  const monthCfg = getMonthConfig(data, state.month);
+  const surgeDepts = monthCfg?.surgeActive ? monthCfg.surgeDepartments || [] : [];
+
+  const roomMult = { dev: 0, sec: 0, infra: 0, cx: 0 };
+  const humanMult = { dev: 0, sec: 0, infra: 0, cx: 0 };
+  let totalAgentSecurityDrag = 0;
+
+  for (const unit of state.staff) {
+    if (unit.kind === 'agent') {
+      totalAgentSecurityDrag += unit.aiRiskPerMonth || 0;
+    }
+    if (unit.targetRoom || !DEPARTMENTS.includes(unit.room)) continue;
+    const out = getEffectiveRoomOutput(state, unit, unit.room, data);
+    roomMult[unit.room] += out;
+    if (unit.kind === 'human') {
+      humanMult[unit.room] += out;
+    }
+  }
+
+  let productRate = (roomMult.dev - 1.0) * TRAIT_SCALE_PER_MONTH;
+  let securityRate = (roomMult.sec - 1.0) * TRAIT_SCALE_PER_MONTH - totalAgentSecurityDrag;
+  let uptimeRate = (roomMult.infra - 1.0) * TRAIT_SCALE_PER_MONTH;
+  let trustRate = (roomMult.cx - 1.0) * TRAIT_SCALE_PER_MONTH;
+
+  // Seasonal surge pressure (transparently reflected in sidebar rate!)
+  if (surgeDepts.includes('dev')) productRate -= 2.5;
+  if (surgeDepts.includes('sec')) securityRate -= 2.5;
+  if (surgeDepts.includes('infra')) uptimeRate -= 3.0;
+  if (surgeDepts.includes('cx')) trustRate -= 3.0;
+
+  // Completed upgrades & active Elastic OpEx additive buffs
+  for (const deptId of DEPARTMENTS) {
+    const dept = state.departments[deptId];
+    for (const upgradeId of dept.capexOwned) {
+      const up = data.capexById.get(upgradeId);
+      const eff = up?.effects;
+      if (!eff) continue;
+      productRate += eff.productQualityMonthlyDelta || 0;
+      securityRate += eff.securityPostureMonthlyDelta || 0;
+      uptimeRate += eff.systemUptimeMonthlyDelta || 0;
+      trustRate += eff.customerTrustMonthlyDelta || 0;
+    }
+    if (dept.elasticOpexActive && dept.elasticOpexId) {
+      const opex = data.opexById.get(dept.elasticOpexId);
+      const eff = opex?.effects;
+      if (eff) {
+        productRate += eff.productQualityMonthlyDelta || 0;
+        securityRate += eff.securityPostureMonthlyDelta || 0;
+        uptimeRate += eff.systemUptimeMonthlyDelta || 0;
+        trustRate += eff.customerTrustMonthlyDelta || 0;
+      }
+    }
+  }
+
+  // Severe uptime outages gently erode Customer Trust
+  if (state.kpis.systemUptime < 80) {
+    trustRate -= (80 - state.kpis.systemUptime) * 0.12;
+  }
+
+  const rates = {
+    productQuality: round2(productRate),
+    securityPosture: round2(securityRate),
+    systemUptime: round2(uptimeRate),
+    customerTrust: round2(trustRate),
+  };
+
+  state.roomMultipliers = {
+    dev: round2(roomMult.dev),
+    sec: round2(roomMult.sec),
+    infra: round2(roomMult.infra),
+    cx: round2(roomMult.cx),
+  };
+  state.roomHumanMultipliers = {
+    dev: round2(humanMult.dev),
+    sec: round2(humanMult.sec),
+    infra: round2(humanMult.infra),
+    cx: round2(humanMult.cx),
+  };
+  state.kpiRates = rates;
+  return rates;
+}
+
+export function refreshTreasurySnapshot(state, data, getEffectiveRoomOutput = null) {
   const totals = computeMonthlyTotals(state, data);
   state.treasury.grossMonthlyRevenue = totals.grossMonthlyRevenue;
+  state.treasury.revenueFactors = totals.revenueFactors;
   state.treasury.monthlyPayroll = totals.monthlyPayroll;
   state.treasury.monthlyAgentCompute = totals.monthlyAgentCompute;
   state.treasury.monthlyCapexUpkeep = totals.monthlyCapexUpkeep;
@@ -110,6 +225,9 @@ export function refreshTreasurySnapshot(state, data) {
   state.treasury.effectiveNetMonthlyCashFlow = totals.effectiveNetMonthlyCashFlow;
   state.treasury.runwayMonths = totals.runwayMonths;
   state.treasury.overdraftActive = totals.overdraftActive;
+  if (getEffectiveRoomOutput) {
+    computeRoomDynamics(state, data, getEffectiveRoomOutput);
+  }
   return totals;
 }
 
@@ -130,7 +248,18 @@ export function applyEconomicTick(state, data, dt) {
   state.treasury.monthActualProfit += deltaNet;
   state.treasury.cumulativeSpend.payroll += deltaPayroll;
   state.treasury.cumulativeSpend.agentCompute += deltaAgentCompute;
+  state.treasury.cumulativeSpend.capexUpkeep =
+    (state.treasury.cumulativeSpend.capexUpkeep || 0) + deltaCapexUpkeep;
   state.treasury.cumulativeSpend.elasticOpex += deltaElastic;
+
+  if (state.treasury.quarterSpend) {
+    state.treasury.quarterSpend.revenue += deltaRev;
+    state.treasury.quarterSpend.payroll += deltaPayroll;
+    state.treasury.quarterSpend.agentCompute += deltaAgentCompute;
+    state.treasury.quarterSpend.capexUpkeep += deltaCapexUpkeep;
+    state.treasury.quarterSpend.elasticOpex += deltaElastic;
+  }
+
   state.treasury.overdraftActive = state.treasury.cash < 0 && state.treasury.cash >= OVERDRAFT_LIMIT;
 
   return {
@@ -182,86 +311,15 @@ export function tickElasticOpexIdle(state, data, dt) {
   return events;
 }
 
-/**
- * Passive monthly KPI dynamics:
- * - Completed Tech Tree nodes & active Elastic OpEx apply passive buffs.
- * - Humans & AI Agents drive room output based on live skills.
- * - Active AI Agents continuously raise Cyber Risk (aiExposure).
- */
 export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput) {
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
   const fraction = dt / monthDurationSec;
-  const monthCfg = getMonthConfig(data, state.month);
-  const surgeDepts = monthCfg?.surgeActive ? monthCfg.surgeDepartments || [] : [];
+  const rates = computeRoomDynamics(state, data, getEffectiveRoomOutput);
 
-  let devRevDelta = 0;
-  let aiExposureDelta = 1.4; // natural baseline AI feature pressure
-  let securityDelta = -1.2; // natural posture entropy if unstaffed
-  let uptimeDelta = surgeDepts.includes('infra') ? -4.5 : 1.5;
-  let trustDelta = surgeDepts.includes('cx') ? -3.4 : 0.6;
-
-  // Completed Tech Tree nodes & active Elastic OpEx
-  for (const deptId of DEPARTMENTS) {
-    const dept = state.departments[deptId];
-    for (const upgradeId of dept.capexOwned) {
-      const up = data.capexById.get(upgradeId);
-      const eff = up?.effects;
-      if (!eff) continue;
-      aiExposureDelta += eff.aiExposureMonthlyDelta || 0;
-      securityDelta += eff.securityPostureMonthlyDelta || 0;
-      uptimeDelta += eff.systemUptimeMonthlyDelta || 0;
-      trustDelta += eff.customerTrustMonthlyDelta || 0;
-    }
-    if (dept.elasticOpexActive && dept.elasticOpexId) {
-      const opex = data.opexById.get(dept.elasticOpexId);
-      const eff = opex?.effects;
-      if (eff) {
-        aiExposureDelta += eff.aiExposureMonthlyDelta || 0;
-        securityDelta += eff.securityPostureMonthlyDelta || 0;
-        uptimeDelta += eff.systemUptimeMonthlyDelta || 0;
-        trustDelta += eff.customerTrustMonthlyDelta || 0;
-      }
-    }
-  }
-
-  // Unit outputs & AI Agent continuous cyber risk
-  const roomOutput = { dev: 0, sec: 0, infra: 0, cx: 0 };
-  for (const unit of state.staff) {
-    if (unit.kind === 'agent') {
-      aiExposureDelta += unit.aiRiskPerMonth || 0;
-    }
-    if (unit.targetRoom || !DEPARTMENTS.includes(unit.room)) continue;
-    roomOutput[unit.room] += getEffectiveRoomOutput(state, unit, unit.room, data);
-  }
-
-  devRevDelta += roomOutput.dev * 0.028;
-  aiExposureDelta += roomOutput.dev * 3.0 + (state.modifiers.aiExposureGrowthBonus || 0);
-
-  aiExposureDelta -= roomOutput.sec * 2.4 + (state.modifiers.securityDrainBonus || 0);
-  securityDelta += roomOutput.sec * 1.4;
-  if (state.kpis.aiExposure > 50) {
-    securityDelta -= (state.kpis.aiExposure - 50) * 0.04;
-  }
-
-  uptimeDelta += roomOutput.infra * 2.6 + (state.modifiers.infraCapacityBonus || 0);
-
-  if (state.kpis.systemUptime < 85) {
-    trustDelta -= (85 - state.kpis.systemUptime) * 0.14;
-  }
-  trustDelta += roomOutput.cx * 2.4 + (state.modifiers.cxTrustBufferBonus || 0);
-
-  if (state.modifiers.devRevenueMultiplier < 2.6) {
-    state.modifiers.devRevenueMultiplier = clamp(
-      state.modifiers.devRevenueMultiplier + devRevDelta * fraction,
-      0.5,
-      2.6
-    );
-  }
-
-  state.kpis.aiExposure = clamp(state.kpis.aiExposure + aiExposureDelta * fraction, 0, 100);
-  state.kpis.securityPosture = clamp(state.kpis.securityPosture + securityDelta * fraction, 0, 100);
-  state.kpis.systemUptime = clamp(state.kpis.systemUptime + uptimeDelta * fraction, 0, 100);
-  state.kpis.customerTrust = clamp(state.kpis.customerTrust + trustDelta * fraction, 0, 100);
+  state.kpis.productQuality = clamp(state.kpis.productQuality + rates.productQuality * fraction, 0, 100);
+  state.kpis.securityPosture = clamp(state.kpis.securityPosture + rates.securityPosture * fraction, 0, 100);
+  state.kpis.systemUptime = clamp(state.kpis.systemUptime + rates.systemUptime * fraction, 0, 100);
+  state.kpis.customerTrust = clamp(state.kpis.customerTrust + rates.customerTrust * fraction, 0, 100);
 }
 
 /**
@@ -280,14 +338,12 @@ export function applyQuarterlyAgentDrift(state) {
     const r = nextFloat(state.rngState);
     state.rngState = r.nextState;
     let delta = round2(minD + r.value * (maxD - minD));
-    // Guarantee non-trivial swing (minimum magnitude 0.05)
     if (Math.abs(delta) < 0.05) {
       delta = r.value >= 0.5 ? 0.08 : -0.08;
     }
 
     const oldSkill = round2(unit.skill);
     let newSkill = round2(clamp(oldSkill + delta, SKILL_MIN, SKILL_MAX));
-    // If clamped flat at boundary, nudge inward so drift stays observable unless impossible
     if (newSkill === oldSkill) {
       newSkill = oldSkill >= SKILL_MAX ? round2(oldSkill - 0.1) : round2(oldSkill + 0.1);
     }
@@ -327,16 +383,16 @@ export function applyQuarterlyAgentDrift(state) {
 }
 
 export function computeHealthMultiplier(kpis) {
-  const uptime = clamp(kpis.systemUptime, 0, 100);
-  const trust = clamp(kpis.customerTrust, 0, 100);
-  const posture = clamp(kpis.securityPosture, 0, 100);
-  const exposure = clamp(kpis.aiExposure, 0, 100);
+  const product = clamp(kpis.productQuality ?? 55, 0, 100);
+  const posture = clamp(kpis.securityPosture ?? 60, 0, 100);
+  const uptime = clamp(kpis.systemUptime ?? 92, 0, 100);
+  const trust = clamp(kpis.customerTrust ?? 82, 0, 100);
 
-  const postureGap = posture - exposure;
   const normalizedHealth =
-    (uptime / 100) * 0.35 +
-    (trust / 100) * 0.35 +
-    clamp((postureGap + 100) / 200, 0, 1) * 0.3;
+    (product / 100) * 0.25 +
+    (posture / 100) * 0.25 +
+    (uptime / 100) * 0.25 +
+    (trust / 100) * 0.25;
 
   const mult = clamp(0.5 + normalizedHealth * 1.3, 0.5, 1.8);
   return Number(mult.toFixed(2));
@@ -397,7 +453,7 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (state.kpis.aiExposure >= 65 && (totalExpired >= 2 || state.kpis.securityPosture < 45)) {
+  if (state.kpis.securityPosture < 40 && (totalExpired >= 2 || state.kpis.productQuality >= 70)) {
     return {
       id: 'move_fast_breached',
       title: 'Move Fast & Breached Things',
@@ -421,7 +477,7 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (capexCount >= 6 && state.kpis.securityPosture >= 75 && state.kpis.aiExposure <= 25) {
+  if (capexCount >= 6 && state.kpis.securityPosture >= 75) {
     return {
       id: 'over_engineered_bunker',
       title: 'Over-Engineered Bunker',
