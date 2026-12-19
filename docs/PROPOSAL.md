@@ -5,7 +5,11 @@
 > **Session Envelope**: ~18–20 minutes per run · Designed for **3–5 high-value replays**  
 > **Genre**: Pausable Real-Time Tactical Executive Roguelite (*FTL*-inspired)  
 > **Core Thesis**: Feel the real-world tension between exponential AI-driven feature velocity, **CapEx vs. Elastic OpEx vs. Headcount** budget discipline, and live multi-room incident triage.  
-> **Status**: Finalized Proposal — **UPDATED 2026-12-18 (Playful 7-Room Fauxel-Art Office Pivot)**: See [`docs/CONTRACTS.md`](CONTRACTS.md) for the live canonical spec adding the 7-room fauxel-art office (`dev`, `sec`, `infra`, `cx`, `hr`, `ai_lab`, `conference`), side **Quarterly Board Report** sidebar, **Humans vs. AI Agents** (human-only Tech Tree deploy slots, gradual human skill growth, quarterly AI agent random drift & continuous Cyber Risk), and uniform 5-node branching Tech Trees (`T1×2 → T2×2 → T3×1`) with deployment timers.
+> **Status**: **Visual & Core Interactive Baseline Ready (Commit `0a6b63a`, 2026-12-18)** — See [`docs/CONTRACTS.md`](CONTRACTS.md) and [`README.md`](../README.md) for the live baseline.
+>
+> **Current Baseline vs. Original Proposal Below**: The live app now ships as a single `1280×800` zero-scroll **7-room continuous close-to-top-down shaded fauxel pixel-art building** (`scripts/generate_building_art.py` → `public/assets/building_{daylight,dark}.png`, `920×760`, T-shaped Main Hallway + open doorways) paired with a right-hand **Quarterly Board Report** sidebar, **unified 3-tone SVG pixel avatars** (matching 1-to-1 across HR Hiring Desk, office sprites, and compact **In-Room Profile Summary Cards** with `+0.XX×` skill growth & hover-synced room highlights), **empty 8-chair Conference Room** that gathers the whole team during Quarterly Board Reviews/Victory, **Humans vs. AI Agents**, **4× 2-2-1 branching Tech Trees** (20 nodes, `12–28s` deploy timers, 8 `✦ Blue Options`), **12 starter incidents**, **9 Quarterly Initiatives**, Web Audio chimes, `LocalLeaderboardStore`, and passing verification (`10/10` Python meta-tests, `17/17` browser ES module tests).
+>
+> **Next Phase — Gameplay Refinements (Subject to Major Change)**: Graphics and spatial UI are now close enough to begin real playtesting. **The next phase is dedicated to gameplay mechanics, balancing, and playtest iteration.** Expect mechanics, economic formulas, Tech Trees, AI agent behavior, incidents, pacing, and win/loss rules below to change significantly — possibly dramatically — as we playtest. Treat current mechanics/numbers as a playable baseline, not frozen gospel.
 
 ---
 

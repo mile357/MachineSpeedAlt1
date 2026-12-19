@@ -2,6 +2,8 @@
 
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
+>
+> **Baseline & Next Phase (Commit `0a6b63a`, 2026-12-18)**: Visual & core interactive baseline is verified (`10/10` Python meta-tests, `17/17` browser ES module tests). **Next Phase — Gameplay Refinements (Subject to Major Change)**: Graphics and spatial UI are now ready for real playtesting; expect mechanics, economic formulas, Tech Trees, AI agent behavior, incidents, pacing, and win/loss rules documented below to change significantly (possibly dramatically) during playtest iteration. Treat current mechanics and tuning numbers as a **playable baseline**, not frozen gospel.
 
 ---
 
@@ -530,3 +532,6 @@ export function getRunSummary(state)
 - **2026-12-18 — Humans vs. AI Agents Asymmetry**: Only humans unlock Tech Tree deployment slots and grow skills over time (`+0.05/mo`); AI agents deliver fast scalable throughput with zero burnout, **raise Cyber Risk continuously**, and **drift randomly up or down once per quarter** — making hybrid staffing an authentic executive gamble.
 - **2026-12-18 — Uniform 2-2-1 Branching Tech Trees**: All 4 operating departments share an identical 5-node diamond DAG (`T1 × 2 → T2 × 2 → T3 × 1`) with human-gated concurrent deployment timers.
 - **2026-12-18 — Zero-Dependency Static Architecture & Strict CSP**: Native ES modules, inline SVG, local fauxel PNGs, and Python/browser tests keep offline conference demos rock solid.
+- **2026-12-18 — Conference Room Gathering Choreography**: The 8-chair Conference Room stays empty during normal play; during `quarterly_review` and `victory`, all units visually walk through the hallway into the unobstructed Conference Room above the dialog with steaming mugs, then return to their exact stations afterward without mutating `sim.js` room assignments or pausing Tech Tree deploys.
+- **2026-12-18 — Unified Pixel-Art Avatars & In-Room Profile Summary Cards**: Shared 3-tone shaded SVG pixel avatar helper (`renderUnitAvatarSvg`) keeps HR candidates, office sprites, and compact In-Room Profile Summary Cards visually identical (`initialSkills` powers `+0.XX×` growth tags; hover-synced room highlights replace header inspect bar and bulky floor banners).
+- **2026-12-18 — Baseline Ready for Gameplay Refinements**: As of commit `0a6b63a`, the fauxel visual shell and core interactions are stable enough to shift into playtest-driven gameplay iteration, where simulation rules and tuning numbers are expected to evolve substantially.
