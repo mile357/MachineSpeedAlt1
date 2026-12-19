@@ -89,6 +89,7 @@ export function createOverlays({ overlayEl, tacticalEl, data, callbacks }) {
 
     if (mode === 'none') {
       overlayEl.classList.add('hidden');
+      overlayEl.classList.remove('is-quarterly');
       lastRenderKey = 'none';
       return;
     }
@@ -110,6 +111,7 @@ export function createOverlays({ overlayEl, tacticalEl, data, callbacks }) {
     lastRenderKey = renderKey;
 
     overlayEl.classList.remove('hidden');
+    overlayEl.classList.toggle('is-quarterly', mode === 'quarterly');
     overlayEl.textContent = '';
 
     if (mode === 'title') renderTitle(state, personalBest);

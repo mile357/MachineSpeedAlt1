@@ -470,23 +470,24 @@ def draw_static_building(dark=False):
     # Evening warm glow above conference table
     if dark:
         cv.ellipse_blend(115, 34, 28, 13, "#FBBF24", 0.14)
-    # Beveled walnut oval conference table
+    # 8 neat pushed-in empty chairs around the walnut oval table (no static baked-in people!)
+    chair_spots = [
+        (101, 23), (115, 23), (129, 23),   # 3 north
+        (101, 42), (115, 42), (129, 42),   # 3 south
+        (90, 32), (138, 32),               # 1 west, 1 east
+    ]
+    for (cx, cy) in chair_spots:
+        cv.rect_blend(cx - 3, cy - 2, 8, 6, P["shadow"], 0.22)
+        cv.rect_outline(cx - 4, cy - 3, 8, 6, "#475569", "#1E293B")
+        cv.hline(cx - 3, cy - 2, 6, "#64748B")
+    # Beveled walnut oval conference table (drawn cleanly above pushed-in chairs)
     cv.rect_blend(94, 27, 44, 17, P["shadow"], 0.28)
     cv.rect_outline(93, 25, 44, 16, "#8C6239", "#2C1B0E")
     cv.hline(95, 26, 40, "#B08968")
     cv.hline(95, 39, 40, "#5E3C1F")
-    # 5 tiny seated execs + mugs on table
-    execs = [
-        (101, 24, "#1E293B", "#475569", "#2563EB", "#60A5FA", 102, 28),
-        (115, 24, "#6B3E26", "#9E6A42", "#047857", "#34D399", 115, 28),
-        (129, 24, "#3F3F46", "#71717A", "#B45309", "#FBBF24", 127, 28),
-        (105, 43, "#4A2C1B", "#7C4A2D", "#7C3AED", "#A78BFA", 106, 37),
-        (125, 43, "#1E293B", "#52525B", "#DC2626", "#F87171", 124, 37),
-    ]
-    for (ex, ey, h, hh, s, sh, mx, my) in execs:
-        draw_tiny_human_seated(cv, ex, ey, h, hh, s, sh)
-        cv.rect(mx, my, 2, 2, "#FFFFFF")
-        cv.px(mx, my, "#78350F")
+    # Clean table centerpiece pad (leaves table spotless for live team gatherings!)
+    cv.rect(108, 30, 14, 6, "#7C5329")
+    cv.hline(109, 31, 12, "#9A6B3F")
 
     # ── 3. AI LAB (vx: 157..225, vy: 4..56) ──
     fill_tiles(cv, 157, 18, 68, 38, P["tile_lab_a"], P["tile_lab_b"], P["tile_lab_g"], size=6)
@@ -622,16 +623,16 @@ def draw_static_building(dark=False):
     cv.hline(14, 142, 14, "#94A3B8")
     cv.rect(34, 142, 66, 2, "#FACC15")
     cv.hline(34, 142, 66, "#FEF08A")
-    # 3 Tall Dark-Slate GPU/Server Racks (top row)
-    for rx in (12, 28, 44):
+    # 3 Tall Dark-Slate GPU/Server Racks (spaced cleanly left of upper NOC console!)
+    for rx in (9, 23, 37):
         if dark:
-            cv.ellipse_blend(rx + 6, 152, 9, 8, "#10B981", 0.14)
-        cv.rect_blend(rx + 1, 149, 13, 12, P["shadow"], 0.30)
-        cv.rect_outline(rx, 146, 13, 12, "#1E293B", "#0F172A")
+            cv.ellipse_blend(rx + 6, 152, 8, 8, "#10B981", 0.14)
+        cv.rect_blend(rx + 1, 149, 12, 12, P["shadow"], 0.30)
+        cv.rect_outline(rx, 146, 12, 12, "#1E293B", "#0F172A")
         for ry in (148, 151, 154):
-            cv.rect(rx + 2, ry, 9, 2, "#334155")
+            cv.rect(rx + 2, ry, 8, 2, "#334155")
             cv.px(rx + 3, ry, "#34D399")
-            cv.px(rx + 6, ry, "#FBBF24" if rx == 28 else "#38BDF8")
+            cv.px(rx + 6, ry, "#FBBF24" if rx == 23 else "#38BDF8")
     # 2 Side Server Racks SW
     for ry in (163, 174):
         cv.rect_blend(13, ry + 2, 16, 9, P["shadow"], 0.28)

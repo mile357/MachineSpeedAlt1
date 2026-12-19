@@ -714,6 +714,18 @@ button:focus-visible,
   z-index: 50;
 }
 
+/* Quarterly Review keeps the top Conference Room bright & unobstructed! */
+.overlay-backdrop.is-quarterly {
+  top: 256px;
+  background: rgba(15, 23, 42, 0.22);
+  align-items: center;
+  padding: 12px 16px;
+}
+
+:root[data-theme="dark"] .overlay-backdrop.is-quarterly {
+  background: rgba(2, 6, 23, 0.36);
+}
+
 .overlay-card {
   background: var(--bg-surface);
   border: 2px solid var(--outline-ink);

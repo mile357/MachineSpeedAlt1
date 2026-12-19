@@ -303,29 +303,46 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   let lastCueKey = '';
   let lastPetsKey = '';
   let lastHazKey = '';
+  let lastMugsKey = '';
   const hazardRingRefs = {};
+
+  // Visual-only Conference Room Gather / Return choreography (ZERO sim.js mutation!)
+  const CONF_SEATS = [
+    { x: 404, y: 100, mug: [404, 112], pose: 'standing_idle' },
+    { x: 460, y: 100, mug: [460, 112], pose: 'standing_idle' },
+    { x: 516, y: 100, mug: [516, 112], pose: 'standing_idle' },
+    { x: 404, y: 176, mug: [404, 154], pose: 'seated_desk' },
+    { x: 460, y: 176, mug: [460, 154], pose: 'seated_desk' },
+    { x: 516, y: 176, mug: [516, 154], pose: 'seated_desk' },
+    { x: 356, y: 132, mug: [382, 128], pose: 'standing_idle' },
+    { x: 562, y: 132, mug: [536, 128], pose: 'standing_idle' },
+    { x: 326, y: 178, mug: null, pose: 'standing_idle' },
+    { x: 594, y: 178, mug: null, pose: 'standing_idle' },
+    { x: 326, y: 106, mug: null, pose: 'standing_idle' },
+    { x: 594, y: 106, mug: null, pose: 'standing_idle' }
+  ];
+  const confMugsLayer = el('g', { id: 'layer-conf-mugs', 'shape-rendering': 'crispEdges' }, ambientLayer);
+  const gatherState = {
+    mode: 'office',     // 'office' | 'gathering' | 'gathered' | 'returning'
+    progress: 0,        // 0..1
+    lastWantGather: false
+  };
 
   function buildAmbientAnimations() {
     ambientLayer.textContent = '';
 
-    // 1. Rising 1px coffee steam puffs in Conference Room (5 mugs) + Dev espresso bar
-    const steamSpots = [
-      [409, 108], [461, 108], [509, 108], [425, 144], [497, 144],
-      [382, 372]
-    ];
-    for (const [sx, sy] of steamSpots) {
-      const s = el('rect', { x: sx, y: sy, width: 3, height: 5, fill: '#FFFFFF', opacity: 0.7, class: 'anim-steam' }, ambientLayer);
-      s.setAttribute('shape-rendering', 'crispEdges');
-    }
+    // 1. Rising 1px coffee steam puff at Dev espresso bar (Conference Room stays empty during normal play!)
+    const s = el('rect', { x: 382, y: 372, width: 3, height: 5, fill: '#FFFFFF', opacity: 0.7, class: 'anim-steam' }, ambientLayer);
+    s.setAttribute('shape-rendering', 'crispEdges');
 
-    // 2. Twinkling Server Rack LED columns in Servers & Cloud
-    for (const rx of [60, 124, 188]) {
+    // 2. Twinkling Server Rack LED columns aligned to shifted racks (9, 23, 37) * 4
+    for (const rx of [48, 104, 160]) {
       el('rect', { x: rx, y: 592, width: 4, height: 4, fill: '#34D399', class: 'anim-led-a' }, ambientLayer);
       el('rect', { x: rx + 12, y: 604, width: 4, height: 4, fill: '#FBBF24', class: 'anim-led-b' }, ambientLayer);
       el('rect', { x: rx, y: 616, width: 4, height: 4, fill: '#38BDF8', class: 'anim-led-a' }, ambientLayer);
     }
 
-    // 3. Subtle sweeping radar scan bar in Security wall monitor (x=564..700, y=328..348)
+    // 3. Subtle sweeping radar scan bar in Security wall monitor
     el('rect', { x: 564, y: 328, width: 4, height: 22, fill: '#34D399', opacity: 0.65, class: 'anim-radar-sweep' }, ambientLayer);
 
     // 4. Blinking cyan eyes in AI Lab charging pods
@@ -333,6 +350,10 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       el('rect', { x: 656, y: py, width: 4, height: 4, fill: '#A5F3FC', class: 'anim-led-a' }, ambientLayer);
       el('rect', { x: 668, y: py, width: 4, height: 4, fill: '#A5F3FC', class: 'anim-led-b' }, ambientLayer);
     }
+
+    // Re-attach dynamic Conference Room coffee mugs layer
+    ambientLayer.appendChild(confMugsLayer);
+    lastMugsKey = '';
   }
 
   function updatePetsPen(frozen, revMultiplier, month) {
@@ -611,7 +632,50 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       }
     }
 
-    // ── 3. Living Shaded Pixel-Art Characters (Station-Bound + True Doorway Polyline) ──
+    // ── 3. Living Shaded Pixel-Art Characters + Conference Room Gather/Return Choreography ──
+    const wantGather = state.phase === 'quarterly_review' || state.phase === 'victory';
+    const dtVisual = Math.min(0.1, Math.max(0, uiState.dtVisual || 0));
+    const reduceMotion = Boolean(uiState.reduceMotion);
+
+    if (wantGather !== gatherState.lastWantGather) {
+      gatherState.lastWantGather = wantGather;
+      if (reduceMotion) {
+        gatherState.mode = wantGather ? 'gathered' : 'office';
+        gatherState.progress = wantGather ? 1 : 0;
+      } else {
+        gatherState.mode = wantGather ? 'gathering' : 'returning';
+        // Preserve smooth reversal if toggled mid-walk
+        gatherState.progress = wantGather ? gatherState.progress : (1 - gatherState.progress);
+        if (gatherState.progress < 0 || gatherState.progress > 1) gatherState.progress = 0;
+      }
+    }
+    if (gatherState.mode === 'gathering') {
+      gatherState.progress = Math.min(1, gatherState.progress + dtVisual * 1.0);
+      if (gatherState.progress >= 1) gatherState.mode = 'gathered';
+    } else if (gatherState.mode === 'returning') {
+      gatherState.progress = Math.min(1, gatherState.progress + dtVisual * 1.0);
+      if (gatherState.progress >= 1) {
+        gatherState.mode = 'office';
+        gatherState.progress = 0;
+      }
+    }
+
+    // Steaming coffee mugs appear on the Conference Room table once team is gathered!
+    const mugCount = gatherState.mode === 'gathered' ? Math.min(state.staff.length, 8) : 0;
+    const mugsKey = `${mugCount}`;
+    if (mugsKey !== lastMugsKey) {
+      lastMugsKey = mugsKey;
+      confMugsLayer.textContent = '';
+      for (let i = 0; i < mugCount; i++) {
+        const seat = CONF_SEATS[i];
+        if (!seat?.mug) continue;
+        const [mx, my] = seat.mug;
+        el('rect', { x: mx - 4, y: my - 4, width: 8, height: 8, fill: '#FFFFFF', stroke: '#1E293B', 'stroke-width': 1.5 }, confMugsLayer);
+        el('rect', { x: mx - 2, y: my - 2, width: 4, height: 4, fill: '#78350F' }, confMugsLayer);
+        el('rect', { x: mx - 1, y: my - 10, width: 2, height: 5, fill: '#FFFFFF', opacity: 0.78, class: 'anim-steam' }, confMugsLayer);
+      }
+    }
+
     const stationIdx = {};
     const unitCoords = new Map();
     for (const u of state.staff) {
@@ -620,10 +684,11 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       const idx = stationIdx[r] || 0;
       stationIdx[r] = idx + 1;
       const st = STATIONS[r][idx % STATIONS[r].length];
-      unitCoords.set(u.id, { x: st.x, y: st.y, pose: st.pose });
+      unitCoords.set(u.id, { x: st.x, y: st.y, pose: st.pose, room: r });
     }
 
-    const actorsKey = state.staff.map((u) => {
+    const gatherKeyPart = `${gatherState.mode}:${gatherState.progress.toFixed(2)}`;
+    const actorsKey = gatherKeyPart + '|' + state.staff.map((u) => {
       const c = unitCoords.get(u.id);
       return `${u.id}:${u.room}:${u.targetRoom || ''}:${(u.transitProgress || 0).toFixed(2)}:${u.id === selectedStaffId ? 1 : 0}:${getUnitSkill(u, u.room).toFixed(2)}:${u.burnout > 50 ? 1 : 0}:${u.lastDriftDelta || 0}:${c?.x || 0}`;
     }).join('|');
@@ -632,9 +697,26 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       lastActorsKey = actorsKey;
       actorsLayer.textContent = '';
 
-      for (const u of state.staff) {
+      state.staff.forEach((u, uIdx) => {
         let x, y, pose = 'standing_idle', stride = 0;
-        if (u.targetRoom && u.originRoom) {
+
+        if (gatherState.mode !== 'office') {
+          const homeRoom = u.room in ROOM_BOUNDS ? u.room : 'dev';
+          const homeInfo = unitCoords.get(u.id) || { x: STATIONS[homeRoom][0].x, y: STATIONS[homeRoom][0].y, pose: STATIONS[homeRoom][0].pose };
+          const seat = CONF_SEATS[uIdx % CONF_SEATS.length];
+
+          if (gatherState.mode === 'gathered') {
+            x = seat.x;
+            y = seat.y;
+            pose = seat.pose;
+          } else {
+            const rawT = gatherState.mode === 'gathering' ? gatherState.progress : (1 - gatherState.progress);
+            const path = buildTransitPath(homeRoom, 'conference', [homeInfo.x, homeInfo.y], [seat.x, seat.y]);
+            [x, y] = pointAlongPolyline(path, rawT);
+            pose = 'walk';
+            stride = Math.floor(gatherState.progress * 14) % 2;
+          }
+        } else if (u.targetRoom && u.originRoom) {
           const srcSt = STATIONS[u.originRoom]?.[0] || { x: ROOM_BOUNDS[u.originRoom].door[0], y: ROOM_BOUNDS[u.originRoom].door[1] - 24 };
           const dstSt = STATIONS[u.targetRoom]?.[0] || { x: ROOM_BOUNDS[u.targetRoom].door[0], y: ROOM_BOUNDS[u.targetRoom].door[1] + 24 };
           const path = buildTransitPath(u.originRoom, u.targetRoom, [srcSt.x, srcSt.y], [dstSt.x, dstSt.y]);
@@ -680,7 +762,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         ag.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onSelectStaff(u.id); }
         });
-      }
+      });
     }
 
     // ── 4. Active Room Hazards (Pixel Flame + Radial SVG Countdown Card) ──
@@ -694,7 +776,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const h = state.departments[meta.id].activeHazard;
         if (!h) continue;
         const rb = ROOM_BOUNDS[meta.id];
-        const hx = rb.x + rb.w - 178;
+        const hx = rb.x + rb.w - 208;
         const hy = rb.y + rb.h - 62;
 
         const hg = el('g', { class: 'svg-hazard-btn', role: 'button', tabindex: '0', 'data-testid': `hazard-${meta.id}` }, hazardLayer);
@@ -704,7 +786,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         el('rect', { x: 4, y: 4, width: 8, height: 10, fill: '#F97316' }, fl);
         el('rect', { x: 6, y: 12, width: 4, height: 8, fill: '#FDE047' }, fl);
 
-        el('rect', { class: 'svg-hazard-bg', x: hx, y: hy, width: 170, height: 54, rx: 10, fill: '#FFFFFF', stroke: '#B91C1C', 'stroke-width': 2.5 }, hg);
+        el('rect', { class: 'svg-hazard-bg', x: hx, y: hy, width: 200, height: 54, rx: 10, fill: '#FFFFFF', stroke: '#B91C1C', 'stroke-width': 2.5 }, hg);
         el('circle', { cx: hx + 26, cy: hy + 27, r: RING_R, fill: 'none', stroke: '#FEE2E2', 'stroke-width': 5 }, hg);
         const rFill = el('circle', {
           cx: hx + 26, cy: hy + 27, r: RING_R, fill: 'none', stroke: '#B91C1C', 'stroke-width': 5,
@@ -714,11 +796,11 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           transform: `rotate(-90 ${hx + 26} ${hy + 27})`
         }, hg);
         const rTxt = el('text', { x: hx + 26, y: hy + 30.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#B91C1C' }, hg);
-        const ht = el('text', { x: hx + 50, y: hy + 18, 'font-size': '10', 'font-weight': '800', fill: '#B91C1C' }, hg);
-        ht.textContent = h.title.slice(0, 19);
+        const ht = el('text', { x: hx + 50, y: hy + 18, 'font-size': '9.8', 'font-weight': '800', fill: '#B91C1C' }, hg);
+        ht.textContent = h.title.length > 26 ? `${h.title.slice(0, 25)}…` : h.title;
         const hd = el('text', { x: hx + 50, y: hy + 31, 'font-size': '9', 'font-weight': '700', fill: '#334155' }, hg);
         hd.textContent = h.perSecDrain?.cash ? `-${formatMoney(h.perSecDrain.cash)}/s · Tap backup` : 'Tap for backup →';
-        el('rect', { x: hx + 50, y: hy + 38, width: 108, height: 6, rx: 3, fill: '#E2E8F0' }, hg);
+        el('rect', { x: hx + 50, y: hy + 38, width: 138, height: 6, rx: 3, fill: '#E2E8F0' }, hg);
         const bFill = el('rect', { x: hx + 50, y: hy + 38, width: 0, height: 6, rx: 3, fill: '#047857' }, hg);
 
         hg.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onHazardClick(meta.id); });
@@ -733,7 +815,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       hr.rFill.setAttribute('stroke-dashoffset', (RING_CIRC * (1 - frac)).toFixed(2));
       hr.rTxt.textContent = `${Math.ceil(Math.max(0, h.remainingSec))}s`;
       const wf = Math.max(0, Math.min(1, h.workDone / Math.max(1, h.workRequired)));
-      hr.bFill.setAttribute('width', (108 * wf).toFixed(1));
+      hr.bFill.setAttribute('width', (138 * wf).toFixed(1));
     }
 
     // ── 5. Self-Retiring Onboarding Speech Bubble (centered in clear Main Hallway) ──
@@ -752,7 +834,10 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     }
   }
 
-  return { update };
+  return {
+    update,
+    isGatheringActive: () => gatherState.mode === 'gathering' || gatherState.mode === 'returning'
+  };
 }
 
 function classifyKpi(val, lowerIsBetter) {

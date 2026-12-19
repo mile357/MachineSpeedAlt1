@@ -251,6 +251,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   sidebarEl.append(header, treasuryCard, slideCard, vitalsCard, wfRow, memoCard, cluster);
 
   let lastMemoKey = '';
+  let lastMenuKey = '';
 
   function makeSpeedBtn(label, kbdHint, cls, onClick) {
     const b = document.createElement('button');
@@ -268,6 +269,10 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   }
 
   function renderMenu({ open, darkTheme, muted, autoResume, reduceMotion }) {
+    const key = `${open}|${darkTheme}|${muted}|${autoResume}|${reduceMotion}`;
+    if (key === lastMenuKey) return;
+    lastMenuKey = key;
+
     menuBtn.setAttribute('aria-expanded', String(open));
     menuEl.classList.toggle('hidden', !open);
     if (!open) return;

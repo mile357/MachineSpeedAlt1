@@ -416,7 +416,7 @@ async function boot() {
     return null;
   }
 
-  function renderAll() {
+  function renderAll(dtVisual = 0) {
     const selectedPreview = ui.selectedStaffId
       ? getPreview(state, { type: 'SELECT_STAFF', staffId: ui.selectedStaffId })
       : null;
@@ -430,7 +430,8 @@ async function boot() {
       selectedPreview,
       activeCue,
       darkTheme: ui.darkTheme,
-      reduceMotion: ui.reduceMotion
+      reduceMotion: ui.reduceMotion,
+      dtVisual
     });
     overlays.render({
       state,
@@ -488,7 +489,17 @@ async function boot() {
       const res = step(state, dt);
       state = res.state;
       handleEvents(res.events);
-      renderAll();
+      renderAll(dt);
+    } else if (floorplan.isGatheringActive()) {
+      // Smoothly animate Conference Room gather/return walk even while paused for Quarterly Review!
+      floorplan.update(state, {
+        selectedStaffId: ui.selectedStaffId,
+        selectedPreview: null,
+        activeCue: null,
+        darkTheme: ui.darkTheme,
+        reduceMotion: ui.reduceMotion,
+        dtVisual: dt
+      });
     } else if ((state.phase === 'victory' || state.phase === 'defeat') && !ui.showScoresModal) {
       if (nowMs - lastActivityMs > IDLE_RESET_MS) {
         lastActivityMs = nowMs;
@@ -496,7 +507,7 @@ async function boot() {
         ui.selectedStaffId = null;
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });
-        renderAll();
+        renderAll(dt);
       }
     }
 
