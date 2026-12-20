@@ -118,10 +118,10 @@ button:focus-visible,
   text-overflow: ellipsis;
 }
 
-/* ── In-Room Profile Summary Card (Hover Preview + Click Expanded Move Card) ── */
+/* ── In-Room Profile & Move Card (Click/Tap Avatar — Desktop & iPad Parity) ── */
 .profile-card {
   position: absolute;
-  width: 224px;
+  width: 244px;
   background: var(--bg-surface);
   border: 2px solid var(--cobalt);
   border-radius: 10px;
@@ -131,12 +131,7 @@ button:focus-visible,
   flex-direction: column;
   gap: 3px;
   z-index: 35;
-}
-
-.profile-card.is-hover-preview {
-  pointer-events: none;
-  border-color: var(--outline-ink);
-  opacity: 0.98;
+  pointer-events: auto;
 }
 
 .profile-card.is-expanded {
@@ -299,32 +294,28 @@ button:focus-visible,
   cursor: not-allowed;
 }
 
-.profile-dept-row.is-preview-row {
-  cursor: default;
-}
-
-.profile-dept-row:not(.is-preview-row):not(:disabled):hover,
-.profile-dept-row:not(.is-preview-row):not(:disabled).is-hovered {
+.profile-dept-row:not(:disabled):hover,
+.profile-dept-row:not(:disabled).is-hovered {
   border-color: var(--cobalt);
   background: var(--cobalt);
   color: #FFFFFF;
 }
 
-.profile-dept-row:not(.is-preview-row):not(:disabled):hover .growth-tag,
-.profile-dept-row:not(.is-preview-row):not(:disabled).is-hovered .growth-tag {
+.profile-dept-row:not(:disabled):hover .growth-tag,
+.profile-dept-row:not(:disabled).is-hovered .growth-tag {
   background: #FFFFFF;
   color: var(--emerald);
   border-color: #FFFFFF;
 }
 
-.profile-dept-row:not(.is-preview-row):not(:disabled):hover .queued-badge,
-.profile-dept-row:not(.is-preview-row):not(:disabled).is-hovered .queued-badge {
+.profile-dept-row:not(:disabled):hover .queued-badge,
+.profile-dept-row:not(:disabled).is-hovered .queued-badge {
   background: #FFFFFF;
   color: var(--cobalt);
 }
 
-:root[data-theme="dark"] .profile-dept-row:not(.is-preview-row):not(:disabled):hover,
-:root[data-theme="dark"] .profile-dept-row:not(.is-preview-row):not(:disabled).is-hovered {
+:root[data-theme="dark"] .profile-dept-row:not(:disabled):hover,
+:root[data-theme="dark"] .profile-dept-row:not(:disabled).is-hovered {
   background: #2563EB;
   border-color: #60A5FA;
   color: #FFFFFF;

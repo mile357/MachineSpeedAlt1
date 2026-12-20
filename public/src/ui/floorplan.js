@@ -460,7 +460,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     if (!state) return;
     const {
       selectedStaffId,
-      hoveredStaffId,
       selectedPreview,
       hoveredRoomId,
       activeCue,
@@ -1042,7 +1041,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     }
 
     const gatherKeyPart = `${gatherState.mode}:${gatherState.progress.toFixed(2)}`;
-    const actorsKey = gatherKeyPart + `|${hoveredStaffId || ''}|${state.speed}|` + state.staff.map((u) => {
+    const actorsKey = gatherKeyPart + `|${state.speed}|` + state.staff.map((u) => {
       const c = unitCoords.get(u.id);
       const q = doorQueueMap.get(u.id);
       return `${u.id}:${u.room}:${u.stationIndex ?? ''}:${u.targetRoom || ''}:${u.targetStationIndex ?? ''}:${u.queuedWhilePaused ? 1 : 0}:${u.departedFromDoor ? 1 : 0}:${(u.transitProgress || 0).toFixed(2)}:${u.id === selectedStaffId ? 1 : 0}:${getUnitSkill(u, u.room).toFixed(2)}:${u.burnout > 50 ? 1 : 0}:${u.lastDriftDelta || 0}:${c?.x || 0}:${q?.qIdx ?? ''}`;
@@ -1117,17 +1116,16 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
         lastRenderedPositions.set(u.id, [x, y]);
         const isSel = u.id === selectedStaffId;
-        const isHov = u.id === hoveredStaffId && !selectedStaffId;
-        const zOrder = isSel ? 4 : isHov ? 3 : isQueued ? 2 : isWalking ? 1 : 0;
-        renderItems.push({ u, uIdx, x, y, pose, stride, isQueued, isWalking, isSel, isHov, zOrder });
+        const zOrder = isSel ? 3 : isQueued ? 2 : isWalking ? 1 : 0;
+        renderItems.push({ u, uIdx, x, y, pose, stride, isQueued, isWalking, isSel, zOrder });
       });
 
       renderItems.sort((a, b) => a.zOrder - b.zOrder || a.uIdx - b.uIdx);
 
       for (const item of renderItems) {
-        const { u, x, y, pose, stride, isQueued, isWalking, isSel, isHov } = item;
+        const { u, x, y, pose, stride, isQueued, isWalking, isSel } = item;
         const ag = el('g', {
-          class: `svg-actor${isSel ? ' is-selected' : ''}${isHov ? ' is-hovered' : ''}`,
+          class: `svg-actor${isSel ? ' is-selected' : ''}`,
           role: 'button',
           tabindex: '0',
           'data-testid': `actor-${u.id}`,
@@ -1141,7 +1139,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           fill: isSel ? 'rgba(29,78,216,0.14)' : 'rgba(96,165,250,0.12)',
           stroke: isSel ? '#1D4ED8' : '#60A5FA',
           'stroke-width': isSel ? 3 : 2,
-          opacity: (isSel || isHov) ? '1' : '0'
+          opacity: isSel ? '1' : '0'
         }, ag);
 
         if (u.kind === 'agent') drawPixelBot(ag, x, y - 4, u, pose === 'walk');
@@ -1163,12 +1161,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const nt = el('text', { x, y: plateTop + 11, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '800', fill: plateFg }, ag);
         nt.textContent = plateTxt;
 
-        ag.addEventListener('pointerenter', (e) => {
-          if (e.pointerType !== 'touch') callbacks.onHoverStaff?.(u.id);
-        });
-        ag.addEventListener('pointerleave', (e) => {
-          if (e.pointerType !== 'touch') callbacks.onHoverStaff?.(null);
-        });
         ag.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSelectStaff(u.id); });
         ag.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onSelectStaff(u.id); }

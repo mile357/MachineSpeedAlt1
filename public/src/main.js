@@ -92,7 +92,6 @@ async function boot() {
 
   const ui = {
     selectedStaffId: null,
-    hoveredStaffId: null,
     hoveredRoomId: null,
     activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
     techTreeRoom: null,
@@ -376,7 +375,6 @@ async function boot() {
     ui.lastRunSpeed = cleanSpeed;
     closeModals();
     ui.selectedStaffId = null;
-    ui.hoveredStaffId = null;
     ui.hoveredRoomId = null;
     ui.quarterlySlideOpen = false;
     sendAction({ type: 'START_QUARTER', speed: cleanSpeed });
@@ -465,7 +463,6 @@ async function boot() {
     ui.menuOpen = false;
     closeModals();
     ui.selectedStaffId = null;
-    ui.hoveredStaffId = null;
     ui.hoveredRoomId = null;
     ui.quarterlySlideOpen = false;
     ui.lastRunSpeed = 1;
@@ -513,7 +510,6 @@ async function boot() {
           ui.selectedStaffId = null;
           ui.hoveredRoomId = null;
         }
-        if (ui.hoveredStaffId === ev.staffId) ui.hoveredStaffId = null;
         audio.playChime('alert');
         showToast(ev.reason === 'burnout'
           ? `🔥 ${ev.name} burned out and resigned!`
@@ -534,7 +530,6 @@ async function boot() {
         ui.quarterlySlideOpen = false;
         ui.quarterTransition = null;
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
         resetTutorialForRun(ui.tutorial);
@@ -554,7 +549,6 @@ async function boot() {
           missed: Boolean(ev.missed)
         };
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
       }
@@ -577,7 +571,6 @@ async function boot() {
       }
       if (ev.type === 'ALERT_OPENED') {
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
       }
@@ -591,7 +584,6 @@ async function boot() {
           missed: false
         };
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
         if (state.summary) submitCompletedRun();
@@ -657,7 +649,6 @@ async function boot() {
         if (isQuarterBlocking()) return;
         ui.menuOpen = false;
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         ui.tutorial.autoPauseReason = null;
         closeModals();
@@ -761,7 +752,6 @@ async function boot() {
         ui.menuOpen = false;
         closeModals();
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         ui.quarterlySlideOpen = false;
         ui.lastRunSpeed = 1;
@@ -792,7 +782,6 @@ async function boot() {
           return;
         }
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         if (roomId === 'hr') {
           ui.activeModal = 'hr';
           audio.playChime('select');
@@ -821,7 +810,6 @@ async function boot() {
           return;
         }
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.activeModal = 'tech_tree';
         ui.techTreeRoom = deptId;
         audio.playChime('select');
@@ -831,7 +819,6 @@ async function boot() {
         lastActivityMs = performance.now();
         if (isQuarterBlocking()) return;
         ui.hoveredRoomId = null;
-        ui.hoveredStaffId = null;
         if (ui.selectedStaffId === staffId) {
           ui.selectedStaffId = null;
         } else {
@@ -845,25 +832,6 @@ async function boot() {
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         renderAll();
-      },
-      onHoverStaff(staffId) {
-        if (isQuarterBlocking()) return;
-        // Suppress hover preview on other avatars while a unit is actively selected
-        if (ui.selectedStaffId) return;
-        if (ui.hoveredStaffId === staffId) return;
-        ui.hoveredStaffId = staffId;
-        renderProfileCard();
-        floorplan.update(state, {
-          selectedStaffId: ui.selectedStaffId,
-          hoveredStaffId: ui.hoveredStaffId,
-          selectedPreview: null,
-          hoveredRoomId: ui.hoveredRoomId,
-          activeCue: resolveActiveCue(state, { tutorialEnabled: ui.tutorial.enabled }),
-          wantGather: computeWantGather(),
-          darkTheme: ui.darkTheme,
-          reduceMotion: ui.reduceMotion,
-          dtVisual: 0
-        });
       },
       onHoverRoom(roomId) {
         if (ui.hoveredRoomId === roomId) return;
@@ -915,7 +883,6 @@ async function boot() {
         })[0];
         if (pick) {
           ui.selectedStaffId = pick.id;
-          ui.hoveredStaffId = null;
           audio.playChime('select');
           renderAll();
         }
@@ -1019,7 +986,6 @@ async function boot() {
       onRestart() {
         closeModals();
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         ui.quarterlySlideOpen = false;
         ui.lastRunSpeed = 1;
@@ -1105,8 +1071,7 @@ async function boot() {
       lastProfileKey = '';
       return;
     }
-    const isExpanded = Boolean(ui.selectedStaffId);
-    const activeId = ui.selectedStaffId || ui.hoveredStaffId;
+    const activeId = ui.selectedStaffId;
     if (!activeId) {
       profileCardEl.classList.add('hidden');
       lastProfileKey = '';
@@ -1114,8 +1079,7 @@ async function boot() {
     }
     const u = state.staff.find((s) => s.id === activeId);
     if (!u) {
-      if (isExpanded) ui.selectedStaffId = null;
-      else ui.hoveredStaffId = null;
+      ui.selectedStaffId = null;
       ui.hoveredRoomId = null;
       profileCardEl.classList.add('hidden');
       lastProfileKey = '';
@@ -1133,19 +1097,17 @@ async function boot() {
     const skillsKey = isAgent
       ? `${u.skill.toFixed(2)}:${u.lastDriftDelta || 0}`
       : ['dev', 'sec', 'infra', 'cx'].map((d) => `${(u.skills?.[d] ?? 0).toFixed(2)}:${(u.initialSkills?.[d] ?? 0).toFixed(2)}`).join(',');
-    const key = `${isExpanded ? 'exp' : 'hov'}|${u.id}|${anchorRoom}|${u.room}|${u.targetRoom || ''}|${u.originRoom || ''}|${isQueuedPaused ? 1 : 0}|${occKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
+    const key = `exp|${u.id}|${anchorRoom}|${u.room}|${u.targetRoom || ''}|${u.originRoom || ''}|${isQueuedPaused ? 1 : 0}|${occKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
     if (key === lastProfileKey) {
-      if (isExpanded) {
-        for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
-          btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
-        }
+      for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
+        btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
       }
       return;
     }
     lastProfileKey = key;
 
     const doorAwayCls = (isQueuedPaused && anchorRoom in DEPT_NAMES) ? ' is-door-away' : '';
-    profileCardEl.className = `profile-card pos-${anchorRoom}${doorAwayCls} ${isExpanded ? 'is-expanded' : 'is-hover-preview'}`;
+    profileCardEl.className = `profile-card pos-${anchorRoom}${doorAwayCls} is-expanded`;
     profileCardEl.textContent = '';
 
     const head = document.createElement('div');
@@ -1164,21 +1126,19 @@ async function boot() {
     ident.append(nm, ttl);
     head.append(av, ident);
 
-    if (isExpanded) {
-      const closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'profile-close';
-      closeBtn.setAttribute('aria-label', 'Close profile card');
-      closeBtn.setAttribute('data-testid', 'profile-close');
-      closeBtn.textContent = '✕';
-      closeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        renderAll();
-      });
-      head.appendChild(closeBtn);
-    }
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'profile-close';
+    closeBtn.setAttribute('aria-label', 'Close profile card');
+    closeBtn.setAttribute('data-testid', 'profile-close');
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ui.selectedStaffId = null;
+      ui.hoveredRoomId = null;
+      renderAll();
+    });
+    head.appendChild(closeBtn);
     profileCardEl.appendChild(head);
 
     const tags = document.createElement('div');
@@ -1231,21 +1191,19 @@ async function boot() {
       const isOriginRoom = Boolean(u.targetRoom) && (u.originRoom || u.room) === d;
       const occ = getRoomOccupancy(d);
       const isFull = occ >= ROOM_CAPACITY && !isCurrent && !isQueuedTarget;
-      const isHov = isExpanded && ui.hoveredRoomId === d;
+      const isHov = ui.hoveredRoomId === d;
 
-      const row = document.createElement(isExpanded ? 'button' : 'div');
-      if (isExpanded) {
-        row.type = 'button';
-        row.disabled = isFull;
-        row.setAttribute('data-testid', `profile-move-${d}`);
-      }
-      row.className = `profile-dept-row${isExpanded ? '' : ' is-preview-row'}${isCurrent ? ' is-current' : ''}${isQueuedTarget ? ' is-queued-target' : ''}${isExpanded && isOriginRoom ? ' is-origin-cancel' : ''}${isExpanded && isFull ? ' is-full' : ''}${isHov ? ' is-hovered' : ''}`;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.disabled = isFull;
+      row.setAttribute('data-testid', `profile-move-${d}`);
+      row.className = `profile-dept-row${isCurrent ? ' is-current' : ''}${isQueuedTarget ? ' is-queued-target' : ''}${isOriginRoom ? ' is-origin-cancel' : ''}${isFull ? ' is-full' : ''}${isHov ? ' is-hovered' : ''}`;
       row.setAttribute('data-skill-dept', d);
 
       const dLabel = document.createElement('span');
       if (isCurrent) dLabel.textContent = `● ${DEPT_NAMES[d]}`;
       else if (isQueuedTarget) dLabel.textContent = `→ ${DEPT_NAMES[d]}`;
-      else if (isExpanded && isOriginRoom) dLabel.textContent = `↩ Stay in ${DEPT_SHORT[d] || DEPT_NAMES[d]} (Cancel)`;
+      else if (isOriginRoom) dLabel.textContent = `↩ Stay in ${DEPT_SHORT[d] || DEPT_NAMES[d]} (Cancel)`;
       else dLabel.textContent = DEPT_NAMES[d];
 
       const valWrap = document.createElement('span');
@@ -1255,7 +1213,7 @@ async function boot() {
         qb.className = 'queued-badge';
         qb.textContent = isQueuedPaused ? '→ Queued' : '→ En Route';
         valWrap.appendChild(qb);
-      } else if (isExpanded && isFull) {
+      } else if (isFull) {
         const fb = document.createElement('span');
         fb.className = 'full-badge';
         fb.textContent = `Full ${ROOM_CAPACITY}/${ROOM_CAPACITY}`;
@@ -1274,34 +1232,32 @@ async function boot() {
       }
 
       row.append(dLabel, valWrap);
-      if (isExpanded) {
-        row.addEventListener('pointerenter', () => {
-          if (ui.hoveredRoomId !== d) { ui.hoveredRoomId = d; renderAll(); }
-        });
-        row.addEventListener('pointerleave', () => {
-          if (ui.hoveredRoomId === d) { ui.hoveredRoomId = null; renderAll(); }
-        });
-        row.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (isCurrent || isQueuedTarget) {
-            ui.selectedStaffId = null;
-            ui.hoveredRoomId = null;
-            renderAll();
-          } else if (isFull) {
-            showToast(`${DEPT_NAMES[d] || d} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
-          } else {
-            const id = u.id;
-            ui.selectedStaffId = null;
-            ui.hoveredRoomId = null;
-            sendAction({ type: 'MOVE_STAFF', staffId: id, targetRoom: d });
-          }
-        });
-      }
+      row.addEventListener('pointerenter', () => {
+        if (ui.hoveredRoomId !== d) { ui.hoveredRoomId = d; renderAll(); }
+      });
+      row.addEventListener('pointerleave', () => {
+        if (ui.hoveredRoomId === d) { ui.hoveredRoomId = null; renderAll(); }
+      });
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isCurrent || isQueuedTarget) {
+          ui.selectedStaffId = null;
+          ui.hoveredRoomId = null;
+          renderAll();
+        } else if (isFull) {
+          showToast(`${DEPT_NAMES[d] || d} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
+        } else {
+          const id = u.id;
+          ui.selectedStaffId = null;
+          ui.hoveredRoomId = null;
+          sendAction({ type: 'MOVE_STAFF', staffId: id, targetRoom: d });
+        }
+      });
       list.appendChild(row);
     }
     profileCardEl.appendChild(list);
 
-    if (isExpanded && isAgent) {
+    if (isAgent) {
       const db = document.createElement('button');
       db.type = 'button';
       db.className = 'profile-decomm-btn';
@@ -1318,15 +1274,9 @@ async function boot() {
     } else {
       const hint = document.createElement('div');
       hint.className = 'profile-hint';
-      if (isExpanded) {
-        hint.textContent = u.targetRoom
-          ? 'Click origin to cancel · Click room to redirect'
-          : 'Hover or click any room to move';
-      } else {
-        hint.textContent = u.targetRoom
-          ? 'Click to redirect or cancel'
-          : 'Click to move';
-      }
+      hint.textContent = u.targetRoom
+        ? 'Tap origin to cancel · Tap any room to redirect'
+        : 'Tap any room to move';
       profileCardEl.appendChild(hint);
     }
   }
@@ -1390,7 +1340,6 @@ async function boot() {
     renderProfileCard();
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
-      hoveredStaffId: ui.hoveredStaffId,
       selectedPreview,
       hoveredRoomId: ui.hoveredRoomId,
       activeCue,
@@ -1430,7 +1379,6 @@ async function boot() {
       ui.menuOpen = false;
       closeModals();
       ui.selectedStaffId = null;
-      ui.hoveredStaffId = null;
       ui.hoveredRoomId = null;
       renderAll();
       return;
@@ -1519,7 +1467,6 @@ async function boot() {
         lastActivityMs = nowMs;
         closeModals();
         ui.selectedStaffId = null;
-        ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         ui.quarterlySlideOpen = false;
         ui.tutorial = createTutorialState({ enabled: true });
