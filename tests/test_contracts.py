@@ -26,6 +26,9 @@ TUTORIAL_JS = ROOT / "public" / "src" / "ui" / "tutorial.js"
 ASSETS_DIR = ROOT / "public" / "assets"
 INDEX_HTML = ROOT / "public" / "index.html"
 TOKENS_CSS = ROOT / "public" / "styles" / "tokens.css"
+LAYOUT_CSS = ROOT / "public" / "styles" / "layout.css"
+MAIN_JS = ROOT / "public" / "src" / "main.js"
+FLOORPLAN_JS = ROOT / "public" / "src" / "ui" / "floorplan.js"
 
 VALID_ROOMS = {"dev", "sec", "infra", "cx"}
 VALID_ROLES = VALID_ROOMS | {"generalist"}
@@ -469,7 +472,7 @@ class TestDataContracts(unittest.TestCase):
 class TestEnginePurity(unittest.TestCase):
     def test_engine_has_zero_dom_globals(self) -> None:
         forbidden = re.compile(
-            r"\b(window|document|localStorage|sessionStorage|navigator|AudioContext|HTMLElement)\b"
+            r"\b(window|document|localStorage|sessionStorage|navigator|AudioContext|HTMLElement|Date|Math\.random|performance)\b"
         )
         files = sorted(ENGINE_DIR.glob("*.js"))
         self.assertGreaterEqual(len(files), 6)
@@ -480,12 +483,12 @@ class TestEnginePurity(unittest.TestCase):
             match = forbidden.search(stripped)
             self.assertIsNone(
                 match,
-                f"Engine module {path.name} references forbidden DOM global: {match.group(0) if match else ''}",
+                f"Engine module {path.name} references forbidden impure/DOM global: {match.group(0) if match else ''}",
             )
 
     def test_tutorial_module_exists_and_has_zero_dom_globals(self) -> None:
         forbidden = re.compile(
-            r"\b(window|document|localStorage|sessionStorage|navigator|AudioContext|HTMLElement)\b"
+            r"\b(window|document|localStorage|sessionStorage|navigator|AudioContext|HTMLElement|Date|Math\.random|performance)\b"
         )
         self.assertTrue(TUTORIAL_JS.exists(), f"Missing tutorial module: {TUTORIAL_JS}")
         text = TUTORIAL_JS.read_text(encoding="utf-8")
@@ -494,7 +497,7 @@ class TestEnginePurity(unittest.TestCase):
         match = forbidden.search(stripped)
         self.assertIsNone(
             match,
-            f"Tutorial module {TUTORIAL_JS.name} references forbidden DOM global: {match.group(0) if match else ''}",
+            f"Tutorial module {TUTORIAL_JS.name} references forbidden impure/DOM global: {match.group(0) if match else ''}",
         )
 
 
@@ -516,26 +519,145 @@ class TestSecurityAndAccessibility(unittest.TestCase):
         if not TOKENS_CSS.exists():
             self.skipTest("public/styles/tokens.css not yet written by @ui")
         css = TOKENS_CSS.read_text(encoding="utf-8")
-        root_match = re.search(r":root\s*\{([^}]*)\}", css, flags=re.S)
-        self.assertIsNotNone(root_match)
-        block = root_match.group(1)
-        vars_map = dict(
-            re.findall(r"(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,6})", block)
+        theme_blocks = {
+            "light": re.search(r":root\s*\{([^}]*)\}", css, flags=re.S),
+            "dark": re.search(r':root\[data-theme="dark"\]\s*\{([^}]*)\}', css, flags=re.S),
+        }
+        required_tokens = (
+            "--bg-surface",
+            "--bg-canvas",
+            "--ink-primary",
+            "--ink-secondary",
+            "--ink-muted",
+            "--ink-inverse",
+            "--emerald",
+            "--emerald-bg",
+            "--amber",
+            "--amber-text",
+            "--amber-bg",
+            "--crimson",
+            "--crimson-bg",
+            "--cobalt",
+            "--cobalt-bg",
         )
-        bg = vars_map.get("--bg-surface", "#FFFFFF")
-        canvas = vars_map.get("--bg-canvas", "#F8FAFC")
-        for key in ("--ink-primary", "--ink-secondary"):
-            if key in vars_map:
-                self.assertGreaterEqual(contrast_ratio(vars_map[key], bg), 4.5)
-                self.assertGreaterEqual(contrast_ratio(vars_map[key], canvas), 4.5)
-        for sem_key, default_hex in (
-            ("--color-healthy", "#047857"),
-            ("--color-warning", "#B45309"),
-            ("--color-critical", "#B91C1C"),
-            ("--color-blue", "#1D4ED8"),
-        ):
-            fg = vars_map.get(sem_key, default_hex)
-            self.assertGreaterEqual(contrast_ratio(fg, bg), 4.5)
+        for theme_name, match in theme_blocks.items():
+            self.assertIsNotNone(match, f"Missing {theme_name} theme block in tokens.css")
+            vars_map = dict(
+                re.findall(r"(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,6})", match.group(1))
+            )
+            for key in required_tokens:
+                self.assertIn(key, vars_map, f"Missing required token {key} in {theme_name} theme")
+
+            bg = vars_map["--bg-surface"]
+            canvas = vars_map["--bg-canvas"]
+            inv = vars_map["--ink-inverse"]
+            for ink_key in ("--ink-primary", "--ink-secondary", "--ink-muted"):
+                self.assertGreaterEqual(
+                    contrast_ratio(vars_map[ink_key], bg),
+                    4.5,
+                    f"{theme_name} {ink_key} on --bg-surface < 4.5:1",
+                )
+                self.assertGreaterEqual(
+                    contrast_ratio(vars_map[ink_key], canvas),
+                    4.5,
+                    f"{theme_name} {ink_key} on --bg-canvas < 4.5:1",
+                )
+            for sem_key in ("--emerald", "--amber", "--crimson", "--cobalt"):
+                self.assertGreaterEqual(
+                    contrast_ratio(vars_map[sem_key], bg),
+                    4.5,
+                    f"{theme_name} {sem_key} on --bg-surface < 4.5:1",
+                )
+                self.assertGreaterEqual(
+                    contrast_ratio(inv, vars_map[sem_key]),
+                    4.5,
+                    f"{theme_name} --ink-inverse on {sem_key} < 4.5:1",
+                )
+            for fg_key, bg_key in (
+                ("--emerald", "--emerald-bg"),
+                ("--amber-text", "--amber-bg"),
+                ("--crimson", "--crimson-bg"),
+                ("--cobalt", "--cobalt-bg"),
+            ):
+                self.assertGreaterEqual(
+                    contrast_ratio(vars_map[fg_key], vars_map[bg_key]),
+                    4.5,
+                    f"{theme_name} {fg_key} on {bg_key} < 4.5:1",
+                )
+
+        # Prevent hardcoded #FFFFFF text over semantic fill tokens that turn bright in Dark Slate
+        layout_css = LAYOUT_CSS.read_text(encoding="utf-8")
+        dark_overrides = set(
+            re.findall(r':root\[data-theme="dark"\]\s+([^{,]+)', layout_css)
+        )
+        dark_override_blob = " ".join(s.strip() for s in dark_overrides)
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]+)\}", layout_css):
+            sel_clean = " ".join(sel.split())
+            if sel_clean.startswith(":root[data-theme="):
+                continue
+            has_sem_bg = re.search(
+                r"background(?:-color)?\s*:\s*var\(--(?:emerald|amber|crimson|cobalt)\)",
+                body,
+            )
+            has_hard_white = re.search(r"(?<![-\w])color\s*:\s*#(?:fff|ffffff)\b", body, flags=re.I)
+            if has_sem_bg and has_hard_white:
+                # Allowed only if every selector in the rule has a matching dark-theme override
+                parts = [p.strip() for p in sel_clean.split(",")]
+                missing = [p for p in parts if p not in dark_override_blob]
+                self.assertEqual(
+                    missing,
+                    [],
+                    f"layout.css hardcodes #FFFFFF on semantic token without Dark Slate override: {missing}",
+                )
+
+    def test_core_touch_targets_meet_44px_floor(self) -> None:
+        layout_css = LAYOUT_CSS.read_text(encoding="utf-8")
+        must_meet_44 = (
+            ".profile-dept-row",
+            ".profile-close",
+            ".profile-decomm-btn",
+            ".decomm-btn",
+            ".planning-sec-btn",
+            ".assign-btn",
+            ".tech-deploy-btn",
+            ".tutorial-next-btn",
+            ".tutorial-skip-btn",
+        )
+        for selector in must_meet_44:
+            pattern = re.compile(
+                re.escape(selector) + r"\s*\{([^{}]+)\}",
+                flags=re.S,
+            )
+            match = pattern.search(layout_css)
+            self.assertIsNotNone(match, f"Missing CSS rule for {selector}")
+            body = match.group(1)
+            heights = [
+                int(v)
+                for v in re.findall(r"(?:min-)?height\s*:\s*(\d+)px", body)
+            ]
+            self.assertTrue(
+                heights and max(heights) >= 44,
+                f"Touch target {selector} has height {heights} < 44px floor",
+            )
+
+    def test_hotkey_guard_and_svg_keyboard_accessibility(self) -> None:
+        main_src = MAIN_JS.read_text(encoding="utf-8")
+        # Space must not hijack focused buttons / menu items
+        space_idx = main_src.find("e.code === 'Space'")
+        self.assertGreater(space_idx, 0)
+        space_slice = main_src[space_idx : space_idx + 260]
+        self.assertIn('[role="button"]', space_slice)
+        # 1/2 speed keys must sit behind overlayBlocksKeys (which checks ui.activeModal)
+        self.assertIn("if (overlayBlocksKeys)", main_src)
+        self.assertLess(main_src.find("if (overlayBlocksKeys)"), main_src.find("e.key === '1'"))
+        # Keyboard shortcuts must not auto-start a quarter from kickoff/quarterly_review
+        keydown_slice = main_src[main_src.find("document.addEventListener('keydown'") : main_src.find("async function requestWakeLock")]
+        self.assertNotIn("startQuarterWithSpeed", keydown_slice)
+
+        floorplan_src = FLOORPLAN_JS.read_text(encoding="utf-8")
+        self.assertIn("function bindActivate(", floorplan_src)
+        self.assertIn("bindActivate(dg, handlePick)", floorplan_src)
+        self.assertIn("bindActivate(bgG,", floorplan_src)
 
 
 if __name__ == "__main__":

@@ -121,7 +121,9 @@ button:focus-visible,
 /* ── In-Room Profile & Move Card (Click/Tap Avatar — Desktop & iPad Parity) ── */
 .profile-card {
   position: absolute;
-  width: 244px;
+  width: 248px;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 2px solid var(--cobalt);
   border-radius: 10px;
@@ -129,28 +131,28 @@ button:focus-visible,
   padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   z-index: 35;
   pointer-events: auto;
 }
 
 .profile-card.is-expanded {
   pointer-events: auto;
-  width: 244px;
+  width: 248px;
   border-color: var(--cobalt);
 }
 
-.profile-card.pos-dev { left: 21%; top: 38.8%; }
-.profile-card.pos-sec { left: 54.5%; top: 38.8%; }
-.profile-card.pos-infra { left: 21%; top: 68.5%; }
-.profile-card.pos-cx { left: 54.5%; top: 68.5%; }
-.profile-card.pos-hallway { left: 36.5%; top: 18%; }
+.profile-card.pos-dev { left: 21%; top: 20%; }
+.profile-card.pos-sec { right: 14%; left: auto; top: 20%; }
+.profile-card.pos-infra { left: 21%; bottom: 10px; top: auto; }
+.profile-card.pos-cx { right: 14%; left: auto; bottom: 10px; top: auto; }
+.profile-card.pos-hallway { left: 34%; top: 18%; }
 
 /* When a unit is queued at an ops room door, anchor card on opposite side so avatar stays visible */
 .profile-card.pos-dev.is-door-away,
-.profile-card.pos-infra.is-door-away { left: 8%; }
+.profile-card.pos-infra.is-door-away { left: 10px; }
 .profile-card.pos-sec.is-door-away,
-.profile-card.pos-cx.is-door-away { left: 67%; }
+.profile-card.pos-cx.is-door-away { right: 10px; left: auto; }
 
 .profile-move-banner {
   font-size: 10px;
@@ -214,13 +216,13 @@ button:focus-visible,
 }
 
 .profile-close {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
   border: 1px solid var(--border-default);
   background: var(--bg-surface-alt);
   color: var(--ink-primary);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
   flex-shrink: 0;
   display: inline-flex;
@@ -251,9 +253,9 @@ button:focus-visible,
 
 .profile-dept-row {
   width: 100%;
-  min-height: 22px;
-  padding: 1px 6px;
-  border-radius: 6px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 7px;
   border: 1.5px solid var(--border-subtle);
   background: var(--bg-surface-alt);
   color: var(--ink-primary);
@@ -261,9 +263,9 @@ button:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.15;
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
@@ -303,20 +305,20 @@ button:focus-visible,
 
 .profile-dept-row:not(:disabled):hover .growth-tag,
 .profile-dept-row:not(:disabled).is-hovered .growth-tag {
-  background: #FFFFFF;
+  background: var(--bg-surface);
   color: var(--emerald);
-  border-color: #FFFFFF;
+  border-color: var(--bg-surface);
 }
 
 .profile-dept-row:not(:disabled):hover .queued-badge,
 .profile-dept-row:not(:disabled).is-hovered .queued-badge {
-  background: #FFFFFF;
+  background: var(--bg-surface);
   color: var(--cobalt);
 }
 
 :root[data-theme="dark"] .profile-dept-row:not(:disabled):hover,
 :root[data-theme="dark"] .profile-dept-row:not(:disabled).is-hovered {
-  background: #2563EB;
+  background: #1D4ED8;
   border-color: #60A5FA;
   color: #FFFFFF;
 }
@@ -325,7 +327,7 @@ button:focus-visible,
   font-size: 8.5px;
   font-weight: 800;
   background: var(--cobalt);
-  color: #FFFFFF;
+  color: var(--ink-inverse);
   border-radius: var(--radius-pill);
   padding: 0 4px;
   white-space: nowrap;
@@ -371,20 +373,20 @@ button:focus-visible,
 
 .profile-decomm-btn {
   width: 100%;
-  min-height: 24px;
-  padding: 4px 6px;
-  border-radius: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 7px;
   border: 1.5px solid var(--crimson-border);
   background: var(--crimson-bg);
   color: var(--crimson);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 800;
   line-height: 1.2;
 }
 
 .profile-decomm-btn:hover {
   background: var(--crimson);
-  color: #FFFFFF;
+  color: var(--ink-inverse);
 }
 
 /* HR Candidate Pixel Avatar Box (matches office sprite 1-to-1) */
@@ -1614,7 +1616,7 @@ button:focus-visible,
 .cand-cost { font-size: 11.5px; font-weight: 800; color: var(--ink-primary); }
 .dept-assign-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; margin-top: auto; }
 .assign-btn { min-height: 44px; border-radius: 8px; border: 1.5px solid var(--cobalt-border); background: var(--bg-surface); color: var(--cobalt); font-size: 11px; font-weight: 800; }
-.assign-btn:hover:not(:disabled) { background: var(--cobalt); color: #FFFFFF; }
+.assign-btn:hover:not(:disabled) { background: var(--cobalt); color: var(--ink-inverse); }
 .assign-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ── AI Lab: Agent Foundry Cards ── */
@@ -1625,7 +1627,7 @@ button:focus-visible,
 .agent-stats { display: flex; flex-wrap: wrap; gap: 5px; }
 .active-agents-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .active-agent-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: var(--bg-surface-alt); border: 1px solid var(--border-default); font-size: 11px; font-weight: 700; }
-.decomm-btn { min-height: 30px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--crimson-border); background: var(--crimson-bg); color: var(--crimson); font-size: 10px; font-weight: 800; }
+.decomm-btn { min-height: 44px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--crimson-border); background: var(--crimson-bg); color: var(--crimson); font-size: 11px; font-weight: 800; }
 
 /* Elastic Boost switch inside Tech Tree modal */
 .opex-mini-btn {
@@ -1663,10 +1665,10 @@ button:focus-visible,
 .tech-node-meta { font-size: 10.5px; font-weight: 800; color: var(--ink-muted); }
 .tech-node-blue { font-size: 10px; font-weight: 800; color: var(--cobalt); }
 .tech-node-status { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--bg-surface-alt); color: var(--ink-secondary); }
-.tech-node.is-owned .tech-node-status { background: var(--emerald); color: #FFFFFF; }
-.tech-node.is-deploying .tech-node-status { background: var(--cobalt); color: #FFFFFF; }
-.tech-node.is-paused .tech-node-status { background: var(--amber); color: #FFFFFF; }
-.tech-deploy-btn { min-height: 44px; margin-top: auto; border-radius: 8px; border: 1.5px solid var(--cobalt); background: var(--cobalt); color: #FFFFFF; font-size: 11.5px; font-weight: 800; }
+.tech-node.is-owned .tech-node-status { background: var(--emerald); color: var(--ink-inverse); }
+.tech-node.is-deploying .tech-node-status { background: var(--cobalt); color: var(--ink-inverse); }
+.tech-node.is-paused .tech-node-status { background: var(--amber); color: var(--ink-inverse); }
+.tech-deploy-btn { min-height: 44px; margin-top: auto; border-radius: 8px; border: 1.5px solid var(--cobalt); background: var(--cobalt); color: var(--ink-inverse); font-size: 11.5px; font-weight: 800; }
 .tech-deploy-btn:disabled { background: var(--bg-surface-alt); border-color: var(--border-default); color: var(--ink-muted); cursor: not-allowed; }
 
 /* ── Incident Option Cards ── */
@@ -1809,16 +1811,16 @@ button:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 3px 10px;
-  min-height: 34px;
+  padding: 2px 10px;
+  min-height: 48px;
   background: var(--bg-surface);
   border-bottom: 2px solid var(--outline-ink);
   flex-shrink: 0;
   z-index: 25;
 }
 .planning-bar.is-paused-banner {
-  padding: 3px 10px;
-  min-height: 34px;
+  padding: 2px 10px;
+  min-height: 48px;
   background: var(--amber);
   color: #FFFFFF;
   border-bottom: 2px solid var(--outline-ink);
@@ -1844,8 +1846,8 @@ button:focus-visible,
   white-space: nowrap;
   flex-shrink: 0;
 }
-.planning-badge.is-cobalt { background: var(--cobalt); color: #FFFFFF; }
-.planning-badge.is-amber { background: var(--amber); color: #FFFFFF; }
+.planning-badge.is-cobalt { background: var(--cobalt); color: var(--ink-inverse); }
+.planning-badge.is-amber { background: var(--amber); color: var(--ink-inverse); }
 .planning-badge.is-paused-pill {
   background: #FFFFFF;
   color: var(--amber-text);
@@ -1877,8 +1879,8 @@ button:focus-visible,
   flex-shrink: 0;
 }
 .planning-sec-btn {
-  min-height: 28px;
-  padding: 0 10px;
+  min-height: 44px;
+  padding: 0 12px;
   border-radius: 7px;
   border: 1.5px solid var(--border-default);
   background: var(--bg-surface-alt);
@@ -1943,7 +1945,7 @@ button:focus-visible,
   height: 22px;
   border-radius: 999px;
   background: var(--cobalt);
-  color: #FFFFFF;
+  color: var(--ink-inverse);
   font-size: 11.5px;
   font-weight: 800;
   display: inline-flex;

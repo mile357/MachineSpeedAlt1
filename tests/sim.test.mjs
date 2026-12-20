@@ -128,6 +128,44 @@ describe('determinism', () => {
     };
     assert.equal(run(), run());
   });
+
+  test('full-run terminal state and RunSummary are byte-for-byte deterministic without wall-clock fields', () => {
+    const playToTerminal = () => {
+      let s = createGame(DATA, { seed: 20260420 });
+      s = dispatch(s, { type: 'START_GAME' }).state;
+      for (const room of ['dev', 'cx']) {
+        const c = s.hr.candidates[0];
+        if (c) {
+          s = dispatch(s, { type: 'HIRE_CANDIDATE', candidateId: c.id, targetRoom: room }).state;
+        }
+      }
+      s = dispatch(s, { type: 'START_QUARTER', speed: 2 }).state;
+      let guard = 0;
+      while (s.phase !== 'victory' && s.phase !== 'defeat' && guard < 8000) {
+        guard += 1;
+        if (s.phase === 'quarterly_review') {
+          s = dispatch(s, { type: 'START_QUARTER', speed: 2 }).state;
+          continue;
+        }
+        if (s.pendingAlerts.length > 0 && s.phase === 'running') {
+          s = dispatch(s, { type: 'OPEN_ALERT', alertId: s.pendingAlerts[0].id }).state;
+          if (s.activeIncident) {
+            const opt = s.activeIncident.options.find((o) => !o.locked) || s.activeIncident.options[0];
+            s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt.id }).state;
+          }
+          continue;
+        }
+        s = step(s, 0.5).state;
+      }
+      return s;
+    };
+    const a = playToTerminal();
+    const b = playToTerminal();
+    assert.ok(a.phase === 'victory' || a.phase === 'defeat', `Expected terminal phase, got ${a.phase}`);
+    assert.ok(a.summary, 'Expected RunSummary on terminal state');
+    assert.equal(a.summary.completedAt, undefined, 'Pure engine RunSummary must not stamp wall-clock completedAt');
+    assert.equal(JSON.stringify(a), JSON.stringify(b));
+  });
 });
 
 describe('HR office candidates & human skill growth', () => {

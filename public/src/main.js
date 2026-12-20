@@ -102,6 +102,9 @@ async function boot() {
     menuOpen: false,
     showScoresModal: false,
     showSeedModal: false,
+    planningWindowKey: '',
+    planningActions: { hiredCount: 0, upgradedCount: 0 },
+    pendingStartConfirm: null,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
     reduceMotion: safeStorageGet(MOTION_KEY) === 'true'
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -366,12 +369,47 @@ async function boot() {
       || isQuarterBlocking()
       || ui.showSeedModal
       || ui.showScoresModal
+      || Boolean(ui.pendingStartConfirm)
       || (state.phase === 'quarterly_review' && ui.quarterlySlideOpen)
     );
   }
 
-  function startQuarterWithSpeed(spd = 1) {
+  function syncPlanningWindow() {
+    const key = `${state.seed}|${state.phase}|${state.quarter}`;
+    if (ui.planningWindowKey !== key) {
+      ui.planningWindowKey = key;
+      ui.planningActions = { hiredCount: 0, upgradedCount: 0 };
+      ui.pendingStartConfirm = null;
+    }
+  }
+
+  function needsStartQuarterConfirm() {
+    syncPlanningWindow();
+    if (state.phase !== 'kickoff' && state.phase !== 'quarterly_review') return false;
+    const hasHired = ui.planningActions.hiredCount > 0 || (state.phase === 'kickoff' && state.staff.length > 2);
+    const queuedInWindow = (state.reviewPickedRooms || []).length > 0;
+    const activeBuilds = Object.values(state.departments).filter((d) => (d.deployments || []).length > 0).length;
+    const hasUpgraded = ui.planningActions.upgradedCount > 0
+      || queuedInWindow
+      || (state.phase === 'kickoff' && activeBuilds > 0);
+    if (hasHired || hasUpgraded) return false;
+    if (state.phase === 'kickoff') return true;
+    const openUpgradeRoom = Object.values(state.departments).some(
+      (d) => (d.deployments || []).length === 0 && (d.capexOwned || []).length < 5
+    );
+    const hasCashToAct = (state.treasury?.cash ?? 0) >= 10000;
+    return openUpgradeRoom || hasCashToAct;
+  }
+
+  function startQuarterWithSpeed(spd = 1, { skipConfirm = false } = {}) {
     const cleanSpeed = spd === 2 ? 2 : 1;
+    if (!skipConfirm && needsStartQuarterConfirm()) {
+      closeModals();
+      ui.pendingStartConfirm = { speed: cleanSpeed };
+      audio.playChime('select');
+      renderAll();
+      return;
+    }
     ui.lastRunSpeed = cleanSpeed;
     closeModals();
     ui.selectedStaffId = null;
@@ -442,6 +480,7 @@ async function boot() {
     ui.techTreeRoom = null;
     ui.showScoresModal = false;
     ui.showSeedModal = false;
+    ui.pendingStartConfirm = null;
   }
 
   function openSeedModal() {
@@ -607,10 +646,20 @@ async function boot() {
 
   function sendAction(action) {
     lastActivityMs = performance.now();
+    syncPlanningWindow();
     const prevPhase = state.phase;
     const prevSpeed = state.speed;
     const res = dispatch(state, action);
     state = res.state;
+    const rejected = res.events.some((e) => e.type === 'ACTION_REJECTED');
+    if (!rejected && (prevPhase === 'kickoff' || prevPhase === 'quarterly_review')) {
+      if (action.type === 'HIRE_CANDIDATE' || action.type === 'DEPLOY_AGENT' || action.type === 'HIRE_STAFF') {
+        ui.planningActions.hiredCount += 1;
+      } else if (action.type === 'BUY_TECH') {
+        ui.planningActions.upgradedCount += 1;
+      }
+    }
+    syncPlanningWindow();
     syncEngineMemosToChat();
     if (action.type === 'SET_SPEED' && prevPhase === 'running' && state.phase === 'running' && state.speed !== prevSpeed) {
       emitSpeedChat(state.speed);
@@ -930,6 +979,15 @@ async function boot() {
       },
       onStartQuarter() {
         startQuarterWithSpeed(ui.lastRunSpeed || 1);
+      },
+      onConfirmStartQuarter() {
+        const speed = ui.pendingStartConfirm?.speed || ui.lastRunSpeed || 1;
+        startQuarterWithSpeed(speed, { skipConfirm: true });
+      },
+      onCancelStartQuarter() {
+        ui.pendingStartConfirm = null;
+        audio.playChime('select');
+        renderAll();
       },
       onCloseModal() {
         closeModals();
@@ -1360,6 +1418,7 @@ async function boot() {
       hidePlanningBar: blockingQuarter,
       showScoresModal: ui.showScoresModal,
       showSeedModal: ui.showSeedModal,
+      pendingStartConfirm: ui.pendingStartConfirm,
       leaderboardEntries,
       personalBest: leaderboardEntries[0] || null
     });
@@ -1383,14 +1442,23 @@ async function boot() {
       renderAll();
       return;
     }
-    if (e.target && e.target.closest && e.target.closest('input, textarea')) {
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    }
+    const target = e.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {
       return;
     }
     const overlayBlocksKeys = isSpeedControlLocked() || ui.menuOpen || ui.activeModal !== 'none';
+    if (overlayBlocksKeys) {
+      return;
+    }
     if (e.code === 'Space') {
-      if (overlayBlocksKeys) return;
-      e.preventDefault();
+      if (target && target.closest && target.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]')) {
+        return;
+      }
       if (state.phase === 'running') {
+        e.preventDefault();
         if (state.speed > 0) {
           ui.lastRunSpeed = state.speed === 2 ? 2 : 1;
           sendAction({ type: 'SET_SPEED', speed: 0 });
@@ -1398,21 +1466,15 @@ async function boot() {
           ui.tutorial.autoPauseReason = null;
           sendAction({ type: 'SET_SPEED', speed: ui.lastRunSpeed || 1 });
         }
-      } else if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
-        startQuarterWithSpeed(ui.lastRunSpeed || 1);
       }
       return;
     }
     if (e.key === '1' || e.key === '2') {
-      if (!isSpeedControlLocked() && !ui.menuOpen) {
+      if (state.phase === 'running') {
         const spd = e.key === '2' ? 2 : 1;
-        if (state.phase === 'running') {
-          ui.lastRunSpeed = spd;
-          ui.tutorial.autoPauseReason = null;
-          sendAction({ type: 'SET_SPEED', speed: spd });
-        } else if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
-          startQuarterWithSpeed(spd);
-        }
+        ui.lastRunSpeed = spd;
+        ui.tutorial.autoPauseReason = null;
+        sendAction({ type: 'SET_SPEED', speed: spd });
       }
     }
   });

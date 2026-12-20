@@ -168,7 +168,6 @@ export function getRunSummary(state) {
     blueOptionsUsed,
     missedBlueOption:
       state.missedBlueOptions.length > 0 ? { ...state.missedBlueOptions[0] } : null,
-    completedAt: new Date().toISOString(),
   };
 }
 

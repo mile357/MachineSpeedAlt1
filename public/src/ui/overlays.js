@@ -62,6 +62,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     hidePlanningBar = false,
     showScoresModal,
     showSeedModal = false,
+    pendingStartConfirm = null,
     leaderboardEntries,
     personalBest,
     tutorialEnabled = true,
@@ -143,6 +144,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     else if (state.phase === 'title') mode = 'title';
     else if (state.phase === 'incident_call' && state.activeIncident) mode = 'incident';
     else if (state.phase === 'defeat' || (state.phase === 'victory' && victoryReportReady)) mode = 'report';
+    else if (pendingStartConfirm) mode = 'confirm_start';
     else if (activeModal === 'hr') mode = 'hr';
     else if (activeModal === 'ai_lab') mode = 'ai_lab';
     else if (activeModal === 'tech_tree' && techTreeRoom) mode = 'tech_tree';
@@ -176,6 +178,8 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       } else {
         dynamicPart = `sec:${Math.round(state.kpis?.securityPosture ?? 60)}`;
       }
+    } else if (mode === 'confirm_start') {
+      dynamicPart = `spd:${pendingStartConfirm?.speed || 1}:${Math.floor(state.treasury.cash / 1000)}:${occKey}`;
     } else if (mode === 'quarterly_status') {
       const lastQ = state.quarterlyResults?.[state.quarterlyResults.length - 1];
       dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}:${(state.kpiHistory || []).length}`;
@@ -190,6 +194,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     overlayEl.textContent = '';
 
     if (mode === 'seed') renderSeedModal();
+    else if (mode === 'confirm_start') renderConfirmStartQuarter(state, pendingStartConfirm);
     else if (mode === 'title') renderTitle(state, personalBest, tutorialEnabled);
     else if (mode === 'hr') renderHrClipboard(state);
     else if (mode === 'ai_lab') renderAiLab(state);
@@ -1204,6 +1209,67 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     overlayEl.appendChild(card);
 
     requestAnimationFrame(() => input.focus());
+  }
+
+  function renderConfirmStartQuarter(state, pendingStartConfirm) {
+    const isKickoff = state.phase === 'kickoff';
+    const q = state.quarter || 1;
+    const speed = pendingStartConfirm?.speed === 2 ? 2 : 1;
+    const speedLabel = speed === 2 ? '▶▶ 2x' : '▶ 1x';
+    const emptyRooms = DEPTS
+      .filter((d) => getRoomOccupancy(state, d) === 0)
+      .map((d) => DEPT_FULL[d]);
+    const activeBuilds = DEPTS.filter((d) => (state.departments[d].deployments || []).length > 0).length;
+
+    const card = document.createElement('div');
+    card.className = 'overlay-card is-compact';
+    card.setAttribute('data-testid', 'confirm-start-modal');
+    card.appendChild(
+      makeModalHeader(
+        isKickoff ? 'Q1 Kickoff Reminder' : `Q${q} Planning Reminder`,
+        'is-amber',
+        `Start Q${q} without hiring or upgrading?`,
+        true,
+        () => callbacks.onCancelStartQuarter?.()
+      )
+    );
+
+    const facts = [`${formatMoney(state.treasury.cash)} cash on hand`];
+    if (emptyRooms.length > 0) {
+      facts.push(`${emptyRooms.length} empty ${emptyRooms.length === 1 ? 'room' : 'rooms'} (${emptyRooms.join(', ')})`);
+    }
+    facts.push(`${activeBuilds}/4 rooms building an upgrade`);
+
+    card.appendChild(
+      makeEl(
+        'p',
+        'overlay-body',
+        `You haven't hired new staff or queued an upgrade yet (${facts.join(' · ')}). Upgrades can only be started during Kickoff and Quarterly Reviews.`
+      )
+    );
+
+    const actions = document.createElement('div');
+    actions.className = 'report-actions';
+
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'cta-secondary';
+    startBtn.setAttribute('data-testid', 'btn-confirm-start-anyway');
+    startBtn.textContent = `Start Q${q} Anyway (${speedLabel})`;
+    startBtn.addEventListener('click', () => callbacks.onConfirmStartQuarter?.());
+
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'cta-primary';
+    backBtn.setAttribute('data-testid', 'btn-confirm-plan-back');
+    backBtn.textContent = 'Go Back & Plan';
+    backBtn.addEventListener('click', () => callbacks.onCancelStartQuarter?.());
+
+    actions.append(startBtn, backBtn);
+    card.appendChild(actions);
+    overlayEl.appendChild(card);
+
+    requestAnimationFrame(() => backBtn.focus());
   }
 
   return { render };

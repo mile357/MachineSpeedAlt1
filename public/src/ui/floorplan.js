@@ -438,6 +438,16 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     t.textContent = frozen ? 'Safe Mode · Incident' : `${petCount} AI ${petCount === 1 ? 'Pet' : 'Pets'} · ${productFactor.toFixed(2)}× Rev`;
   }
 
+  function bindActivate(node, handler) {
+    node.addEventListener('click', handler);
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handler(e);
+      }
+    });
+  }
+
   function makeSvgButton({ x, y, w, h, label, bg, stroke, textColor, testId, onClick }) {
     const g = el('g', {
       class: 'svg-btn',
@@ -446,13 +456,20 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       'data-testid': testId,
       'aria-label': label
     });
+    const hitW = Math.max(w + 12, 58);
+    const hitH = Math.max(h + 32, 58);
+    el('rect', {
+      x: x - (hitW - w) / 2,
+      y: y - (hitH - h) / 2,
+      width: hitW,
+      height: hitH,
+      rx: 10,
+      fill: 'transparent'
+    }, g);
     el('rect', { class: 'svg-btn-bg', x, y, width: w, height: h, rx: 7, fill: bg, stroke, 'stroke-width': 2 }, g);
     const t = el('text', { class: 'svg-btn-text', x: x + w / 2, y: y + h / 2 + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: textColor }, g);
     t.textContent = label;
-    g.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
-    g.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onClick(); }
-    });
+    bindActivate(g, (e) => { e.stopPropagation(); onClick(); });
     return g;
   }
 
@@ -715,15 +732,28 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
             w: 92,
             h: 24,
             label: btnLabel,
-            bg: pickedHere ? '#ECFDF5' : deps.length > 0 ? '#FFFBEB' : btnBg,
-            stroke: pickedHere ? '#047857' : deps.length > 0 ? '#B45309' : btnStroke,
-            textColor: pickedHere ? '#047857' : deps.length > 0 ? '#92400E' : btnFg,
+            bg: pickedHere
+              ? (darkTheme ? '#064E3B' : '#ECFDF5')
+              : deps.length > 0
+                ? (darkTheme ? '#451A03' : '#FFFBEB')
+                : btnBg,
+            stroke: pickedHere
+              ? (darkTheme ? '#34D399' : '#047857')
+              : deps.length > 0
+                ? (darkTheme ? '#FBBF24' : '#B45309')
+                : btnStroke,
+            textColor: pickedHere
+              ? (darkTheme ? '#34D399' : '#047857')
+              : deps.length > 0
+                ? (darkTheme ? '#FCD34D' : '#92400E')
+                : btnFg,
             testId: `tech-btn-${meta.id}`,
             onClick: () => callbacks.onOpenUpgrades(meta.id)
           }));
         } else if (ownedCount > 0) {
-          el('rect', { x: rb.x + rb.w - 80, y: rb.y + 4, width: 72, height: 22, rx: 11, fill: labelBg, stroke: '#047857', 'stroke-width': 1.4 }, chromeLayer);
-          const ot = el('text', { x: rb.x + rb.w - 44, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: '#047857' }, chromeLayer);
+          const ownedTone = darkTheme ? '#34D399' : '#047857';
+          el('rect', { x: rb.x + rb.w - 80, y: rb.y + 4, width: 72, height: 22, rx: 11, fill: labelBg, stroke: ownedTone, 'stroke-width': 1.4 }, chromeLayer);
+          const ot = el('text', { x: rb.x + rb.w - 44, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: ownedTone }, chromeLayer);
           ot.textContent = `✓ ${ownedCount} Live`;
         }
 
@@ -739,12 +769,26 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           const barW = rb.w - 16;
           const barH = 19;
           const innerW = barW - 4;
+          const fillX = barX + 2;
           const fillW = Math.max(pct > 0 ? 4 : 0, (innerW * pct) / 100);
 
-          const bgG = el('g', {
+          const bgAttrs = {
             class: inPlanningWindow ? 'svg-btn' : '',
             'data-testid': `upgrade-bar-${meta.id}`
-          }, chromeLayer);
+          };
+          if (inPlanningWindow) {
+            bgAttrs.role = 'button';
+            bgAttrs.tabindex = '0';
+            bgAttrs['aria-label'] = `Manage upgrades for ${meta.title}`;
+          }
+          const bgG = el('g', bgAttrs, chromeLayer);
+
+          if (inPlanningWindow) {
+            el('rect', {
+              x: barX, y: barY - 38, width: barW, height: 57, rx: 8,
+              fill: 'transparent'
+            }, bgG);
+          }
 
           const frameFill = crisisPaused
             ? (darkTheme ? '#450A0A' : '#FEF2F2')
@@ -755,17 +799,26 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
             ? (darkTheme ? '#F87171' : '#B91C1C')
             : paused
               ? (darkTheme ? '#F59E0B' : '#B45309')
-              : '#1D4ED8';
+              : (darkTheme ? '#60A5FA' : '#1D4ED8');
           const trackFill = crisisPaused
             ? (darkTheme ? '#450A0A' : '#FEE2E2')
             : paused
               ? (darkTheme ? '#451A03' : '#FEF3C7')
               : (darkTheme ? '#1E293B' : '#DBEAFE');
           const progFill = crisisPaused
-            ? (darkTheme ? '#991B1B' : '#FCA5A5')
+            ? (darkTheme ? '#991B1B' : '#B91C1C')
             : paused
-              ? (darkTheme ? '#92400E' : '#D97706')
-              : '#2563EB';
+              ? (darkTheme ? '#92400E' : '#B45309')
+              : '#1D4ED8';
+
+          // Dual clipPaths guarantee >= 5.0:1 AA contrast across both filled & unfilled bar regions
+          const fillClipId = `upgrade-fill-clip-${meta.id}`;
+          const bgClipId = `upgrade-bg-clip-${meta.id}`;
+          const defs = el('defs', {}, bgG);
+          const fillClip = el('clipPath', { id: fillClipId }, defs);
+          el('rect', { x: fillX, y: barY, width: fillW.toFixed(1), height: barH }, fillClip);
+          const bgClip = el('clipPath', { id: bgClipId }, defs);
+          el('rect', { x: (fillX + fillW).toFixed(1), y: barY, width: Math.max(0, innerW - fillW + 2).toFixed(1), height: barH }, bgClip);
 
           // Outer frame
           el('rect', {
@@ -775,37 +828,39 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
             'stroke-width': 1.8
           }, bgG);
           // Track + Progress Fill
-          el('rect', { x: barX + 2, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: trackFill }, bgG);
+          el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: trackFill }, bgG);
           if (fillW > 0) {
-            el('rect', { x: barX + 2, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: progFill }, bgG);
+            el('rect', { x: fillX, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: progFill }, bgG);
           }
-          // Left label + Right %/speed
-          const textColor = crisisPaused
-            ? (darkTheme ? '#FEE2E2' : '#7F1D1D')
-            : pct > 52 && !paused
-              ? '#FFFFFF'
-              : paused
-                ? (darkTheme ? '#FCD34D' : '#92400E')
-                : (darkTheme ? '#F8FAFC' : '#0F172A');
-          const leftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: textColor }, bgG);
-          leftTxt.textContent = crisisPaused
+
+          const leftLabel = crisisPaused
             ? `🔥 ${d0.shortName} · Paused (Crisis)`
             : paused
               ? `⚠ ${d0.shortName} · Needs Human`
               : `🔧 ${d0.shortName}`;
+          const rightLabel = paused ? `${pct}% · 0.0×` : `${pct}% · ${speed.toFixed(1)}×`;
 
-          const rightColor = crisisPaused
+          const trackTextColor = crisisPaused
             ? (darkTheme ? '#FEE2E2' : '#7F1D1D')
-            : pct > 88 && !paused
-              ? '#FFFFFF'
-              : paused
-                ? (darkTheme ? '#FCD34D' : '#92400E')
-                : (darkTheme ? '#E2E8F0' : '#1E3A8A');
-          const rightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: rightColor }, bgG);
-          rightTxt.textContent = paused ? `${pct}% · 0.0×` : `${pct}% · ${speed.toFixed(1)}×`;
+            : paused
+              ? (darkTheme ? '#FDE68A' : '#78350F')
+              : (darkTheme ? '#F8FAFC' : '#0F172A');
+          const fillTextColor = paused && darkTheme ? '#FEF3C7' : '#FFFFFF';
+
+          const bgTextGroup = el('g', { 'clip-path': `url(#${bgClipId})`, 'pointer-events': 'none' }, bgG);
+          const bgLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: trackTextColor }, bgTextGroup);
+          bgLeftTxt.textContent = leftLabel;
+          const bgRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: trackTextColor }, bgTextGroup);
+          bgRightTxt.textContent = rightLabel;
+
+          const fillTextGroup = el('g', { 'clip-path': `url(#${fillClipId})`, 'pointer-events': 'none', 'aria-hidden': 'true' }, bgG);
+          const fillLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: fillTextColor }, fillTextGroup);
+          fillLeftTxt.textContent = leftLabel;
+          const fillRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: fillTextColor }, fillTextGroup);
+          fillRightTxt.textContent = rightLabel;
 
           if (inPlanningWindow) {
-            bgG.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); });
+            bindActivate(bgG, (e) => { e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); });
           }
         }
       }
@@ -881,7 +936,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           }, dg);
           dg.addEventListener('pointerenter', () => callbacks.onHoverRoom(meta.id));
           dg.addEventListener('pointerleave', () => callbacks.onHoverRoom(null));
-          dg.addEventListener('click', handlePick);
+          bindActivate(dg, handlePick);
 
           dropZoneRefs[meta.id] = {
             rect, rb, prev, color,
@@ -1132,7 +1187,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           'aria-label': `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${getUnitSkill(u, u.room).toFixed(1)}x`
         }, actorsLayer);
 
-        el('rect', { x: x - 24, y: y - 30, width: 48, height: 56, rx: 10, fill: 'transparent' }, ag);
+        el('rect', { x: x - 29, y: y - 32, width: 58, height: 60, rx: 10, fill: 'transparent' }, ag);
         el('circle', {
           class: 'svg-actor-ring',
           cx: x, cy: y - 6, r: 23,
@@ -1155,8 +1210,14 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const plateW = Math.max(58, plateTxt.length * 5.6 + 10);
         const plateTop = y + 9;
         const plateFill = showDest ? (darkTheme ? '#172554' : '#EFF6FF') : labelBg;
-        const plateStroke = showDest ? '#1D4ED8' : (u.kind === 'agent' ? '#1D4ED8' : (drift > 0 ? '#047857' : drift < 0 ? '#B91C1C' : wall));
-        const plateFg = showDest ? (darkTheme ? '#93C5FD' : '#1D4ED8') : (u.kind === 'agent' ? '#1D4ED8' : labelFg);
+        const plateStroke = showDest
+          ? (darkTheme ? '#60A5FA' : '#1D4ED8')
+          : (u.kind === 'agent'
+              ? (darkTheme ? '#60A5FA' : '#1D4ED8')
+              : (drift > 0 ? '#047857' : drift < 0 ? '#B91C1C' : wall));
+        const plateFg = showDest
+          ? (darkTheme ? '#93C5FD' : '#1D4ED8')
+          : (u.kind === 'agent' ? (darkTheme ? '#93C5FD' : '#1D4ED8') : labelFg);
         el('rect', { x: x - plateW / 2, y: plateTop, width: plateW, height: 15, rx: 7, fill: plateFill, stroke: plateStroke, 'stroke-width': showDest ? 1.8 : 1.4 }, ag);
         const nt = el('text', { x, y: plateTop + 11, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '800', fill: plateFg }, ag);
         nt.textContent = plateTxt;
@@ -1170,7 +1231,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         // so clicking it toggles selection while clicking any other sprite in a target room moves!
         if (isSel) {
           const hit = el('rect', {
-            x: x - 24, y: y - 30, width: 48, height: 56, rx: 10,
+            x: x - 29, y: y - 32, width: 58, height: 60, rx: 10,
             fill: 'transparent',
             class: 'svg-actor',
             role: 'button',
@@ -1225,6 +1286,11 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const fillClipRect = el('rect', { x: barX, y: barY, width: barW, height: barH }, fillClip);
         const bgClip = el('clipPath', { id: bgClipId }, defs);
         const bgClipRect = el('rect', { x: barX + barW, y: barY, width: 0, height: barH }, bgClip);
+
+        el('rect', {
+          x: barX, y: barY - 38, width: barW, height: 57, rx: 8,
+          fill: 'transparent'
+        }, eg);
 
         el('rect', {
           class: 'svg-event-frame',
