@@ -360,39 +360,36 @@ function completeMonth(state, data) {
     );
     const qTarget = qCfg?.targetProfit ?? qMonths.reduce((sum, h) => sum + h.targetProfit, 0);
     const qMissed = qActual < qTarget;
-    const nextMissedStreak = qMissed ? state.missedQuarterStreak + 1 : 0;
 
     // Settle any in-flight transits into destination rooms before Quarter Review / Victory snapshot
-    if (nextMissedStreak < 2) {
-      let settledAny = false;
-      for (const unit of state.staff) {
-        if (!unit.targetRoom) continue;
-        const arrivedRoom = unit.targetRoom;
-        const arrivedSlot = Number.isInteger(unit.targetStationIndex)
-          ? unit.targetStationIndex
-          : findFirstFreeStation(state, arrivedRoom, null, unit.id);
-        unit.room = arrivedRoom;
-        unit.stationIndex = arrivedSlot >= 0 ? arrivedSlot : null;
-        unit.originRoom = null;
-        unit.originStationIndex = null;
-        unit.targetRoom = null;
-        unit.targetStationIndex = null;
-        unit.transitProgress = 0;
-        unit.queuedWhilePaused = false;
-        unit.departedFromDoor = false;
-        settledAny = true;
-        events.push({
-          type: 'STAFF_ARRIVED',
-          staffId: unit.id,
-          kind: unit.kind,
-          name: unit.name,
-          room: arrivedRoom,
-          stationIndex: unit.stationIndex,
-        });
-      }
-      if (settledAny) {
-        syncHumanDeploySlots(state, getEffectiveRoomOutput);
-      }
+    let settledAny = false;
+    for (const unit of state.staff) {
+      if (!unit.targetRoom) continue;
+      const arrivedRoom = unit.targetRoom;
+      const arrivedSlot = Number.isInteger(unit.targetStationIndex)
+        ? unit.targetStationIndex
+        : findFirstFreeStation(state, arrivedRoom, null, unit.id);
+      unit.room = arrivedRoom;
+      unit.stationIndex = arrivedSlot >= 0 ? arrivedSlot : null;
+      unit.originRoom = null;
+      unit.originStationIndex = null;
+      unit.targetRoom = null;
+      unit.targetStationIndex = null;
+      unit.transitProgress = 0;
+      unit.queuedWhilePaused = false;
+      unit.departedFromDoor = false;
+      settledAny = true;
+      events.push({
+        type: 'STAFF_ARRIVED',
+        staffId: unit.id,
+        kind: unit.kind,
+        name: unit.name,
+        room: arrivedRoom,
+        stationIndex: unit.stationIndex,
+      });
+    }
+    if (settledAny) {
+      syncHumanDeploySlots(state, getEffectiveRoomOutput);
     }
 
     // Capture full Status Report snapshot before rolling into next quarter
@@ -442,11 +439,6 @@ function completeMonth(state, data) {
         : HR_REFRESH_FEE_STEPS;
     state.hr.refreshesThisQuarter = 0;
     state.hr.refreshFee = refreshSteps[0];
-
-    if (state.missedQuarterStreak >= 2) {
-      events.push(...finalizeDefeat(state, 'missed_quarters'));
-      return events;
-    }
 
     if (state.month === 12) {
       events.push(...finalizeVictory(state));

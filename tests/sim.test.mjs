@@ -390,7 +390,7 @@ describe('economics, revenue factors, burnout & defeat invariants', () => {
     assert.equal(getBurnoutFactor(100, 'agent'), 1.0);
   });
 
-  test('Insolvency, Customers=0, and 2 missed quarters trigger defeat', () => {
+  test('Insolvency and Customers=0 trigger defeat; 2 consecutive missed quarters do not terminate early', () => {
     let s = createGame(DATA, { seed: 99, skipTitle: true });
     s.treasury.cash = OVERDRAFT_LIMIT - 100;
     assert.equal(step(s, 0.5).state.defeatReason, 'insolvency');
@@ -404,6 +404,7 @@ describe('economics, revenue factors, burnout & defeat invariants', () => {
     s3.quarter = 2;
     s3.monthProgress = 0.99;
     s3.missedQuarterStreak = 1;
+    s3.missedQuartersTotal = 1;
     s3.plannedIncidentMonths.forEach((p) => { p.triggered = true; });
     s3.quarterlyResults = [{ quarter: 1, targetProfit: 60000, actualProfit: 10000, missed: true }];
     s3.boardHistory = [
@@ -411,7 +412,11 @@ describe('economics, revenue factors, burnout & defeat invariants', () => {
       { month: 5, quarter: 2, targetProfit: 76000, actualProfit: -10000, missedTarget: true },
     ];
     s3.treasury.monthActualProfit = -10000;
-    assert.equal(step(s3, 2.0).state.defeatReason, 'missed_quarters');
+    const afterQ2 = step(s3, 2.0).state;
+    assert.equal(afterQ2.phase, 'quarterly_review');
+    assert.equal(afterQ2.defeatReason, null);
+    assert.equal(afterQ2.missedQuarterStreak, 2);
+    assert.equal(afterQ2.missedQuartersTotal, 2);
   });
 
   test('Q4 strip-mining exploit yields strictly lower Final Valuation', () => {
@@ -1856,8 +1861,8 @@ describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused bui
     assert.equal(s.hr.refreshFee, 10000);
   });
 
-  test('missing Q1 increments missedQuartersTotal and applies -0.06x health penalty even after hitting Q2-Q4', () => {
-    assert.equal(MISSED_QUARTER_HEALTH_PENALTY, 0.06);
+  test('missing Q1 increments missedQuartersTotal and applies -0.08x health penalty even after hitting Q2-Q4', () => {
+    assert.equal(MISSED_QUARTER_HEALTH_PENALTY, 0.08);
 
     let s = createGame(DATA, { seed: 6107, startPhase: 'kickoff' });
     s.plannedIncidentMonths = [];
@@ -1894,10 +1899,10 @@ describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused bui
       computeWeightedHealthMultiplier(withoutMiss) - computeWeightedHealthMultiplier(withMiss),
       MISSED_QUARTER_HEALTH_PENALTY,
       0.001,
-      'One missed quarter must reduce weighted healthMultiplier by 0.06x'
+      'One missed quarter must reduce weighted healthMultiplier by 0.08x'
     );
     assert.equal(getRunSummary(withMiss).missedQuartersTotal, 1);
-    assert.equal(getRunSummary(withMiss).missedQuarterPenalty, 0.06);
+    assert.equal(getRunSummary(withMiss).missedQuarterPenalty, 0.08);
   });
 });
 

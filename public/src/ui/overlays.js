@@ -764,10 +764,15 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     const qNum = lastQ?.quarter ?? Math.max(1, state.quarter - 1);
     const missed = Boolean(lastQ?.missed);
 
+    const totalMissed = state.missedQuartersTotal || (missed ? 1 : 0);
+    const missedHeadline = totalMissed > 1
+      ? `Q${qNum} Missed Target (${totalMissed} missed · -${(totalMissed * 0.08).toFixed(2)}× Health)`
+      : `Q${qNum} Missed Target (-0.08× FY26 Health)`;
+
     card.appendChild(makeModalHeader(
       `${missed ? '▲' : '●'} Conference Room · Q${qNum} Board Status Report`,
       missed ? 'is-amber' : 'is-emerald',
-      missed ? `Q${qNum} Missed Target (Streak ${state.missedQuarterStreak}/2)` : `Q${qNum} Profit Target Met!`,
+      missed ? missedHeadline : `Q${qNum} Profit Target Met!`,
       false
     ));
 
