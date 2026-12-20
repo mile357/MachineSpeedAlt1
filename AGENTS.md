@@ -9,7 +9,7 @@
 ## 1. Project Overview, Current Baseline & Target Hardware
 
 - **Purpose**: **Machine Speed** is a playful, zero-dependency, browser-playable executive roguelite for **Après Cyber** (Park City, UT). Players act as CIO of **AI Pets Co.** across FY26 (12 months) inside a **7-room shaded fauxel pixel-art office** (`dev`, `sec`, `infra`, `cx`, `hr`, `ai_lab`, `conference`) paired with a side **Quarterly Board Report** dashboard. It is NOT a heavy React/build-chain SPA and has NO required backend for the MVP.
-- **Current Baseline (Post-Fresh-Eyes Review — P1 & Non-Kiosk P2 Hardening Complete)**:
+- **Current Baseline (Commit `834c047` — Fresh-Eyes P1, Non-Kiosk P2 & Dead-Code Purge Complete)**:
   - Visual shell & movement (Iteration 4, `5d885b7`): unified 7-room shaded fauxel-art building (`scripts/generate_building_art.py` → `public/assets/building_{daylight,dark}.png`, `920×760`, T-shaped Main Hallway + open doorways), unified 3-tone SVG pixel avatars, **6-station room cap** (`ROOM_CAPACITY = 6` with live `x/6` header pills & HR/AI Lab full guards), **persistent `stationIndex` desks** (zero shift on departure, exact desk-to-desk pathing), **unified click/tap Profile & Move card** (no mouseover popup, desktop & iPad parity, with full-room drop-zone priority), **paused door-lineup staging** (`DOOR_QUEUES`, `Name → Dept` badges, redirect & cancel via `STAFF_MOVE_CANCELLED`, smooth door-to-hallway unpause), and **End-of-Quarter celebratory banner + fanfare → 8 most senior Humans Conference Room gather** (bots & human #9+ stay put) → Quarter Summary → return on dismiss.
   - Pre-Q1 Kickoff, Pause Flow & Compact Quarterly Reviews (`a0cf5fb`): start in `kickoff` with `$320k` cash, **2 starter Humans** (`Alice` `0.78×` `sec`, `Marcus` `0.76×` `infra`), and tightened seeded starting traits (`42–58%`, sum `192–208`). A slim (`36px`) high-contrast amber **`⏸ PAUSED`** banner covers both pre-quarter planning and manual pauses, while bottom-right **`▶ 1x` / `▶▶ 2x`** and **`Space`** (resuming `lastRunSpeed`, including `2x`) start/resume quarters directly. Upgrades chosen exclusively during Kickoff & Reviews from per-room **Master Upgrade Lists** (20 upgrades, `$35k–$135k`, built solely by Humans at `128` work-sec ≈ 1 quarter; crises pause builds; passives scale `clamp(M/0.5, 0, 1)`). Reviews open with a compact 2-panel **Board Status Report Slide** (**Room Scores Over Time** inline SVG multi-line trend chart from `state.kpiHistory` + **Q# Budget Breakdown**), leaving the full Conference Room bright and visible above.
   - Economic balance & live Security (Iterations 5–6, `0c7e06c` & `65b6c09`): 4 uniform room traits (`Product`, `Security`, `Uptime`, `Customers`, `TRAIT_SCALE_PER_MONTH = 4.0`, `ProductFactor` `0.75–1.35`). **Room crowding diminishing returns** (`[1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`, `👥 Crowded (3rd+)` badge). Correlated HR pricing (`10` balanced archetypes, escalating quarterly refresh `$10k→$20k→$35k→$50k`). Rebalanced AI Bots (`0.35×..1.10×`, `$10k–$45k` setup, `$2.5k–$8.5k/mo`, `-0.8` to `-3.2 Sec/mo`, downside-skewed drift, `SKILL_MIN` floor fix, 1-month compute decommission fee). Security upgrades carry enterprise revenue unlocks (`+18%` total; leaked non-Sec `+Sec/mo` trimmed to `+2.0/mo`). **Live Security mechanics**: scales standard incident cost/work (`0.75×` at `100%` to `2.0×` at `0%`), `<40%` bleeds Customer Trust (`-6.0/mo`), `<20%` incurs `monthlySecurityDrag` (up to `$18k/mo`). Tightened quarterly targets (`$60k/$90k/$108k/$195k`) + `-0.08×` Health penalty per missed quarter (early termination limited strictly to Insolvency & Customer Collapse).
@@ -21,14 +21,15 @@
 
 ---
 
-## 2. Current Phase: Server-Hosted Polish & Release Readiness
+## 2. Current Phase: Server-Hosted Polish, Balance & Release Readiness
 
-> Iterations 1–9 + Fresh-Eyes P1 & Non-Kiosk P2 hardening (explicit Play + no-hire/no-upgrade confirm, WCAG AA Dark Slate & dual-`clipPath` upgrade bar, `>= 44px` touch targets, SVG keyboard nav & cached actor nodes, pure engine determinism, per-slot incident RNG, live Blue-option unlock, M12 deferred-alert window fix, wired Auto-Resume, hardened CSP/leaderboard, modal focus/`inert`, 2-tap destructive confirms) are implemented. Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
+> See [`docs/ACTIVE_PLAN.md`](docs/ACTIVE_PLAN.md) for the active 4-phase master roadmap (**Phase A**: Balance/Archetype tuning & CI test gate; **Phase B**: Server hosting, HTTP security headers & optional shared leaderboard; **Phase C**: Code clarity & modularization; **Phase D**: Live human playtesting). Target deployment is **server-hosted for attendees' own laptops and iPads** (shared booth kiosk lockdown is out of scope). Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
 
 ---
 
 ## 3. Project-Specific Sources of Truth & New-Thread Boot
 
+- **Active Master Plan**: [docs/ACTIVE_PLAN.md](docs/ACTIVE_PLAN.md) *(ordered checklist of remaining work, settled mini-ADRs, open decisions & execution log)*
 - **Architecture & Contracts**: [docs/CONTRACTS.md](docs/CONTRACTS.md) *(single source of truth for `GameState`, `sim.js`, `LeaderboardAdapter`, `AudioEngine`, and JSON schemas)*
 - **Design Proposal**: [docs/PROPOSAL.md](docs/PROPOSAL.md) *(original design rationale + baseline snapshot)*
 - **README / Quick Start**: [README.md](README.md)
@@ -38,8 +39,8 @@
   - Services: `public/src/services/{leaderboard,audio}.js`
   - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,overlays,onboarding,tutorial}.js`
   - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,barks}.json`
-  - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards
-  - Automated Tests: `tests/test_contracts.py` (`13/13` Python stdlib `unittest` meta-tests) and `tests/runner.html` (zero-dep browser ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/assert.mjs`)
+  - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`, `43KB` total — zero-orphan-assets enforced); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards
+  - Automated Tests: `tests/test_contracts.py` (`15/15` Python stdlib `unittest` meta-tests) and `tests/runner.html` (`73/73` zero-dep browser ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/assert.mjs`)
 
 ---
 

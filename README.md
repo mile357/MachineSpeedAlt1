@@ -24,9 +24,9 @@ You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) insi
   - **Content & Services**: Synthesized Web Audio chimes, pluggable `LocalLeaderboardStore` adapter, and strict CSP (`default-src 'self'`).
 - **Verification**: `15/15` Python stdlib meta-tests (`tests/test_contracts.py`) and `73/73` browser ES module tests (`tests/runner.html`, executing `tests/{sim,balance}.test.mjs` via headless Vivaldi CDP using `--disable-vivaldi --headless=new --remote-allow-origins=*`).
 
-## Current Phase: Release Readiness
+## Current Phase: Server-Hosted Polish, Balance & Release Readiness
 
-> Iterations 1–9 + Fresh-Eyes P1 & Non-Kiosk P2 hardening are implemented. Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
+> Iterations 1–9 + Fresh-Eyes P1, Non-Kiosk P2 & 4.3MB Dead-Code/Asset Purge (`834c047`) are implemented. See [`docs/ACTIVE_PLAN.md`](docs/ACTIVE_PLAN.md) for the active master plan (Phases A–D). Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
 
 ## Quick Start (New-Thread Boot Guide)
 
@@ -51,6 +51,7 @@ Note: `SoftwarePrinter/` is local-only and excluded via `.gitignore` (never stag
 
 ## Key Paths
 
+- `docs/ACTIVE_PLAN.md` — Active 4-phase master plan (balance & CI gate, server hosting / optional shared leaderboard, code clarity refactors, and live playtesting).
 - `docs/CONTRACTS.md` — Canonical `GameState`, actions/events, rendering architecture, adapter interfaces, and JSON data schemas.
 - `docs/PROPOSAL.md` — Original design proposal and evolution history (updated with baseline & next-phase banner).
 - `AGENTS.md` — Project-specific SoftwarePrinter rules, entry points, and verification gates.
