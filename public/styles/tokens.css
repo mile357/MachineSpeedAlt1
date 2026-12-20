@@ -6,29 +6,22 @@
 :root {
   /* Typography */
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Radii & Spacing */
-  --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 14px;
   --radius-pill: 999px;
   --sidebar-width: 344px;
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
-  --dur-med: 220ms;
 
   /* Warm Fauxel Daylight Palette (harmonizes with cream isometric office art) */
   --bg-canvas: #FBF7EC;
-  --bg-hallway: #EFE6CF;
   --bg-surface: #FFFFFF;
   --bg-surface-alt: #F1F5F9;
-  --bg-frosted: rgba(255, 255, 255, 0.93);
   --border-subtle: #E2E8F0;
   --border-default: #CBD5E1;
-  --border-strong: #475569;
   --outline-ink: #1E293B;
 
   --ink-primary: #0F172A;      /* 17.85:1 on #FFFFFF */
@@ -55,7 +48,6 @@
   --cobalt-border: #93C5FD;
 
   /* Shadows */
-  --shadow-card: 0 2px 0 rgba(30, 41, 59, 0.14);
   --shadow-overlay: 0 18px 42px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.12);
   --scrim: rgba(15, 23, 42, 0.44);
 
@@ -65,21 +57,14 @@
   --spark-actual: #047857;
   --spark-actual-neg: #B91C1C;
   --spark-playhead: #1D4ED8;
-
-  /* Image filter for daylight art */
-  --room-img-filter: brightness(1.0);
-  --room-scrim: rgba(251, 246, 232, 0.12);
 }
 
 :root[data-theme="dark"] {
   --bg-canvas: #0F172A;
-  --bg-hallway: #1E293B;
   --bg-surface: #111827;
   --bg-surface-alt: #1E293B;
-  --bg-frosted: rgba(17, 24, 39, 0.92);
   --border-subtle: #1E293B;
   --border-default: #334155;
-  --border-strong: #94A3B8;
   --outline-ink: #94A3B8;
 
   --ink-primary: #F8FAFC;      /* 16.96:1 on #111827 */
@@ -104,7 +89,6 @@
   --cobalt-bg: #172554;        /* 5.78:1 */
   --cobalt-border: #2563EB;
 
-  --shadow-card: 0 2px 0 rgba(0, 0, 0, 0.45);
   --shadow-overlay: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(148, 163, 184, 0.16);
   --scrim: rgba(2, 6, 23, 0.68);
 
@@ -113,7 +97,4 @@
   --spark-actual: #34D399;
   --spark-actual-neg: #F87171;
   --spark-playhead: #60A5FA;
-
-  --room-img-filter: brightness(0.68) contrast(1.06) saturate(0.88);
-  --room-scrim: rgba(15, 23, 42, 0.28);
 }

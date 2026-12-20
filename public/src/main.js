@@ -56,7 +56,7 @@ const EVENT_TO_AUDIO = {
 };
 
 async function loadDataPacks() {
-  const names = ['fiscalCalendar', 'upgrades', 'incidents', 'initiatives', 'agents', 'candidates', 'barks'];
+  const names = ['fiscalCalendar', 'upgrades', 'incidents', 'agents', 'candidates', 'barks'];
   const entries = await Promise.all(
     names.map(async (name) => {
       const res = await fetch(`./src/data/${name}.json`);
@@ -338,7 +338,6 @@ async function boot() {
   const profileCardEl = document.getElementById('unit-profile-card');
   const quarterBannerEl = document.getElementById('quarter-banner');
   const overlayEl = document.getElementById('overlay-layer');
-  const tacticalEl = document.getElementById('tactical-banner');
   const memoToastEl = document.getElementById('board-memo-toast');
 
   const DEPT_NAMES = {
@@ -970,7 +969,6 @@ async function boot() {
 
   const overlays = createOverlays({
     overlayEl,
-    tacticalEl,
     planningBarEl,
     data,
     callbacks: {

@@ -2,7 +2,7 @@
 
 Zero dependencies (Python stdlib unittest only).
 Validates:
-- All 7 public/src/data/*.json packs (fiscalCalendar, upgrades, agents, candidates, incidents, initiatives, barks)
+- All 6 public/src/data/*.json packs (fiscalCalendar, upgrades, agents, candidates, incidents, barks)
 - 20 Tech Tree nodes (4 x uniform 2-2-1 diamond DAGs) + valid requires[] + deploySeconds
 - Referential integrity of every blueOption.requiredUpgradeId -> upgrades.json capex IDs
 - Fauxel art asset existence matching docs/CONTRACTS.md §1.1 (.jpg + .svg)
@@ -89,7 +89,6 @@ class TestDataContracts(unittest.TestCase):
         cls.agents = load_json("agents.json")
         cls.candidates = load_json("candidates.json")
         cls.incidents = load_json("incidents.json")
-        cls.initiatives = load_json("initiatives.json")
         cls.barks = load_json("barks.json")
 
     def test_fiscal_calendar_shape_and_quarter_sums(self) -> None:
@@ -414,17 +413,6 @@ class TestDataContracts(unittest.TestCase):
                 ),
             )
 
-    def test_initiatives_shape(self) -> None:
-        quarters = self.initiatives["quarters"]
-        for q in ("1", "2", "3"):
-            cards = quarters.get(q, [])
-            self.assertEqual(len(cards), 3)
-            for card in cards:
-                self.assertEqual(card["quarter"], int(q))
-                self.assertTrue(card.get("title"))
-                self.assertTrue(card.get("costLabel"))
-                self.assertTrue(card.get("benefitLabel"))
-
     def test_barks_pack_has_100_unique_entries(self) -> None:
         barks = self.barks.get("barks", [])
         self.assertGreaterEqual(len(barks), 100, f"Expected >= 100 barks, got {len(barks)}")
@@ -468,17 +456,15 @@ class TestDataContracts(unittest.TestCase):
         )
 
     def test_fauxel_assets_present(self) -> None:
-        # Check generated assets exist; tolerate pending SVG files created by @ui in parallel
-        missing_svgs = []
+        actual = sorted(p.name for p in ASSETS_DIR.iterdir() if p.is_file() and not p.name.startswith("."))
+        self.assertEqual(
+            actual,
+            sorted(EXPECTED_ASSETS),
+            f"public/assets/ contains unexpected or missing assets: actual={actual}, expected={sorted(EXPECTED_ASSETS)}",
+        )
         for fname in EXPECTED_ASSETS:
             path = ASSETS_DIR / fname
-            if fname.endswith(".svg") and not path.exists():
-                missing_svgs.append(fname)
-                continue
-            self.assertTrue(path.exists(), f"Missing fauxel asset: {path}")
             self.assertGreater(path.stat().st_size, 0, f"Empty fauxel asset: {path}")
-        if missing_svgs:
-            self.skipTest(f"Pending @ui SVG assets: {', '.join(missing_svgs)}")
 
     def test_building_png_headers_and_dimensions(self) -> None:
         png_sig = b"\x89PNG\r\n\x1a\n"

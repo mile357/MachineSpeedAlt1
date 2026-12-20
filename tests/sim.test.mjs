@@ -86,15 +86,14 @@ import {
 import { resolveActiveCue } from '../public/src/ui/onboarding.js';
 
 async function loadData() {
-  const [fiscalCalendar, upgrades, incidents, initiatives, agents, candidates] = await Promise.all([
+  const [fiscalCalendar, upgrades, incidents, agents, candidates] = await Promise.all([
     fetch('../public/src/data/fiscalCalendar.json').then((r) => r.json()),
     fetch('../public/src/data/upgrades.json').then((r) => r.json()),
     fetch('../public/src/data/incidents.json').then((r) => r.json()),
-    fetch('../public/src/data/initiatives.json').then((r) => r.json()),
     fetch('../public/src/data/agents.json').then((r) => r.json()),
     fetch('../public/src/data/candidates.json').then((r) => r.json()),
   ]);
-  return { fiscalCalendar, upgrades, incidents, initiatives, agents, candidates };
+  return { fiscalCalendar, upgrades, incidents, agents, candidates };
 }
 
 const DATA = await loadData();

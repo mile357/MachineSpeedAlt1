@@ -36,9 +36,9 @@
   - Shell & Styles: `public/index.html`, `public/styles/tokens.css`, `public/styles/layout.css`
   - Simulation Engine (pure ES modules, zero DOM globals): `public/src/engine/{rng,state,economics,staff,incidents,sim}.js`
   - Services: `public/src/services/{leaderboard,audio}.js`
-  - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,petsViewport,overlays,onboarding,tutorial}.js`
-  - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,initiatives,barks}.json`
-  - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards (legacy `room_*.{jpg,svg}` and `portrait_*.{jpg,svg}` retained on disk as reference)
+  - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,overlays,onboarding,tutorial}.js`
+  - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,barks}.json`
+  - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards
   - Automated Tests: `tests/test_contracts.py` (`13/13` Python stdlib `unittest` meta-tests) and `tests/runner.html` (zero-dep browser ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/assert.mjs`)
 
 ---

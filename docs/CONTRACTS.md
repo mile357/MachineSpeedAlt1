@@ -552,8 +552,7 @@ interface RunSummary {
   kpis: { productQuality: number; securityPosture: number; systemUptime: number; customerTrust: number };
   spendBreakdown: {
     capex: number; capexUpkeep: number; elasticOpex: number;
-    payroll: number; agentCompute: number; incidentLoss: number;
-    initiativeCost: number; hrFees: number;
+    payroll: number; agentCompute: number; incidentLoss: number; hrFees: number;
   };
   humanCount: number;
   agentCount: number;

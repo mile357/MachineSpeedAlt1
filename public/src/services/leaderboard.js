@@ -87,7 +87,6 @@ const SPEND_KEYS = [
   'payroll',
   'agentCompute',
   'incidentLoss',
-  'initiativeCost',
   'hrFees',
 ];
 const MISSED_BLUE_KEYS = ['incidentTitle', 'requiredUpgradeName', 'upgradeName', 'blueOptionLabel'];

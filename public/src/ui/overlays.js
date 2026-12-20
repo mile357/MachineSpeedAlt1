@@ -49,7 +49,7 @@ function getRoomOccupancy(state, deptId) {
   return state.staff.filter((u) => (!u.targetRoom && u.room === deptId) || u.targetRoom === deptId).length;
 }
 
-export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, callbacks }) {
+export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
   let lastRenderKey = '';
   let lastPlanKey = '';
   let prevMode = 'none';
@@ -154,13 +154,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       }
     }
 
-    // 2. Tactical Pause banner removed in Iteration 2 (choosing an incident response resumes directly)
-    if (tacticalEl) {
-      tacticalEl.classList.add('hidden');
-      tacticalEl.dataset.key = '';
-    }
-
-    // 3. Determine which overlay sits over the office
+    // 2. Determine which overlay sits over the office
     let mode = 'none';
     if (showSeedModal) mode = 'seed';
     else if (showScoresModal) mode = 'scores';
@@ -1371,6 +1365,5 @@ function formatDamageProfile(profile) {
 function formatDefeatReason(r) {
   if (r === 'insolvency') return 'Insolvency (Overdraft Limit)';
   if (r === 'trust_collapse') return 'Customers Dropped to 0%';
-  if (r === 'missed_quarters') return '2 Consecutive Missed Quarters';
   return 'Run Ended';
 }

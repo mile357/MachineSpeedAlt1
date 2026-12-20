@@ -84,7 +84,6 @@ export function computeMonthlyTotals(state, data) {
 
   let monthlyCapexUpkeep = 0;
   let monthlyElasticOpex = 0;
-  let activeHazardDrainPerSec = 0;
   const opexDiscount = clamp(state.modifiers.elasticOpexDiscount || 0, 0, 0.5);
 
   for (const deptId of DEPARTMENTS) {
@@ -103,12 +102,8 @@ export function computeMonthlyTotals(state, data) {
         monthlyElasticOpex += roundMoney((opex.monthlyBurn || 0) * (1 - opexDiscount));
       }
     }
-    if (dept.activeHazard && !dept.activeHazard.cleared && !dept.activeHazard.expired) {
-      activeHazardDrainPerSec += Math.max(0, dept.activeHazard.perSecDrain?.cash || 0);
-    }
   }
 
-  const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
   const monthlySecurityDrag = getLowSecurityMonthlyDrag(state.kpis.securityPosture);
   const netMonthlyCashFlow = roundMoney(
     grossMonthlyRevenue -
@@ -118,8 +113,7 @@ export function computeMonthlyTotals(state, data) {
       monthlyElasticOpex -
       monthlySecurityDrag
   );
-  const annualizedHazardBurn = roundMoney(activeHazardDrainPerSec * monthDurationSec);
-  const effectiveNetMonthlyCashFlow = roundMoney(netMonthlyCashFlow - annualizedHazardBurn);
+  const effectiveNetMonthlyCashFlow = netMonthlyCashFlow;
 
   let runwayMonths = null;
   if (effectiveNetMonthlyCashFlow < 0) {
@@ -142,7 +136,6 @@ export function computeMonthlyTotals(state, data) {
     monthlyCapexUpkeep: roundMoney(monthlyCapexUpkeep),
     monthlyElasticOpex: roundMoney(monthlyElasticOpex),
     monthlySecurityDrag: roundMoney(monthlySecurityDrag),
-    activeHazardDrainPerSec: roundMoney(activeHazardDrainPerSec),
     netMonthlyCashFlow,
     effectiveNetMonthlyCashFlow,
     runwayMonths,
@@ -156,8 +149,8 @@ export function computeMonthlyTotals(state, data) {
  *
  * Core Rule:
  *   combinedRoomMultiplier === 1.0 -> 0.0/mo base change
- *   combinedRoomMultiplier  >  1.0 -> increases proportionally (+(M - 1) * 6.0 / mo)
- *   combinedRoomMultiplier  <  1.0 -> decreases proportionally ((M - 1) * 6.0 / mo)
+ *   combinedRoomMultiplier  >  1.0 -> increases proportionally (+(M - 1) * 4.0 / mo)
+ *   combinedRoomMultiplier  <  1.0 -> decreases proportionally ((M - 1) * 4.0 / mo)
  * Plus transparent additive modifiers: completed upgrades, seasonal surges, and AI Bot Security drag.
  */
 export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
@@ -285,7 +278,6 @@ export function refreshTreasurySnapshot(state, data, getEffectiveRoomOutput = nu
   state.treasury.monthlyCapexUpkeep = totals.monthlyCapexUpkeep;
   state.treasury.monthlyElasticOpex = totals.monthlyElasticOpex;
   state.treasury.monthlySecurityDrag = totals.monthlySecurityDrag;
-  state.treasury.activeHazardDrainPerSec = totals.activeHazardDrainPerSec;
   state.treasury.netMonthlyCashFlow = totals.netMonthlyCashFlow;
   state.treasury.effectiveNetMonthlyCashFlow = totals.effectiveNetMonthlyCashFlow;
   state.treasury.runwayMonths = totals.runwayMonths;
@@ -586,17 +578,10 @@ export function classifyCioArchetype(state, valuationInfo) {
         tagline: 'Turned Series A cash into vibes before the Q4 holiday frenzy arrived.',
       };
     }
-    if (state.defeatReason === 'trust_collapse') {
-      return {
-        id: 'viral_meltdown',
-        title: 'Viral Meltdown',
-        tagline: 'The pets were adorable until every customer switched to rival kittens.',
-      };
-    }
     return {
-      id: 'board_evicted',
-      title: 'Two-Quarter Casualty',
-      tagline: 'Missed two consecutive Board targets — Park City chairlift revoked.',
+      id: 'viral_meltdown',
+      title: 'Viral Meltdown',
+      tagline: 'The pets were adorable until every customer switched to rival kittens.',
     };
   }
 

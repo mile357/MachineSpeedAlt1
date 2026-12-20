@@ -615,9 +615,6 @@ button:focus-visible,
   :root:not([data-reduce-motion="true"]) .anim-walk {
     animation: walkBob 0.35s ease-in-out infinite;
   }
-  :root:not([data-reduce-motion="true"]) .anim-radar {
-    animation: radarPulse 2.2s ease-in-out infinite;
-  }
   :root:not([data-reduce-motion="true"]) .anim-radar-sweep {
     animation: radarSweep 3.2s linear infinite;
   }
@@ -626,26 +623,12 @@ button:focus-visible,
     transform-box: fill-box;
     transform-origin: center;
   }
-  :root:not([data-reduce-motion="true"]) .anim-stride-a {
-    animation: strideA 0.36s steps(2, start) infinite;
-  }
-  :root:not([data-reduce-motion="true"]) .anim-stride-b {
-    animation: strideB 0.36s steps(2, start) infinite;
-  }
 }
 
 @keyframes radarSweep {
   0% { transform: translateX(0); opacity: 0.9; }
   85% { transform: translateX(160px); opacity: 0.9; }
   100% { transform: translateX(160px); opacity: 0; }
-}
-@keyframes strideA {
-  0% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-@keyframes strideB {
-  0% { transform: translateY(-2px); }
-  50% { transform: translateY(0); }
 }
 
 @keyframes ledBlink {
@@ -1339,40 +1322,6 @@ button:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* ── Tactical Auto-Pause Floating Banner ── */
-.tactical-banner {
-  position: absolute;
-  top: 44px;
-  left: calc((100vw - var(--sidebar-width)) / 2);
-  transform: translateX(-50%);
-  z-index: 46;
-  background: var(--bg-surface);
-  border: 2px solid var(--crimson);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-overlay);
-  padding: 7px 9px 7px 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 640px;
-}
-.tactical-banner-text { display: flex; flex-direction: column; gap: 1px; }
-.tactical-banner-title { font-size: 12.5px; font-weight: 800; color: var(--crimson); }
-.tactical-banner-sub { font-size: 11px; font-weight: 600; color: var(--ink-secondary); }
-.tactical-deploy-btn {
-  min-height: 48px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 9px;
-  background: var(--emerald);
-  color: #FFFFFF;
-  font-size: 13px;
-  font-weight: 800;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-:root[data-theme="dark"] .tactical-deploy-btn { color: #0F172A; }
-
 /* ── Transient Toast (centered in office header strip — never overlaps planning bar or rooms!) ── */
 .board-memo-toast {
   position: absolute;
@@ -1633,7 +1582,6 @@ button:focus-visible,
 .hr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .cand-card { border: 1.5px solid var(--border-default); border-radius: 12px; padding: 12px; background: var(--bg-surface-alt); display: flex; flex-direction: column; gap: 8px; }
 .cand-head { display: flex; align-items: center; gap: 10px; }
-.cand-portrait { width: 60px; height: 60px; border-radius: 10px; border: 2px solid var(--outline-ink); object-fit: cover; flex-shrink: 0; image-rendering: pixelated; }
 .cand-name { font-size: 15px; font-weight: 800; color: var(--ink-primary); }
 .cand-role { font-size: 11px; font-weight: 700; color: var(--cobalt); }
 .cand-bio { font-size: 11.5px; color: var(--ink-secondary); line-height: 1.32; min-height: 30px; }
@@ -1656,45 +1604,7 @@ button:focus-visible,
 .active-agent-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: var(--bg-surface-alt); border: 1px solid var(--border-default); font-size: 11px; font-weight: 700; }
 .decomm-btn { min-height: 44px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--crimson-border); background: var(--crimson-bg); color: var(--crimson); font-size: 11px; font-weight: 800; }
 
-/* Elastic Boost switch inside Tech Tree modal */
-.opex-mini-btn {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 9px;
-  border: 1.5px solid var(--border-default);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  font-weight: 800;
-}
-.opex-mini-btn[aria-checked="true"] { border-color: var(--emerald); background: var(--emerald-bg); color: var(--emerald); }
-.opex-mini-btn.is-idle[aria-checked="true"] { border-color: var(--amber); background: var(--amber-bg); color: var(--amber-text); }
-
-/* ── Per-Room 2-2-1 Diamond DAG Tech Tree Overlay ── */
-.tech-dag-wrap { position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 14px 28px; padding: 10px 4px; align-items: center; }
-.tech-dag-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-.tech-edge { stroke: var(--border-default); stroke-width: 3; fill: none; }
-.tech-edge.is-unlocked { stroke: var(--emerald); }
-.tech-node { position: relative; z-index: 2; border: 2px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; text-align: left; min-height: 112px; }
-.tech-node[data-tier="1"][data-col="0"] { grid-column: 1; grid-row: 1; }
-.tech-node[data-tier="1"][data-col="1"] { grid-column: 1; grid-row: 2; }
-.tech-node[data-tier="2"][data-col="0"] { grid-column: 2; grid-row: 1; }
-.tech-node[data-tier="2"][data-col="1"] { grid-column: 2; grid-row: 2; }
-.tech-node[data-tier="3"][data-col="0"] { grid-column: 3; grid-row: 1 / 3; }
-.tech-node.is-owned { border-color: var(--emerald); background: var(--emerald-bg); }
-.tech-node.is-deploying { border-color: var(--cobalt); background: var(--cobalt-bg); }
-.tech-node.is-paused { border-color: var(--amber); background: var(--amber-bg); }
-.tech-node.is-ready:hover:not(:disabled) { border-color: var(--cobalt); background: var(--cobalt-bg); }
-.tech-node.is-locked { opacity: 0.62; background: var(--bg-surface-alt); }
-.tech-node-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.tech-node-title { font-size: 13px; font-weight: 800; color: var(--ink-primary); }
-.tech-node-summary { font-size: 11.5px; color: var(--ink-secondary); line-height: 1.25; }
-.tech-node-meta { font-size: 10.5px; font-weight: 800; color: var(--ink-muted); }
-.tech-node-blue { font-size: 10px; font-weight: 800; color: var(--cobalt); }
-.tech-node-status { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--bg-surface-alt); color: var(--ink-secondary); }
-.tech-node.is-owned .tech-node-status { background: var(--emerald); color: var(--ink-inverse); }
-.tech-node.is-deploying .tech-node-status { background: var(--cobalt); color: var(--ink-inverse); }
-.tech-node.is-paused .tech-node-status { background: var(--amber); color: var(--ink-inverse); }
+/* Upgrade Deploy CTA */
 .tech-deploy-btn { min-height: 44px; margin-top: auto; border-radius: 8px; border: 1.5px solid var(--cobalt); background: var(--cobalt); color: var(--ink-inverse); font-size: 11.5px; font-weight: 800; }
 .tech-deploy-btn:disabled { background: var(--bg-surface-alt); border-color: var(--border-default); color: var(--ink-muted); cursor: not-allowed; }
 
@@ -1819,13 +1729,7 @@ button:focus-visible,
 .option-effects { font-size: 11px; font-weight: 700; color: var(--ink-muted); }
 .option-hint { font-size: 11px; font-weight: 600; color: var(--ink-muted); text-align: center; }
 
-/* Quarterly Initiatives */
-.initiatives-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.initiative-card { padding: 12px; border-radius: 11px; border: 1.5px solid var(--border-default); background: var(--bg-surface); text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-height: 144px; }
-.initiative-card:hover { border-color: var(--cobalt); background: var(--cobalt-bg); }
-.initiative-title { font-size: 13.5px; font-weight: 800; color: var(--ink-primary); }
-.initiative-desc { font-size: 12px; color: var(--ink-secondary); }
-.initiative-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Delta Chips */
 .delta-chip { font-size: 10.5px; font-weight: 800; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--bg-surface-alt); color: var(--ink-secondary); }
 .delta-chip.is-good { background: var(--emerald-bg); color: var(--emerald); }
 .delta-chip.is-warn { background: var(--amber-bg); color: var(--amber-text); }
@@ -1932,64 +1836,6 @@ button:focus-visible,
 }
 :root[data-theme="dark"] .planning-bar.is-paused-banner .planning-sec-btn:hover {
   background: #1E293B;
-}
-.planning-start-btn {
-  min-height: 44px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 8px;
-  background: var(--emerald);
-  color: #FFFFFF;
-  font-size: 12.5px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-.planning-start-btn:hover { filter: brightness(0.95); }
-:root[data-theme="dark"] .planning-start-btn { color: #0F172A; }
-
-/* ── Kickoff Quick Walkthrough Cards ── */
-.kickoff-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.kickoff-step {
-  border: 1.5px solid var(--border-default);
-  border-radius: 11px;
-  padding: 11px 13px;
-  background: var(--bg-surface-alt);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.kickoff-step-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.kickoff-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  background: var(--cobalt);
-  color: var(--ink-inverse);
-  font-size: 11.5px;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.kickoff-step-title {
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink-primary);
-}
-.kickoff-step-body {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.38;
-  color: var(--ink-secondary);
 }
 
 /* ── Per-Room Master Upgrade List ── */
@@ -2155,27 +2001,6 @@ button:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.profit-formula-line {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  line-height: 1.3;
-}
-.profit-formula-line.is-bold {
-  font-weight: 800;
-  color: var(--ink-primary);
-}
-.profit-sec-note {
-  margin-top: 2px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--cobalt);
-}
-.budget-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px 16px;
 }
 .drift-recap-row {
   display: flex;

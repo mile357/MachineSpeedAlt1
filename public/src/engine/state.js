@@ -203,7 +203,6 @@ export function indexData(rawData) {
       staffNamePool: [],
     },
     incidents: rawData?.incidents?.incidents || [],
-    initiatives: rawData?.initiatives?.quarters || {},
     agents: rawData?.agents?.models || [],
     candidates: rawData?.candidates || {
       poolSize: HR_CANDIDATE_COUNT,
@@ -764,7 +763,6 @@ export function createInitialState(rawData, options = {}) {
       elasticIdleSeconds: 0,
       idleWarning: false,
       activeEvent: null,
-      activeHazard: null,
     };
   }
 
@@ -873,7 +871,6 @@ export function createInitialState(rawData, options = {}) {
       monthlyCapexUpkeep: 0,
       monthlyElasticOpex: 0,
       monthlySecurityDrag: 0,
-      activeHazardDrainPerSec: 0,
       netMonthlyCashFlow: 0,
       effectiveNetMonthlyCashFlow: 0,
       monthActualProfit: 0,
@@ -889,7 +886,6 @@ export function createInitialState(rawData, options = {}) {
         payroll: 0,
         agentCompute: 0,
         incidentLoss: 0,
-        initiativeCost: 0,
         hrFees: 0,
       },
     },
@@ -968,8 +964,6 @@ export function createInitialState(rawData, options = {}) {
     missedQuartersTotal: 0,
     burnoutResignations: 0,
     reviewPickedRooms: [],
-    activeInitiatives: [],
-    pendingInitiativeChoices: [],
 
     activeSurges: [],
     triggeredIncidentIds: [],
@@ -1051,22 +1045,6 @@ export function cloneAlert(alert) {
   };
 }
 
-function cloneHazard(hazard) {
-  if (!hazard) return null;
-  return {
-    ...hazard,
-    perSecDrain: { ...hazard.perSecDrain },
-    cascadeOnExpire: hazard.cascadeOnExpire
-      ? {
-          ...hazard.cascadeOnExpire,
-          kpiDeltas: hazard.cascadeOnExpire.kpiDeltas
-            ? { ...hazard.cascadeOnExpire.kpiDeltas }
-            : {},
-        }
-      : null,
-  };
-}
-
 export function cloneState(state) {
   const departments = {};
   for (const deptId of DEPARTMENTS) {
@@ -1076,7 +1054,6 @@ export function cloneState(state) {
       capexOwned: d.capexOwned.slice(),
       deployments: (d.deployments || []).map((dep) => ({ ...dep })),
       activeEvent: cloneActiveEvent(d.activeEvent),
-      activeHazard: cloneHazard(d.activeHazard),
     };
   }
 
@@ -1132,12 +1109,6 @@ export function cloneState(state) {
     })),
     quarterlyDriftLog: (state.quarterlyDriftLog || []).map((d) => ({ ...d })),
     reviewPickedRooms: (state.reviewPickedRooms || []).slice(),
-    activeInitiatives: (state.activeInitiatives || []).slice(),
-    pendingInitiativeChoices: (state.pendingInitiativeChoices || []).map((c) => ({
-      ...c,
-      kpiDeltas: c.kpiDeltas ? { ...c.kpiDeltas } : {},
-      modifierDeltas: c.modifierDeltas ? { ...c.modifierDeltas } : {},
-    })),
     activeSurges: (state.activeSurges || []).slice(),
     triggeredIncidentIds: state.triggeredIncidentIds.slice(),
     plannedIncidentMonths: state.plannedIncidentMonths.map((p) => ({ ...p })),

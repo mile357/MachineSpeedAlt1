@@ -159,7 +159,6 @@ export function getRunSummary(state) {
       payroll: roundMoney(state.treasury.cumulativeSpend.payroll),
       agentCompute: roundMoney(state.treasury.cumulativeSpend.agentCompute || 0),
       incidentLoss: roundMoney(state.treasury.cumulativeSpend.incidentLoss),
-      initiativeCost: roundMoney(state.treasury.cumulativeSpend.initiativeCost || 0),
       hrFees: roundMoney(state.treasury.cumulativeSpend.hrFees || 0),
     },
     humanCount,
@@ -941,8 +940,8 @@ export function dispatch(state, action) {
       ) {
         return reject('PHASE_LOCKED', `Cannot change speed during ${next.phase}`);
       }
-      if (next.phase === 'tactical_pause' && targetSpeed > 0) {
-        next.phase = 'running';
+      if (next.phase !== 'running') {
+        return reject('INVALID_PHASE', `Cannot change speed during ${next.phase}`);
       }
       next.speed = targetSpeed;
       events.push({ type: 'SPEED_CHANGED', speed: targetSpeed });

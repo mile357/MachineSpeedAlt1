@@ -22,7 +22,7 @@ You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) insi
   - **Team Chat** sidebar with newest-at-bottom Slack-style messages on every move/hire/upgrade/settings/speed change, **bottom-pinned Red Alerts** right above `⏸ Pause | ▶ 1x | ▶▶ 2x`, and **100 unique ambient barks** (`public/src/data/barks.json`) firing every 10 real seconds of silence while running (decoupled from `state.rngState`).
   - **Diegetic CEO Tutorial in Team Chat**: Pure zero-DOM `public/src/ui/tutorial.js` replaces the static Kickoff modal with visually distinct Cobalt **CEO** tutorial cards + **`'tutorial'`** chime (`11` audio events). Pre-Q1 Kickoff expands Team Chat (collapsing empty Profit Slide & workforce pill while keeping Cash & Room Traits visible) with 4-beat `Got it (n/4) →` / `Skip` stepping and `💬 CEO Tips` replay. Includes Title screen **`Show Tutorial Messages`** checkbox, `•••` **`CEO Tutorial Tips`** toggle (gating `onboarding.js` cues too), silent auto-pause on first incident & first poaching preserving `2×` via `OPEN_ALERT.resumeSpeed`, and Q1 full upgrade tip + Q2/Q3 short reminders.
   - **Content & Services**: Synthesized Web Audio chimes, pluggable `LocalLeaderboardStore` adapter, and strict CSP (`default-src 'self'`).
-- **Verification**: `16/16` Python stdlib meta-tests (`tests/test_contracts.py`) and `73/73` browser ES module tests (`tests/runner.html`, executing `tests/{sim,balance}.test.mjs` via headless Vivaldi CDP using `--disable-vivaldi --headless=new --remote-allow-origins=*`).
+- **Verification**: `15/15` Python stdlib meta-tests (`tests/test_contracts.py`) and `73/73` browser ES module tests (`tests/runner.html`, executing `tests/{sim,balance}.test.mjs` via headless Vivaldi CDP using `--disable-vivaldi --headless=new --remote-allow-origins=*`).
 
 ## Current Phase: Release Readiness
 
@@ -56,6 +56,6 @@ Note: `SoftwarePrinter/` is local-only and excluded via `.gitignore` (never stag
 - `AGENTS.md` — Project-specific SoftwarePrinter rules, entry points, and verification gates.
 - `public/src/engine/` — Pure deterministic simulation engine (`10 ticks/sec` fixed timestep, seeded PRNG, zero DOM globals).
 - `public/src/services/` — Pluggable `LocalLeaderboardStore` (`LeaderboardAdapter`) and synthesized Web Audio `AudioEngine`.
-- `public/src/ui/` — Quarterly Report sidebar (`topStrip.js`), unified building + avatars + doorway choreography (`floorplan.js`), Live AI Pets (`petsViewport.js`), modals (`overlays.js`), guided cues (`onboarding.js`), and pure zero-DOM CEO tutorial state machine (`tutorial.js`).
-- `public/src/data/` — Playable FY26 data packs (`fiscalCalendar.json`, `upgrades.json`, `agents.json`, `candidates.json`, `incidents.json`, `initiatives.json`, `barks.json`).
+- `public/src/ui/` — Quarterly Report sidebar (`topStrip.js`), unified building + avatars + doorway choreography + live AI Pets pen (`floorplan.js`), modals (`overlays.js`), guided cues (`onboarding.js`), and pure zero-DOM CEO tutorial state machine (`tutorial.js`).
+- `public/src/data/` — Playable FY26 data packs (`fiscalCalendar.json`, `upgrades.json`, `agents.json`, `candidates.json`, `incidents.json`, `barks.json`).
 - `scripts/generate_building_art.py` — Pure Python 3 stdlib generator for `public/assets/building_{daylight,dark}.png`.
