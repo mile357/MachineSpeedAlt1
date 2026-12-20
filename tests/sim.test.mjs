@@ -2467,4 +2467,69 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     const firstRoomMemo = s.memoLog.find((m) => m.text.includes('Cleared "Audit Forwarding Rules"'));
     assert.ok(firstRoomMemo, 'Earlier-finishing room must post a distinct room-specific completion line');
   });
+
+  test('poaching and incident alerts never overlap in pendingAlerts or during active staffed room crises', () => {
+    let s = createGame(DATA, { seed: 8105, skipTitle: true });
+    s.month = 4;
+    s.quarter = 2;
+    s.monthProgress = 0.05;
+    // Schedule an incident and a poaching alert at the exact same moment!
+    s.plannedIncidentMonths = [{ quarter: 2, month: 4, triggerProgress: 0.2, triggered: false }];
+    s.plannedPoachingSlots = [{ quarter: 2, month: 4, triggerProgress: 0.2, triggered: false }];
+
+    // Advance past 0.2 -> ONLY the incident alert fires; poaching stays deferred
+    s = step(s, 10).state;
+    assert.equal(s.pendingAlerts.length, 1, 'Only 1 alert may appear in pendingAlerts at a time');
+    assert.notEqual(s.pendingAlerts[0].kind, 'poaching', 'Incident fires first while poaching defers');
+    assert.equal(s.plannedPoachingSlots[0].triggered, false, 'Poaching slot must remain untriggered while incident is pending');
+
+    // Open & resolve the incident alert -> spawns a staffed activeEvent; place an explicit staffed crisis in sec (Alice is in sec)
+    const alertId = s.pendingAlerts[0].id;
+    s = dispatch(s, { type: 'OPEN_ALERT', alertId }).state;
+    const opt = s.activeIncident.options.find((o) => !o.locked);
+    s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt.id }).state;
+
+    // Ensure a staffed room crisis is active in sec (Alice is stationed in sec)
+    s.departments.sec.activeEvent = {
+      id: 'evt_overlap_guard',
+      incidentId: 'inc_overlap_guard',
+      title: 'Contain Breach',
+      room: 'sec',
+      workRemaining: 3,
+      workTotal: 3,
+      currentSpeed: 1,
+      drainPerMonth: { securityPosture: -4 },
+      resolutionMemo: 'Breach contained.',
+    };
+    // Clear any other room events so only sec is active
+    s.departments.dev.activeEvent = null;
+    s.departments.infra.activeEvent = null;
+    s.departments.cx.activeEvent = null;
+
+    // Step 1s while Alice is actively clearing sec -> poaching must still wait!
+    s = step(s, 1).state;
+    assert.equal(s.pendingAlerts.length, 0, 'Poaching must wait while a staffed room crisis is actively being cleared');
+    assert.equal(s.plannedPoachingSlots[0].triggered, false);
+
+    // Step enough for Alice to finish clearing sec -> poaching fires cleanly right after!
+    s = step(s, 8).state;
+    assert.equal(s.departments.sec.activeEvent, null, 'Room crisis should be cleared');
+    assert.equal(s.pendingAlerts.length, 1, 'Deferred poaching alert should fire once crisis clears');
+    assert.equal(s.pendingAlerts[0].kind, 'poaching');
+
+    // Conversely, while poaching is pending, a newly due incident alert must wait until poaching is answered!
+    s.plannedIncidentMonths = [{ quarter: 2, month: 4, triggerProgress: 0.25, triggered: false }];
+    s = step(s, 1).state;
+    assert.equal(s.pendingAlerts.length, 1, 'Incident must not overlap while poaching alert is pending');
+    assert.equal(s.pendingAlerts[0].kind, 'poaching');
+    assert.equal(s.plannedIncidentMonths[0].triggered, false);
+
+    // Answer poaching -> deferred incident immediately fires on next tick!
+    const poachId = s.pendingAlerts[0].id;
+    s = dispatch(s, { type: 'OPEN_ALERT', alertId: poachId }).state;
+    s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_raise' }).state;
+    s = step(s, 0.5).state;
+    assert.equal(s.pendingAlerts.length, 1, 'Deferred incident should fire once poaching is resolved');
+    assert.notEqual(s.pendingAlerts[0].kind, 'poaching');
+  });
 });

@@ -11,6 +11,7 @@ import {
   AUTO_EXPIRE_EXTRA_KPI_HIT,
   AUTO_EXPIRE_WORK_MULT,
   DEPARTMENTS,
+  MONTH12_MAX_ALERT_PROGRESS,
   POACHING_MISSED_TRAIT_HIT,
   ROOM_CHAT_LABEL,
   applyCrowdingCurve,
@@ -203,6 +204,8 @@ export function queueAlert(state, data, incidentDef) {
 
 export function checkScheduledIncidents(state, data) {
   if (state.phase !== 'running') return [];
+  // Never overlap a new scheduled incident alert with an active pending alert (including poaching)
+  if ((state.pendingAlerts || []).length > 0) return [];
   const events = [];
 
   for (const slot of state.plannedIncidentMonths || []) {
@@ -215,6 +218,7 @@ export function checkScheduledIncidents(state, data) {
       const incDef = selectIncidentForQuarter(state, data, quarter);
       if (incDef) {
         events.push(...queueAlert(state, data, incDef));
+        break;
       }
     }
   }
@@ -399,8 +403,21 @@ function recordHrFee(state, amount) {
   }
 }
 
+function hasActiveMovingCrisis(state, data) {
+  for (const deptId of DEPARTMENTS) {
+    if (!state.departments?.[deptId]?.activeEvent) continue;
+    if (computeRoomSpeed(state, deptId, data) > 0) return true;
+  }
+  return false;
+}
+
 export function checkScheduledPoaching(state, data) {
   if (state.phase !== 'running') return [];
+  // Never overlap a poaching alert with any pending alert (incident or poaching)
+  if ((state.pendingAlerts || []).length > 0) return [];
+  // Defer poaching while staff are actively clearing a room crisis (unless past Month-12 cutoff)
+  const atMonth12Cutoff = state.month === 12 && state.monthProgress >= MONTH12_MAX_ALERT_PROGRESS;
+  if (!atMonth12Cutoff && hasActiveMovingCrisis(state, data)) return [];
   const events = [];
 
   for (const slot of state.plannedPoachingSlots || []) {
@@ -525,6 +542,7 @@ export function checkScheduledPoaching(state, data) {
       quarter: alert.quarter,
       blueOptionUnlocked: false,
     });
+    break;
   }
 
   return events;

@@ -628,7 +628,7 @@ export function planIncidentSchedule(rngState) {
   return { schedule, rngState: s };
 }
 
-export function planPoachingSchedule(rngState) {
+export function planPoachingSchedule(rngState, incidentSchedule = null) {
   let s = rngState >>> 0;
   const pickFloat = (lo, hi) => {
     const r = nextFloat(s);
@@ -649,12 +649,45 @@ export function planPoachingSchedule(rngState) {
   s = shuffled.nextState;
   const chosenQuarters = shuffled.value.slice(0, count).sort((a, b) => a - b);
 
+  const incidentsByMonth = new Map();
+  if (Array.isArray(incidentSchedule)) {
+    for (const slot of incidentSchedule) {
+      if (!slot || typeof slot.month !== 'number') continue;
+      if (!incidentsByMonth.has(slot.month)) incidentsByMonth.set(slot.month, []);
+      incidentsByMonth.get(slot.month).push(slot.triggerProgress ?? 0.5);
+    }
+  }
+
   const schedule = [];
   for (const quarter of chosenQuarters) {
     const mLo = (quarter - 1) * 3 + 1;
     const mHi = quarter * 3;
-    const month = pickInt(mLo, mHi);
-    const triggerProgress = month === 12 ? pickFloat(0.15, 0.45) : pickFloat(0.30, 0.75);
+    const qMonths = [mLo, mLo + 1, mHi];
+    let month;
+    if (incidentsByMonth.size > 0) {
+      const minCount = Math.min(...qMonths.map((m) => (incidentsByMonth.get(m) || []).length));
+      const quietMonths = qMonths.filter((m) => (incidentsByMonth.get(m) || []).length === minCount);
+      month = quietMonths[pickInt(0, quietMonths.length - 1)];
+    } else {
+      month = pickInt(mLo, mHi);
+    }
+
+    let triggerProgress;
+    const sameMonthInc = incidentsByMonth.get(month) || [];
+    if (month === 12) {
+      if (sameMonthInc.length > 0 && sameMonthInc[0] <= 0.28) {
+        triggerProgress = pickFloat(0.36, 0.45);
+      } else if (sameMonthInc.length > 0) {
+        triggerProgress = pickFloat(0.15, 0.24);
+      } else {
+        triggerProgress = pickFloat(0.15, 0.45);
+      }
+    } else if (sameMonthInc.length === 1) {
+      triggerProgress = sameMonthInc[0] < 0.5 ? pickFloat(0.66, 0.84) : pickFloat(0.16, 0.34);
+    } else {
+      triggerProgress = pickFloat(0.30, 0.75);
+    }
+
     schedule.push({
       quarter,
       month,
@@ -713,7 +746,7 @@ export function createInitialState(rawData, options = {}) {
   const data = rawData && rawData.capexById ? rawData : indexData(rawData);
   const seed = normalizeSeed(options.seed ?? 20260401);
   const planned = planIncidentSchedule(seed);
-  const plannedPoaching = planPoachingSchedule(planned.rngState);
+  const plannedPoaching = planPoachingSchedule(planned.rngState, planned.schedule);
   const startKpiRoll = rollStartingKpis(plannedPoaching.rngState);
   const initRng = startKpiRoll.rngState;
   const startKpis = startKpiRoll.kpis;
