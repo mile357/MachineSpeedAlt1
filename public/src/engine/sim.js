@@ -64,6 +64,7 @@ import {
   computeFinalValuation,
   computeMonthlyTotals,
   computeRoomDynamics,
+  getMonthOperatingProfit,
   refreshTreasurySnapshot,
   tickElasticOpexIdle,
 } from './economics.js';
@@ -250,7 +251,7 @@ function tickDeployments(state, data, dt) {
         continue;
       }
 
-      dep.progressSec = Math.min(dep.totalSec, Number((dep.progressSec + dt * buildSpeed).toFixed(2)));
+      dep.progressSec = clamp(dep.progressSec + dt * buildSpeed, 0, dep.totalSec);
       if (dep.progressSec >= dep.totalSec) {
         const up = data.capexById.get(dep.nodeId);
         if (!dept.capexOwned.includes(dep.nodeId)) {
@@ -320,9 +321,7 @@ function completeMonth(state, data) {
 
   const monthCfg = getMonthConfig(data, state.month);
   const actualProfit = roundMoney(state.treasury.monthActualProfit);
-  const operatingProfit = roundMoney(
-    state.treasury.monthOperatingProfit ?? state.treasury.monthActualProfit
-  );
+  const operatingProfit = roundMoney(getMonthOperatingProfit(state));
   const targetProfit = monthCfg?.targetProfit ?? 30000;
   const missedTarget = actualProfit < targetProfit;
 
@@ -346,6 +345,7 @@ function completeMonth(state, data) {
 
   state.treasury.monthActualProfit = 0;
   state.treasury.monthOperatingProfit = 0;
+  state.treasury.monthBotWindDownFees = 0;
 
   let quarterRecord = null;
   if (state.month % 3 === 0) {
@@ -1230,7 +1230,11 @@ export function dispatch(state, action) {
       }
 
       const existingSame = next.staff.filter((u) => u.kind === 'agent' && u.modelId === model.id).length;
-      const agentName = `${model.shortName} #${existingSame + 1}`;
+      if (!next.agentNameCounters || typeof next.agentNameCounters !== 'object') next.agentNameCounters = {};
+      // Monotonic per-model counter: decommissioning #1 then redeploying yields #3, never a duplicate #2
+      const agentSeq = Math.max(next.agentNameCounters[model.id] || 0, existingSame) + 1;
+      next.agentNameCounters[model.id] = agentSeq;
+      const agentName = `${model.shortName} #${agentSeq}`;
       const transitSec = round2(2.0 / Math.max(0.5, model.sprintSpeed || 1.35));
       const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
       const queuedWhilePaused = !instantPlace && next.speed === 0;
@@ -1316,6 +1320,7 @@ export function dispatch(state, action) {
       if (terminationFee > 0) {
         next.treasury.cash -= terminationFee;
         next.treasury.monthActualProfit -= terminationFee;
+        next.treasury.monthBotWindDownFees = (next.treasury.monthBotWindDownFees || 0) + terminationFee;
         next.treasury.cumulativeSpend.agentCompute =
           (next.treasury.cumulativeSpend.agentCompute || 0) + terminationFee;
         if (next.treasury.quarterSpend) {

@@ -272,6 +272,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   const feedBody = document.createElement('div');
   feedBody.className = 'feed-body';
+  feedBody.setAttribute('aria-live', 'polite');
   const memoList = document.createElement('div');
   memoList.className = 'chat-list';
   memoList.setAttribute('data-testid', 'team-chat-list');
@@ -305,6 +306,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   const alertsList = document.createElement('div');
   alertsList.className = 'alerts-list is-bottom-pinned hidden';
   alertsList.setAttribute('data-testid', 'pending-alerts-list');
+  alertsList.setAttribute('aria-live', 'assertive');
+  alertsList.setAttribute('aria-atomic', 'false');
   memoCard.append(mLabel, feedBody, tutorialBar, alertsList);
 
   // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
@@ -345,6 +348,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     return b;
   }
 
+  let confirmRestart = false;
+
   function renderMenu({ open, darkTheme, muted, autoResume, reduceMotion, tutorialEnabled = true }) {
     const key = `${open}|${darkTheme}|${muted}|${autoResume}|${reduceMotion}|${tutorialEnabled}`;
     if (key === lastMenuKey) return;
@@ -352,7 +357,10 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
     menuBtn.setAttribute('aria-expanded', String(open));
     menuEl.classList.toggle('hidden', !open);
-    if (!open) return;
+    if (!open) {
+      confirmRestart = false;
+      return;
+    }
 
     menuEl.textContent = '';
     const items = [
@@ -413,9 +421,17 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     restartBtn.className = 'menu-item is-danger';
     restartBtn.setAttribute('role', 'menuitem');
     restartBtn.setAttribute('data-testid', 'menu-restart');
-    restartBtn.textContent = 'Restart FY26 (New Seed)';
+    restartBtn.textContent = confirmRestart ? 'Tap Again to Restart FY26' : 'Restart FY26 (New Seed)';
+    restartBtn.classList.toggle('is-confirming', confirmRestart);
     restartBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (!confirmRestart) {
+        confirmRestart = true;
+        restartBtn.textContent = 'Tap Again to Restart FY26';
+        restartBtn.classList.add('is-confirming');
+        return;
+      }
+      confirmRestart = false;
       callbacks.onRestart();
     });
 

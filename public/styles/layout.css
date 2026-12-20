@@ -792,6 +792,21 @@ button:focus-visible,
 
 .menu-item:hover { background: var(--bg-surface-alt); }
 .menu-item.is-danger { color: var(--crimson); }
+.menu-item.is-confirming { background: var(--crimson-bg); font-weight: 800; }
+.profile-decomm-btn.is-confirming,
+.decomm-btn.is-confirming { background: var(--crimson); border-color: var(--crimson); color: var(--ink-inverse); font-weight: 800; }
+.seed-custom-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  color: var(--ink-muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .menu-state {
   font-size: 10.5px;
   font-weight: 800;
@@ -984,7 +999,7 @@ button:focus-visible,
 .vital-val { text-align: right; font-weight: 800; }
 .vital-rate {
   text-align: right;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -1060,6 +1075,15 @@ button:focus-visible,
   gap: 5px;
   text-align: left;
   transition: border-color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+}
+@keyframes alert-feed-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(185, 28, 28, 0); }
+  50% { box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.35); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .alert-feed-item {
+    animation: alert-feed-pulse 1.8s ease-in-out infinite;
+  }
 }
 .alert-feed-item:hover {
   border-color: var(--crimson);
@@ -1308,7 +1332,7 @@ button:focus-visible,
   flex-shrink: 0;
 }
 .chat-text {
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-secondary);
   word-wrap: break-word;
@@ -1385,6 +1409,9 @@ button:focus-visible,
   padding: 16px;
   z-index: 50;
 }
+
+/* Tall status slides scroll inside the card instead of spilling over the Conference Room */
+.overlay-backdrop.is-quarterly .overlay-card { max-height: 100%; overflow-y: auto; }
 
 /* Quarterly Review keeps the entire Conference Room bright & unobstructed! */
 .overlay-backdrop.is-quarterly {
@@ -2114,13 +2141,13 @@ button:focus-visible,
   font-size: 9px;
   font-weight: 700;
 }
-.kpi-line-dev { stroke: var(--cobalt); }
+.kpi-line-dev { stroke: var(--cobalt); stroke-dasharray: none; }
 .kpi-dot-dev { fill: var(--cobalt); stroke: var(--bg-surface); stroke-width: 1.5; }
-.kpi-line-sec { stroke: var(--emerald); }
+.kpi-line-sec { stroke: var(--emerald); stroke-dasharray: 6 3; }
 .kpi-dot-sec { fill: var(--emerald); stroke: var(--bg-surface); stroke-width: 1.5; }
-.kpi-line-infra { stroke: var(--amber); }
+.kpi-line-infra { stroke: var(--amber); stroke-dasharray: 2 2.5; }
 .kpi-dot-infra { fill: var(--amber); stroke: var(--bg-surface); stroke-width: 1.5; }
-.kpi-line-cx { stroke: #7C3AED; }
+.kpi-line-cx { stroke: #7C3AED; stroke-dasharray: 8 3 2 3; }
 .kpi-dot-cx { fill: #7C3AED; stroke: var(--bg-surface); stroke-width: 1.5; }
 :root[data-theme="dark"] .kpi-line-cx { stroke: #C084FC; }
 :root[data-theme="dark"] .kpi-dot-cx { fill: #C084FC; }

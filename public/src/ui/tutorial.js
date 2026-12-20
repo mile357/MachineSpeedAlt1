@@ -8,22 +8,22 @@ export const KICKOFF_TUTORIAL_BEATS = [
   {
     id: 'kickoff_1',
     title: 'Welcome, CIO',
-    text: 'Welcome aboard, CIO! You start FY26 with $320k cash and 2 starter Humans (Alice & Marcus). Click any person or bot to move them between rooms. Keep each room at 1.0× to hold scores steady — you\'ll need 1.5× during 🔥 Surges!',
+    text: 'Welcome aboard, CIO! You start FY26 with $320k cash and 2 starter Humans (Alice & Marcus). Your goal: maximize Year-End Valuation = Cash + H2 profit run-rate × Health. Room scores drive revenue, so click any person or bot to move them — an empty room bleeds -4.0/mo, and you\'ll need 1.5× in 🔥 Surges!',
   },
   {
     id: 'kickoff_2',
     title: 'HR Office · Humans',
-    text: 'Click the HR Office (top-left) to hire Humans. They grow +0.08×/mo in their active room and are the ONLY ones who can build upgrades. Keep an eye on crisis burnout — hitting 100% triggers a resignation!',
+    text: 'Click the HR Office (top-left) to hire Humans. Staff every room so no score bleeds -4.0/mo. Humans grow +0.08×/mo in their active room and are the ONLY ones who can build upgrades — but crisis burnout at 100% triggers a resignation!',
   },
   {
     id: 'kickoff_3',
     title: 'AI Lab · AI Bots',
-    text: 'Click the AI Lab (top-right) to spin up AI Bots. They deliver fast, burnout-free room output, but they cannot build upgrades, drag Security down every month, and drift in skill each quarter.',
+    text: 'Click the AI Lab (top-right) to spin up AI Bots. They fill rooms fast with burnout-free output to lift room scores, but they cannot build upgrades, drag Security down every month, and drift in skill each quarter.',
   },
   {
     id: 'kickoff_4',
     title: 'Upgrades & Launch',
-    text: 'Click any of the 4 operating rooms during Kickoff or Quarterly Reviews to queue an upgrade — it builds at Human speed and unlocks ✦ Blue Options for crises. Press ▶ 1x or ▶▶ 2x below whenever you\'re ready to start Q1!',
+    text: 'Click any of the 4 operating rooms now (or at Quarterly Reviews) to queue an upgrade — it builds at Human speed and unlocks ✦ Blue Options for crises. When you\'re ready to start Q1, click ▶ 1x or ▶▶ 2x below!',
   },
 ];
 

@@ -76,6 +76,62 @@ function sanitizeArchetype(raw) {
   };
 }
 
+const MAX_ABS_VALUATION = 50_000_000;
+const MAX_ENTRY_JSON_CHARS = 2048;
+const KPI_KEYS = ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust'];
+const SPEND_KEYS = [
+  'revenue',
+  'capex',
+  'capexUpkeep',
+  'elasticOpex',
+  'payroll',
+  'agentCompute',
+  'incidentLoss',
+  'initiativeCost',
+  'hrFees',
+];
+const MISSED_BLUE_KEYS = ['incidentTitle', 'requiredUpgradeName', 'upgradeName', 'blueOptionLabel'];
+
+function clampNum(val, lo, hi, fallback = 0) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function sanitizeKpis(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const key of KPI_KEYS) {
+    if (raw[key] !== undefined) out[key] = Math.round(clampNum(raw[key], 0, 100));
+  }
+  return out;
+}
+
+function sanitizeSpendBreakdown(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const key of SPEND_KEYS) {
+    if (raw[key] !== undefined) {
+      out[key] = Math.round(clampNum(raw[key], -MAX_ABS_VALUATION, MAX_ABS_VALUATION));
+    }
+  }
+  return out;
+}
+
+function sanitizeMissedBlueOption(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const key of MISSED_BLUE_KEYS) {
+    if (typeof raw[key] === 'string') out[key] = raw[key].slice(0, 64);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function sanitizeCompletedAt(raw) {
+  if (typeof raw === 'string' && raw.length > 0) return raw.slice(0, 32);
+  return new Date().toISOString();
+}
+
 function sanitizeEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const valuation = Number(raw.finalValuation ?? raw.valuation ?? NaN);
@@ -85,41 +141,56 @@ function sanitizeEntry(raw) {
   const monthsRaw = Number(raw.monthsSurvived ?? raw.monthReached ?? raw.month ?? (outcome === 'victory' ? 12 : 1));
   const monthsSurvived = Math.max(1, Math.min(12, Math.round(Number.isFinite(monthsRaw) ? monthsRaw : 1)));
 
-  return {
+  const entry = {
     id:
       typeof raw.id === 'string' && raw.id.length > 0
         ? raw.id.slice(0, 80)
-        : `run_${raw.seed ?? '0'}_${Date.now()}`,
-    seed: Number.isFinite(Number(raw.seed)) ? Number(raw.seed) : 0,
+        : `run_${String(raw.seed ?? '0').slice(0, 16)}_${Date.now()}`,
+    seed: Math.round(clampNum(raw.seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)),
+    seedSource: raw.seedSource === 'custom' ? 'custom' : 'random',
     outcome,
     defeatReason: typeof raw.defeatReason === 'string' ? raw.defeatReason.slice(0, 48) : null,
     monthsSurvived,
-    endingCash: Math.round(Number(raw.endingCash ?? raw.cash ?? 0) || 0),
-    annualizedMonth12Profit: Math.round(Number(raw.annualizedMonth12Profit ?? 0) || 0),
+    endingCash: Math.round(clampNum(raw.endingCash ?? raw.cash, -MAX_ABS_VALUATION, MAX_ABS_VALUATION)),
+    annualizedMonth12Profit: Math.round(
+      clampNum(raw.annualizedMonth12Profit, -MAX_ABS_VALUATION, MAX_ABS_VALUATION)
+    ),
     healthMultiplier: Number.isFinite(Number(raw.healthMultiplier))
-      ? Number(Number(raw.healthMultiplier).toFixed(2))
+      ? Number(clampNum(raw.healthMultiplier, 0, 10).toFixed(2))
       : 1.0,
-    finalValuation: Math.round(valuation),
+    finalValuation: Math.round(clampNum(valuation, -MAX_ABS_VALUATION, MAX_ABS_VALUATION)),
     archetype: sanitizeArchetype(raw.archetype),
-    kpis: raw.kpis && typeof raw.kpis === 'object' ? { ...raw.kpis } : null,
-    spendBreakdown:
-      raw.spendBreakdown && typeof raw.spendBreakdown === 'object' ? { ...raw.spendBreakdown } : null,
-    incidentsResolved: Math.max(0, Math.round(Number(raw.incidentsResolved ?? 0) || 0)),
-    blueOptionsUsed: Math.max(0, Math.round(Number(raw.blueOptionsUsed ?? 0) || 0)),
-    missedBlueOption: raw.missedBlueOption ?? null,
+    kpis: sanitizeKpis(raw.kpis),
+    spendBreakdown: sanitizeSpendBreakdown(raw.spendBreakdown),
+    incidentsResolved: Math.round(clampNum(raw.incidentsResolved, 0, 1000)),
+    blueOptionsUsed: Math.round(clampNum(raw.blueOptionsUsed, 0, 1000)),
+    missedBlueOption: sanitizeMissedBlueOption(raw.missedBlueOption),
     playerLabel:
       typeof raw.playerLabel === 'string' && raw.playerLabel.trim().length > 0
         ? raw.playerLabel.trim().slice(0, 32)
         : 'CIO',
-    completedAt:
-      typeof raw.completedAt === 'string' && raw.completedAt.length > 0
-        ? raw.completedAt
-        : new Date().toISOString(),
+    completedAt: sanitizeCompletedAt(raw.completedAt),
   };
+
+  // Hard size cap: shed optional detail (worst case is escape-heavy strings) until it fits.
+  const sheddable = [
+    () => { entry.archetype.tagline = ''; },
+    () => { entry.missedBlueOption = null; },
+    () => { entry.spendBreakdown = null; },
+    () => { entry.kpis = null; },
+  ];
+  for (const shed of sheddable) {
+    if (JSON.stringify(entry).length < MAX_ENTRY_JSON_CHARS) break;
+    shed();
+  }
+  return entry;
 }
 
 function sortEntries(entries) {
   return entries.slice().sort((a, b) => {
+    const aWin = a.outcome === 'defeat' ? 0 : 1;
+    const bWin = b.outcome === 'defeat' ? 0 : 1;
+    if (aWin !== bWin) return bWin - aWin;
     if (b.finalValuation !== a.finalValuation) return b.finalValuation - a.finalValuation;
     if (b.monthsSurvived !== a.monthsSurvived) return b.monthsSurvived - a.monthsSurvived;
     if (b.endingCash !== a.endingCash) return b.endingCash - a.endingCash;
@@ -136,10 +207,11 @@ export class LocalLeaderboardStore {
     this.maxEntries = Math.max(1, Math.min(100, Math.floor(Number(maxEntries) || 20)));
     this._storage = getSafeStorage(storage);
     this._memoryFallback = [];
+    this._storageWriteFailed = false;
   }
 
   _readAll() {
-    if (!this._storage) {
+    if (!this._storage || this._storageWriteFailed) {
       return this._memoryFallback.slice();
     }
     try {
@@ -159,8 +231,10 @@ export class LocalLeaderboardStore {
     if (!this._storage) return;
     try {
       this._storage.setItem(this.storageKey, JSON.stringify(trimmed));
+      this._storageWriteFailed = false;
     } catch {
-      // Keep in-memory fallback when quota exceeded or private mode blocks writes
+      // Quota exceeded / private mode: serve reads from memory so new runs don't vanish
+      this._storageWriteFailed = true;
     }
   }
 
@@ -171,26 +245,37 @@ export class LocalLeaderboardStore {
    */
   async submitRun(summary) {
     const existing = sortEntries(this._readAll());
-    const prevBest = existing.length > 0 ? existing[0].finalValuation : -Infinity;
+    // Personal best only counts random-seed victories (never custom seeds or defeats)
+    const priorRandomWins = existing.filter(
+      (e) => e.outcome === 'victory' && e.seedSource !== 'custom'
+    );
+    const prevBest = priorRandomWins.reduce((m, e) => Math.max(m, e.finalValuation), -Infinity);
 
     const entry = sanitizeEntry({
       ...summary,
       id:
         summary?.id ||
-        `run_${summary?.seed ?? 0}_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+        `run_${String(summary?.seed ?? 0).slice(0, 16)}_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
       completedAt: summary?.completedAt || new Date().toISOString(),
     });
     if (!entry) {
       throw new Error('Invalid RunSummary payload');
+    }
+    if (existing.some((e) => e.id === entry.id)) {
+      const suffix = `_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4)}`;
+      entry.id = `${entry.id.slice(0, 80 - suffix.length)}${suffix}`;
     }
 
     const merged = sortEntries([...existing, entry]);
     const trimmed = merged.slice(0, this.maxEntries);
     this._writeAll(trimmed);
 
-    const rankIdx = trimmed.findIndex((e) => e.id === entry.id);
-    const rank = rankIdx >= 0 ? rankIdx + 1 : merged.findIndex((e) => e.id === entry.id) + 1;
-    const isPersonalBest = existing.length === 0 || entry.finalValuation > prevBest;
+    const rankIdx = trimmed.indexOf(entry);
+    const rank = rankIdx >= 0 ? rankIdx + 1 : merged.indexOf(entry) + 1;
+    const isPersonalBest =
+      entry.outcome === 'victory' &&
+      entry.seedSource !== 'custom' &&
+      (priorRandomWins.length === 0 || entry.finalValuation > prevBest);
 
     return {
       entries: trimmed,

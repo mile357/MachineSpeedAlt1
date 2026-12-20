@@ -69,7 +69,7 @@
 
 - **Product**: **Machine Speed** — playful, 3-minute-readable executive roguelite for **Après Cyber** (Park City, UT). Player is CIO of **AI Pets Co.** across FY26 (12 months), running a **7-room fauxel-art office** paired with a right-hand **Quarterly Board Report** sidebar.
 - **Zero-Dependency Static Stack**: Native HTML5 + Fauxel-Art PNG backdrops + Declarative Inline SVG (characters, AI agents, pets, progress bars, hazards, slide chart) + Modern Vanilla CSS + Modular ES Modules (`type="module"`). Zero build chain, zero npm runtime packages, zero CDN fonts/scripts.
-- **Local Serving**: `python3 -m http.server 8000 --directory public`
+- **Local Serving**: `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` *(deploy only `public/` on hosted servers — never serve the repository root publicly)*.
 - **Automated Testing**: Zero-dependency Python stdlib meta-tests (`python3 -m unittest discover -s tests -v` via `tests/test_contracts.py`) and pure browser-compatible ES module simulation/balance tests (`tests/runner.html` importing `tests/assert.mjs`). Engine modules (`public/src/engine/*.js`) MUST contain zero DOM/window globals so they run identically in browsers, workers, and any JS runtime.
 - **Strict Content Security Policy** (`public/index.html`):
   ```
@@ -348,7 +348,7 @@ type SpeedSetting = 0 | 1 | 2;
   missedBlueOptions: [],
 
   settings: {
-    autoResumeIncidents: false
+    autoResumeIncidents: true
   },
 
   onboardingFlags: {
@@ -509,10 +509,10 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 - `{ type: 'REFRESH_CANDIDATES' }` — Charges current `hr.refreshFee` (stepping through `refreshFeeSchedule` / `HR_REFRESH_FEE_STEPS`: `$10k → $20k → $35k → $50k`), increments `hr.refreshesThisQuarter`, emits `CANDIDATES_REFRESHED` with `{ fee, nextRefreshFee, refreshesThisQuarter, count }`. Resets to `$10k` at quarter rollover.
 - `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if target room is at `ROOM_CAPACITY` (`6/6`). When `'running'` and `speed === 0`, queues at `'hr'` doorway; `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
 - `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, places bot immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'ai_lab'` doorway; otherwise rolls out of `'ai_lab'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
-- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`, charges a 1-month compute termination fee (`terminationFee`) from `cash`, `monthActualProfit` (NOT `monthOperatingProfit`), and `agentCompute` spend, and emits `AGENT_DECOMMISSIONED` with `{ agentId, name, terminationFee }`.
+- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`, charges a 1-month compute termination fee (`terminationFee`) from `cash`, `monthActualProfit`, `monthBotWindDownFees` (deducted from `monthOperatingProfit` to prevent Month-12 bot-dump valuation inflation), and `agentCompute` spend, and emits `AGENT_DECOMMISSIONED` with `{ agentId, name, terminationFee }`.
 - `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, moves immediately so room multipliers preview live; during `'running'` with `speed === 0`, queues at origin doorway (`queuedWhilePaused: true`, `departedFromDoor: true`) and reserves `targetStationIndex` (redirecting swaps reservations; dispatching back to origin at `transitProgress <= 0` cancels with `STAFF_MOVE_CANCELLED` and restores `originStationIndex`). Mid-hallway return reverses (`1 - transitProgress`). Quarter rollover (`month % 3 === 0`) settles all in-flight transits before snapshot.
-- `{ type: 'OPEN_ALERT', alertId: string, resumeSpeed?: 1 | 2 }` — Valid during `'running'` when `alertId` exists in `state.pendingAlerts`. Saves `preIncidentSpeed` (`state.speed > 0 ? state.speed : (resumeSpeed === 2 ? 2 : 1)` so opening while auto-paused preserves `2×`), sets `state.activeIncident = { ...alert }`, transitions to `'incident_call'` at `speed: 0`, and emits `ALERT_OPENED`.
-- `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }` — Valid during `'incident_call'`. Removes the matching alert from `pendingAlerts`, rolls deterministic cost (`costRange`), immediate KPI deltas (`immediateKpiRanges`), and room work (`workRange`), creates/stacks `departments[room].activeEvent`, clears `activeIncident`, and resumes straight into `'running'` at `preIncidentSpeed || 1`.
+- `{ type: 'OPEN_ALERT', alertId: string, resumeSpeed?: 1 | 2 }` — Valid during `'running'` when `alertId` exists in `state.pendingAlerts`. Recomputes Blue Option unlock live from current owned upgrades, saves `preIncidentSpeed` (`state.speed > 0 ? state.speed : (resumeSpeed === 2 ? 2 : 1)` so opening while auto-paused preserves `2×`), sets `state.activeIncident = { ...alert }`, transitions to `'incident_call'` at `speed: 0`, and emits `ALERT_OPENED`.
+- `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }` — Valid during `'incident_call'`. Removes the matching alert from `pendingAlerts`, recomputes Blue Option unlock live, rolls deterministic cost (`costRange`), immediate KPI deltas (`immediateKpiRanges`), and room work (`workRange`) from per-slot deterministic RNG streams, creates/stacks `departments[room].activeEvent`, records `missedBlueOptions` at resolution time, clears `activeIncident`, and returns to `'running'` at `preIncidentSpeed || 1` when `settings.autoResumeIncidents !== false` (or `speed: 0` when `false`).
 - `{ type: 'DEPLOY_AND_RESUME', speed?: 1 | 2 }`
 - `{ type: 'SET_SETTING', key: 'autoResumeIncidents', value: boolean }`
 - `{ type: 'RESTART', seed?: number }`
@@ -528,6 +528,51 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 - `'INCIDENT_TRIGGERED'`, `'INCIDENT_OPTION_CHOSEN'`, `'BLUE_OPTION_USED'`, `'HAZARD_CLEARED'`, `'HAZARD_EXPIRED'`, `'INCIDENT_RESOLVED'`
 - `'MONTH_ADVANCED'`, `'QUARTERLY_REVIEW_STARTED'`, `'BOARD_MEMO'`
 - `'OVERDRAFT_WARNING'`, `'VICTORY'`, `'DEFEAT'`, `'ACTION_REJECTED'`
+
+### 4.2 Service Adapters & `RunSummary` Schema (`public/src/services/*.js`)
+
+#### `RunSummary` (returned by pure `getRunSummary(state)` — ZERO wall-clock fields)
+```ts
+interface RunSummary {
+  id: string;                       // `run_${seed}_${simTick}_${month}` (LeaderboardStore deduplicates colliding IDs)
+  seed: number;
+  outcome: 'victory' | 'defeat';
+  defeatReason: 'insolvency' | 'trust_collapse' | null;
+  monthsSurvived: number;           // 1..12
+  endingCash: number;
+  annualizedRunRateProfit: number;  // 12 * avg(H2 monthOperatingProfit)
+  annualizedMonth12Profit: number;  // legacy alias of annualizedRunRateProfit
+  healthMultiplier: number;         // weighted Q1..Q4 health - burnout & missed-quarter penalties
+  burnoutResignations: number;
+  burnoutPenalty: number;
+  missedQuartersTotal: number;
+  missedQuarterPenalty: number;
+  finalValuation: number;
+  archetype: { id: string; title: string; tagline: string };
+  kpis: { productQuality: number; securityPosture: number; systemUptime: number; customerTrust: number };
+  spendBreakdown: {
+    capex: number; capexUpkeep: number; elasticOpex: number;
+    payroll: number; agentCompute: number; incidentLoss: number;
+    initiativeCost: number; hrFees: number;
+  };
+  humanCount: number;
+  agentCount: number;
+  techsCompleted: number;
+  incidentsResolved: number;
+  blueOptionsUsed: number;
+  missedBlueOption: { incidentTitle: string; requiredUpgradeName?: string; upgradeName?: string; blueOptionLabel?: string } | null;
+}
+```
+
+#### `LeaderboardAdapter` (`public/src/services/leaderboard.js`)
+- `LocalLeaderboardStore` (`storageKey = 'machine_speed_leaderboard_v1'`, `maxEntries = 20`) implements:
+  - `submitRun(summary)` → stamps `completedAt` ISO timestamp, preserves `seedSource: 'random' | 'custom'`, sanitizes/clamps `finalValuation` (`±$50M`) and whitelisted nested fields (`< 2048` bytes serialized), deduplicates colliding `id`s, sorts **`victory` strictly above `defeat`** (then `finalValuation`, `monthsSurvived`, `endingCash`, `completedAt`), ranks by object identity, computes `isPersonalBest` strictly against `'random'` victories, and switches `_readAll()` to `_memoryFallback` if `setItem` ever fails.
+  - `listTop(limit = 10)` → sorted top entries.
+  - `getPersonalBest()` → top entry or `null`.
+  - `clear()` → clears persisted & in-memory entries.
+
+#### `AudioEngine` (`public/src/services/audio.js`)
+- Zero-asset synthesized Web Audio engine (`AUDIO_EVENTS` = 11 canonical events including `'tutorial'`), persisted mute preference (`machine_speed_muted_v1`), `unlock()`, `playChime(eventName)`, `setMuted(bool)`, `toggleMuted()`, and `registerPack(pack)` for optional custom sound handlers.
 
 ---
 

@@ -139,6 +139,24 @@ class TestDataContracts(unittest.TestCase):
                 self.assertIn(req, capex_ids)
             by_dept[item["department"]].append(item)
 
+        # Verify upgrade dependency graph is acyclic (true DAG)
+        req_map = {item["id"]: list(item.get("requires", [])) for item in capex}
+        visiting: set[str] = set()
+        visited: set[str] = set()
+
+        def dfs_cycle(node_id: str) -> None:
+            if node_id in visited:
+                return
+            self.assertNotIn(node_id, visiting, f"Cycle detected in upgrades.json at {node_id}")
+            visiting.add(node_id)
+            for dep_id in req_map.get(node_id, []):
+                dfs_cycle(dep_id)
+            visiting.remove(node_id)
+            visited.add(node_id)
+
+        for nid in req_map:
+            dfs_cycle(nid)
+
         # Verify 5 master-list upgrades per department and logical FIDO2 -> MFA dependency
         for dept, nodes in by_dept.items():
             self.assertEqual(len(nodes), 5, f"{dept} must have 5 tech nodes")
@@ -331,6 +349,16 @@ class TestDataContracts(unittest.TestCase):
                     self.assertEqual(len(rng), 2)
                     self.assertLessEqual(rng[0], rng[1])
 
+                expected_traits = set(imm.keys())
+                for imp in impacts:
+                    expected_traits.update(imp.get("drainPerMonth", {}).keys())
+                if expected_traits:
+                    self.assertEqual(
+                        set(affected),
+                        expected_traits,
+                        f"{inc['id']}/{opt['id']} affectedTraits {sorted(affected)} != actual impacts {sorted(expected_traits)}",
+                    )
+
         expected_q_mins = {1: 12, 2: 12, 3: 13, 4: 13}
         for q, count in by_quarter.items():
             min_q = expected_q_mins[q]
@@ -505,15 +533,73 @@ class TestSecurityAndAccessibility(unittest.TestCase):
     def test_strict_csp_and_no_inline_handlers(self) -> None:
         if not INDEX_HTML.exists():
             self.skipTest("public/index.html not yet written by @ui")
-        html = INDEX_HTML.read_text(encoding="utf-8")
-        self.assertIn("default-src 'self'", html)
-        self.assertIn("script-src 'self'", html)
-        self.assertIn("style-src 'self'", html)
-        self.assertIn("img-src 'self' data:", html)
-        self.assertIsNone(re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html, flags=re.I))
-        self.assertIsNone(re.search(r"\bon[a-z]+\s*=", html, flags=re.I))
-        self.assertIsNone(re.search(r"\bstyle\s*=", html, flags=re.I))
-        self.assertIsNone(re.search(r"https?://", html, flags=re.I))
+        expected_csp = {
+            "default-src": {"'self'"},
+            "script-src": {"'self'"},
+            "style-src": {"'self'"},
+            "img-src": {"'self'", "data:"},
+            "object-src": {"'none'"},
+            "base-uri": {"'none'"},
+            "form-action": {"'none'"},
+        }
+        for html_path in (INDEX_HTML, ROOT / "tests" / "runner.html"):
+            html = html_path.read_text(encoding="utf-8")
+            csp_match = re.search(
+                r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"',
+                html,
+                flags=re.I,
+            )
+            self.assertIsNotNone(csp_match, f"Missing CSP meta tag in {html_path.name}")
+            directives: dict[str, set[str]] = {}
+            for raw_part in csp_match.group(1).split(";"):
+                part = raw_part.strip()
+                if not part:
+                    continue
+                tokens = part.split()
+                directives[tokens[0].lower()] = set(tokens[1:])
+            self.assertEqual(
+                directives,
+                expected_csp,
+                f"CSP mismatch in {html_path.name}: got {directives}",
+            )
+            self.assertIsNone(re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html, flags=re.I))
+            self.assertIsNone(re.search(r"\bon[a-z]+\s*=", html, flags=re.I))
+            self.assertIsNone(re.search(r"\bstyle\s*=", html, flags=re.I))
+            self.assertIsNone(re.search(r"(?:https?:)?//[a-z0-9.-]+", html, flags=re.I))
+
+        # Ban DOM XSS sinks & external network URLs across all production JS
+        sink_re = re.compile(
+            r"\b(?:innerHTML|insertAdjacentHTML|outerHTML|document\.write)\b|\beval\s*\(|\bnew\s+Function\b|setAttribute\s*\(\s*['\"]style['\"]"
+        )
+        url_re = re.compile(r"https?://[^\s'\"`<>]+", flags=re.I)
+        allowed_urls = {"http://www.w3.org/2000/svg"}
+        for js_path in sorted((ROOT / "public" / "src").rglob("*.js")):
+            text = js_path.read_text(encoding="utf-8")
+            stripped = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            stripped = re.sub(r"//.*$", "", stripped, flags=re.M)
+            sink_match = sink_re.search(stripped)
+            self.assertIsNone(
+                sink_match,
+                f"Forbidden DOM/eval sink in {js_path.relative_to(ROOT)}: {sink_match.group(0) if sink_match else ''}",
+            )
+            for u in url_re.findall(stripped):
+                self.assertIn(
+                    u,
+                    allowed_urls,
+                    f"External URL in {js_path.relative_to(ROOT)}: {u}",
+                )
+
+    def test_doc_http_server_binds_localhost(self) -> None:
+        for doc_path in (ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "docs" / "CONTRACTS.md"):
+            if not doc_path.exists():
+                continue
+            for idx, line in enumerate(doc_path.read_text(encoding="utf-8").splitlines(), start=1):
+                if "http.server" in line:
+                    self.assertIn(
+                        "--bind 127.0.0.1",
+                        line,
+                        f"{doc_path.name}:{idx} documents http.server without --bind 127.0.0.1",
+                    )
 
     def test_wcag_aa_contrast_tokens(self) -> None:
         if not TOKENS_CSS.exists():

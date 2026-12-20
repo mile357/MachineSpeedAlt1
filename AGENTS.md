@@ -9,7 +9,7 @@
 ## 1. Project Overview, Current Baseline & Target Hardware
 
 - **Purpose**: **Machine Speed** is a playful, zero-dependency, browser-playable executive roguelite for **Après Cyber** (Park City, UT). Players act as CIO of **AI Pets Co.** across FY26 (12 months) inside a **7-room shaded fauxel pixel-art office** (`dev`, `sec`, `infra`, `cx`, `hr`, `ai_lab`, `conference`) paired with a side **Quarterly Board Report** dashboard. It is NOT a heavy React/build-chain SPA and has NO required backend for the MVP.
-- **Current Baseline (Commit `66c6eb6` — Iterations 1–8 Complete: Core Loop, Movement Polish, Passes 1–3, UX Polish & Team Chat)**:
+- **Current Baseline (Post-Fresh-Eyes Review — P1 & Non-Kiosk P2 Hardening Complete)**:
   - Visual shell & movement (Iteration 4, `5d885b7`): unified 7-room shaded fauxel-art building (`scripts/generate_building_art.py` → `public/assets/building_{daylight,dark}.png`, `920×760`, T-shaped Main Hallway + open doorways), unified 3-tone SVG pixel avatars, **6-station room cap** (`ROOM_CAPACITY = 6` with live `x/6` header pills & HR/AI Lab full guards), **persistent `stationIndex` desks** (zero shift on departure, exact desk-to-desk pathing), **unified click/tap Profile & Move card** (no mouseover popup, desktop & iPad parity, with full-room drop-zone priority), **paused door-lineup staging** (`DOOR_QUEUES`, `Name → Dept` badges, redirect & cancel via `STAFF_MOVE_CANCELLED`, smooth door-to-hallway unpause), and **End-of-Quarter celebratory banner + fanfare → 8 most senior Humans Conference Room gather** (bots & human #9+ stay put) → Quarter Summary → return on dismiss.
   - Pre-Q1 Kickoff, Pause Flow & Compact Quarterly Reviews (`a0cf5fb`): start in `kickoff` with `$320k` cash, **2 starter Humans** (`Alice` `0.78×` `sec`, `Marcus` `0.76×` `infra`), and tightened seeded starting traits (`42–58%`, sum `192–208`). A slim (`36px`) high-contrast amber **`⏸ PAUSED`** banner covers both pre-quarter planning and manual pauses, while bottom-right **`▶ 1x` / `▶▶ 2x`** and **`Space`** (resuming `lastRunSpeed`, including `2x`) start/resume quarters directly. Upgrades chosen exclusively during Kickoff & Reviews from per-room **Master Upgrade Lists** (20 upgrades, `$35k–$135k`, built solely by Humans at `128` work-sec ≈ 1 quarter; crises pause builds; passives scale `clamp(M/0.5, 0, 1)`). Reviews open with a compact 2-panel **Board Status Report Slide** (**Room Scores Over Time** inline SVG multi-line trend chart from `state.kpiHistory` + **Q# Budget Breakdown**), leaving the full Conference Room bright and visible above.
   - Economic balance & live Security (Iterations 5–6, `0c7e06c` & `65b6c09`): 4 uniform room traits (`Product`, `Security`, `Uptime`, `Customers`, `TRAIT_SCALE_PER_MONTH = 4.0`, `ProductFactor` `0.75–1.35`). **Room crowding diminishing returns** (`[1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`, `👥 Crowded (3rd+)` badge). Correlated HR pricing (`10` balanced archetypes, escalating quarterly refresh `$10k→$20k→$35k→$50k`). Rebalanced AI Bots (`0.35×..1.10×`, `$10k–$45k` setup, `$2.5k–$8.5k/mo`, `-0.8` to `-3.2 Sec/mo`, downside-skewed drift, `SKILL_MIN` floor fix, 1-month compute decommission fee). Security upgrades carry enterprise revenue unlocks (`+18%` total; leaked non-Sec `+Sec/mo` trimmed to `+2.0/mo`). **Live Security mechanics**: scales standard incident cost/work (`0.75×` at `100%` to `2.0×` at `0%`), `<40%` bleeds Customer Trust (`-6.0/mo`), `<20%` incurs `monthlySecurityDrag` (up to `$18k/mo`). Tightened quarterly targets (`$60k/$90k/$108k/$195k`) + `-0.08×` Health penalty per missed quarter (early termination limited strictly to Insolvency & Customer Collapse).
@@ -21,9 +21,9 @@
 
 ---
 
-## 2. Current Phase: Conference Security Hardening
+## 2. Current Phase: Server-Hosted Polish & Release Readiness
 
-> Iterations 1–9 (Core Loop, Movement Polish, Adversarial Passes 1–3, UX Polish, Team Chat & **Diegetic CEO Tutorial in Team Chat**) are implemented. **Next up: Conference Security Hardening (Pass 1 Item 5).** Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
+> Iterations 1–9 + Fresh-Eyes P1 & Non-Kiosk P2 hardening (explicit Play + no-hire/no-upgrade confirm, WCAG AA Dark Slate & dual-`clipPath` upgrade bar, `>= 44px` touch targets, SVG keyboard nav & cached actor nodes, pure engine determinism, per-slot incident RNG, live Blue-option unlock, M12 deferred-alert window fix, wired Auto-Resume, hardened CSP/leaderboard, modal focus/`inert`, 2-tap destructive confirms) are implemented. Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
 
 ---
 
@@ -51,16 +51,16 @@ Before finishing any change, run:
 # Structural, JSON schema, PNG header, Blue Option parity, CSP & WCAG contrast meta-tests
 python3 -m unittest discover -s tests -v
 
-# Serve repo root to run browser ES module suite
-python3 -m http.server 8000
+# Serve repo root locally ONLY to run browser ES module suite (never bind 0.0.0.0 on shared networks)
+python3 -m http.server 8000 --bind 127.0.0.1
 # Open http://localhost:8000/tests/runner.html (or headless Chromium/Vivaldi CDP)
 # Headless Vivaldi CDP on macOS: pass --disable-vivaldi --headless=new --remote-allow-origins=*
 
-# Serve game only
-python3 -m http.server 8000 --directory public
+# Serve game only (deploy only public/ on hosted servers)
+python3 -m http.server 8000 --bind 127.0.0.1 --directory public
 ```
 
-- **Strict CSP Invariant**: `public/index.html` must enforce `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;` with zero inline `<script>`, zero inline `style=` attributes, zero `on*=` handlers, and zero external CDN fetches.
+- **Strict CSP Invariant**: `public/index.html` must enforce `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';` with zero inline `<script>`, zero inline `style=` attributes, zero `on*=` handlers, zero DOM XSS sinks, and zero external CDN fetches.
 - **7-Room Living Office Invariant**: Keep all 4 operating rooms (`dev`, `sec`, `infra`, `cx`) and 3 diegetic support rooms (`hr`, `ai_lab`, `conference`) visible on the single `100dvh` surface alongside the right-hand **Quarterly Report** sidebar (no page scroll).
 - **Zero Duplicate Chip Bar Invariant**: Each person/AI agent is represented once inside the office with a directly clickable avatar and compact In-Room Profile Summary Card (never re-add a redundant bottom chip dock).
 - **SoftwarePrinter Exclusion**: Never stage or commit `SoftwarePrinter/`.

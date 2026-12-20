@@ -22,24 +22,24 @@ You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) insi
   - **Team Chat** sidebar with newest-at-bottom Slack-style messages on every move/hire/upgrade/settings/speed change, **bottom-pinned Red Alerts** right above `⏸ Pause | ▶ 1x | ▶▶ 2x`, and **100 unique ambient barks** (`public/src/data/barks.json`) firing every 10 real seconds of silence while running (decoupled from `state.rngState`).
   - **Diegetic CEO Tutorial in Team Chat**: Pure zero-DOM `public/src/ui/tutorial.js` replaces the static Kickoff modal with visually distinct Cobalt **CEO** tutorial cards + **`'tutorial'`** chime (`11` audio events). Pre-Q1 Kickoff expands Team Chat (collapsing empty Profit Slide & workforce pill while keeping Cash & Room Traits visible) with 4-beat `Got it (n/4) →` / `Skip` stepping and `💬 CEO Tips` replay. Includes Title screen **`Show Tutorial Messages`** checkbox, `•••` **`CEO Tutorial Tips`** toggle (gating `onboarding.js` cues too), silent auto-pause on first incident & first poaching preserving `2×` via `OPEN_ALERT.resumeSpeed`, and Q1 full upgrade tip + Q2/Q3 short reminders.
   - **Content & Services**: Synthesized Web Audio chimes, pluggable `LocalLeaderboardStore` adapter, and strict CSP (`default-src 'self'`).
-- **Verification**: `13/13` Python stdlib meta-tests (`tests/test_contracts.py`) and `59/59` browser ES module tests (`tests/runner.html`, executing `tests/{sim,balance}.test.mjs` via headless Vivaldi CDP using `--disable-vivaldi --headless=new --remote-allow-origins=*`).
+- **Verification**: `16/16` Python stdlib meta-tests (`tests/test_contracts.py`) and `73/73` browser ES module tests (`tests/runner.html`, executing `tests/{sim,balance}.test.mjs` via headless Vivaldi CDP using `--disable-vivaldi --headless=new --remote-allow-origins=*`).
 
-## Current Phase: Conference Security Hardening
+## Current Phase: Release Readiness
 
-> Iterations 1–9 (Core Loop, Movement Polish, Adversarial Passes 1–3, UX Polish, Team Chat & **Diegetic CEO Tutorial in Team Chat**) are implemented. **Next focus: Conference Security Hardening (Pass 1 Item 5).** Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
+> Iterations 1–9 + Fresh-Eyes P1 & Non-Kiosk P2 hardening are implemented. Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
 
 ## Quick Start (New-Thread Boot Guide)
 
 ```bash
-# Run locally (serves the game from public/)
-python3 -m http.server 8000 --directory public
+# Run locally (serves the game from public/ on localhost only)
+python3 -m http.server 8000 --bind 127.0.0.1 --directory public
 # Open http://localhost:8000
 
 # Run structural, JSON schema, asset header, CSP & WCAG contrast meta-tests
 python3 -m unittest discover -s tests -v
 
-# Run pure ES module simulation & balance tests (serve repo root)
-python3 -m http.server 8000
+# Run pure ES module simulation & balance tests (serve repo root on localhost ONLY — never expose repo root on shared networks)
+python3 -m http.server 8000 --bind 127.0.0.1
 # Open http://localhost:8000/tests/runner.html
 # Headless Vivaldi CDP on macOS: pass --disable-vivaldi --headless=new --remote-allow-origins=*
 

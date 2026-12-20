@@ -307,7 +307,9 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   const cueLayer = el('g', { id: 'layer-cue' }, svgEl);
 
   let builtTheme = null;
-  let lastActorsKey = '';
+  const actorNodes = new Map(); // u.id -> { g, key, hit }
+  let lastSeed = null;
+  let selectedHit = null; // { id, rect }
   let lastChromeKey = '';
   let lastReviewPickKey = '';
   let lastDropKey = '';
@@ -496,11 +498,26 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       buildAmbientAnimations();
       lastChromeKey = '';
       lastReviewPickKey = '';
-      lastActorsKey = '';
       lastDropKey = '';
       lastCueKey = '';
       lastPetsKey = '';
       lastEventKey = '';
+    }
+
+    // Fresh run / restart: drop stale choreography so starters never replay a phantom conference return
+    if (state.phase === 'title' || state.seed !== lastSeed) {
+      lastSeed = state.seed;
+      gatherState.mode = 'office';
+      gatherState.progress = 0;
+      gatherState.lastWantGather = false;
+      gatherStarts.clear();
+      lastRenderedPositions.clear();
+      lastDoorPositions.clear();
+    }
+    {
+      const activeIds = new Set(state.staff.map((u) => u.id));
+      for (const id of [...lastRenderedPositions.keys()]) if (!activeIds.has(id)) lastRenderedPositions.delete(id);
+      for (const id of [...lastDoorPositions.keys()]) if (!activeIds.has(id)) lastDoorPositions.delete(id);
     }
 
     const anyEvent = Object.values(state.departments).some((d) => Boolean(d.activeEvent));
@@ -601,7 +618,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       // Support wing interactive zones (tint behind actors so door-queued avatars stay clickable!) + crisp corner signs
       const supportDefs = [
         { id: 'hr', x: 20, y: 16, w: 272, h: 208, title: 'HR Office', pill: `Hire (${hrCount})`, pillBg: '#1D4ED8', pillFg: '#FFFFFF' },
-        { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : `Next: Q${Math.min(3, state.quarter)}`, pillBg: isReview ? '#B45309' : labelBg, pillFg: isReview ? '#FFFFFF' : labelFg },
+        { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : (state.quarter >= 4 ? 'Year-End Board' : `Q${state.quarter} Review`), pillBg: isReview ? '#B45309' : labelBg, pillFg: isReview ? '#FFFFFF' : labelFg },
         { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: `${agentCount} ${agentCount === 1 ? 'Bot' : 'Bots'}`, pillBg: agentCount > 0 ? '#047857' : '#1D4ED8', pillFg: '#FFFFFF' }
       ];
       for (const sr of supportDefs) {
@@ -657,13 +674,13 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const capX = rb.x + 8 + titleW + 4;
         const capG = el('g', { 'data-testid': `room-cap-${meta.id}` }, chromeLayer);
         el('rect', { x: capX, y: rb.y + 4, width: 34, height: 22, rx: 11, fill: occTone.bg, stroke: occTone.bd, 'stroke-width': 1.4 }, capG);
-        const ct = el('text', { x: capX + 17, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '9.4', 'font-weight': '800', fill: occTone.fg }, capG);
+        const ct = el('text', { x: capX + 17, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: occTone.fg }, capG);
         ct.textContent = `${occ}/${ROOM_CAPACITY}`;
 
         // Room Trait Pill
         const kpiX = capX + 34 + 4;
-        el('rect', { x: kpiX, y: rb.y + 4, width: 72, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
-        const kt = el('text', { x: kpiX + 36, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '9.4', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
+        el('rect', { x: kpiX, y: rb.y + 4, width: 78, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
+        const kt = el('text', { x: kpiX + 39, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
         kt.textContent = `${kpiState.glyph} ${meta.kpiLabel} ${kpiTxt}`;
 
         // Live Combined Room Multiplier Pill (1.0x normally, 1.5x during seasonal Surge)
@@ -675,9 +692,9 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
           : roomMult < breakEven - 0.01
             ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
             : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
-        const multX = kpiX + 72 + 4;
-        el('rect', { x: multX, y: rb.y + 4, width: 54, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
-        const mt = el('text', { x: multX + 27, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '9.4', 'font-weight': '800', fill: multState.fg }, chromeLayer);
+        const multX = kpiX + 78 + 4;
+        el('rect', { x: multX, y: rb.y + 4, width: 56, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
+        const mt = el('text', { x: multX + 28, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: multState.fg }, chromeLayer);
         mt.textContent = `${multState.arrow} ${roomMult.toFixed(1)}×`;
 
         // Seasonal Surge badge cleanly below room title (zero header crowding)
@@ -1095,18 +1112,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       }
     }
 
-    const gatherKeyPart = `${gatherState.mode}:${gatherState.progress.toFixed(2)}`;
-    const actorsKey = gatherKeyPart + `|${state.speed}|` + state.staff.map((u) => {
-      const c = unitCoords.get(u.id);
-      const q = doorQueueMap.get(u.id);
-      return `${u.id}:${u.room}:${u.stationIndex ?? ''}:${u.targetRoom || ''}:${u.targetStationIndex ?? ''}:${u.queuedWhilePaused ? 1 : 0}:${u.departedFromDoor ? 1 : 0}:${(u.transitProgress || 0).toFixed(2)}:${u.id === selectedStaffId ? 1 : 0}:${getUnitSkill(u, u.room).toFixed(2)}:${u.burnout > 50 ? 1 : 0}:${u.lastDriftDelta || 0}:${c?.x || 0}:${q?.qIdx ?? ''}`;
-    }).join('|');
-
-    if (actorsKey !== lastActorsKey) {
-      lastActorsKey = actorsKey;
-      actorsLayer.textContent = '';
-      selectedHitLayer.textContent = '';
-
+    {
       const renderItems = [];
       state.staff.forEach((u, uIdx) => {
         let x, y, pose = 'standing_idle', stride = 0, isQueued = false, isWalking = false;
@@ -1177,29 +1183,17 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
       renderItems.sort((a, b) => a.zOrder - b.zOrder || a.uIdx - b.uIdx);
 
-      for (const item of renderItems) {
+      // Drop nodes for departed staff
+      const liveIds = new Set(state.staff.map((u) => u.id));
+      for (const [id, rec] of actorNodes) {
+        if (!liveIds.has(id)) {
+          rec.g.remove();
+          actorNodes.delete(id);
+        }
+      }
+
+      renderItems.forEach((item, i) => {
         const { u, x, y, pose, stride, isQueued, isWalking, isSel } = item;
-        const ag = el('g', {
-          class: `svg-actor${isSel ? ' is-selected' : ''}`,
-          role: 'button',
-          tabindex: '0',
-          'data-testid': `actor-${u.id}`,
-          'aria-label': `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${getUnitSkill(u, u.room).toFixed(1)}x`
-        }, actorsLayer);
-
-        el('rect', { x: x - 29, y: y - 32, width: 58, height: 60, rx: 10, fill: 'transparent' }, ag);
-        el('circle', {
-          class: 'svg-actor-ring',
-          cx: x, cy: y - 6, r: 23,
-          fill: isSel ? 'rgba(29,78,216,0.14)' : 'rgba(96,165,250,0.12)',
-          stroke: isSel ? '#1D4ED8' : '#60A5FA',
-          'stroke-width': isSel ? 3 : 2,
-          opacity: isSel ? '1' : '0'
-        }, ag);
-
-        if (u.kind === 'agent') drawPixelBot(ag, x, y - 4, u, pose === 'walk');
-        else drawPixelHuman(ag, x, y, u, pose, stride);
-
         const showDest = Boolean(u.targetRoom && (isQueued || isWalking) && gatherState.mode === 'office');
         const drift = u.kind === 'agent' ? (u.lastDriftDelta || 0) : 0;
         const shortName = u.kind === 'agent' ? u.name.split(' ')[0].slice(0, 8) : u.name.split(' ')[0];
@@ -1207,42 +1201,95 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const plateTxt = showDest
           ? `${shortName} → ${DEPT_SHORT[u.targetRoom] || u.targetRoom}`
           : `${shortName} ${sk.toFixed(1)}×${drift > 0 ? '▲' : drift < 0 ? '▼' : ''}`;
-        const plateW = Math.max(58, plateTxt.length * 5.6 + 10);
-        const plateTop = y + 9;
-        const plateFill = showDest ? (darkTheme ? '#172554' : '#EFF6FF') : labelBg;
-        const plateStroke = showDest
-          ? (darkTheme ? '#60A5FA' : '#1D4ED8')
-          : (u.kind === 'agent'
-              ? (darkTheme ? '#60A5FA' : '#1D4ED8')
-              : (drift > 0 ? '#047857' : drift < 0 ? '#B91C1C' : wall));
-        const plateFg = showDest
-          ? (darkTheme ? '#93C5FD' : '#1D4ED8')
-          : (u.kind === 'agent' ? (darkTheme ? '#93C5FD' : '#1D4ED8') : labelFg);
-        el('rect', { x: x - plateW / 2, y: plateTop, width: plateW, height: 15, rx: 7, fill: plateFill, stroke: plateStroke, 'stroke-width': showDest ? 1.8 : 1.4 }, ag);
-        const nt = el('text', { x, y: plateTop + 11, 'text-anchor': 'middle', 'font-size': '9', 'font-weight': '800', fill: plateFg }, ag);
-        nt.textContent = plateTxt;
+        const ariaSkill = getUnitSkill(u, u.room).toFixed(1);
+        const structKey = [
+          u.kind, u.name, u.avatarId || '', u.primaryRole || u.role || '', u.color || '',
+          isSel ? 1 : 0, showDest ? 1 : 0, plateTxt, pose, stride, darkTheme ? 1 : 0, drift,
+          (u.burnout || 0) > 50 ? 1 : 0, ariaSkill
+        ].join('|');
 
-        ag.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSelectStaff(u.id); });
-        ag.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onSelectStaff(u.id); }
-        });
-
-        // Put a clickable hit target above dropLayer ONLY for the currently selected avatar
-        // so clicking it toggles selection while clicking any other sprite in a target room moves!
-        if (isSel) {
-          const hit = el('rect', {
-            x: x - 29, y: y - 32, width: 58, height: 60, rx: 10,
-            fill: 'transparent',
-            class: 'svg-actor',
-            role: 'button',
-            tabindex: '-1',
-            'aria-label': `Deselect ${u.name}`
-          }, selectedHitLayer);
-          hit.addEventListener('click', (e) => {
-            e.stopPropagation();
-            callbacks.onSelectStaff(u.id);
+        let rec = actorNodes.get(u.id);
+        if (!rec) {
+          const g = el('g', { class: 'svg-actor', role: 'button', tabindex: '0', 'data-testid': `actor-${u.id}` });
+          const uid = u.id;
+          g.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSelectStaff(uid); });
+          g.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onSelectStaff(uid); }
           });
+          rec = { g, key: null };
+          actorNodes.set(u.id, rec);
         }
+        const ag = rec.g;
+
+        if (rec.key !== structKey) {
+          rec.key = structKey;
+          ag.textContent = '';
+          ag.setAttribute('class', `svg-actor${isSel ? ' is-selected' : ''}`);
+          ag.setAttribute('aria-label', `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${ariaSkill}x`);
+
+          el('rect', { x: -29, y: -32, width: 58, height: 60, rx: 10, fill: 'transparent' }, ag);
+          el('circle', {
+            class: 'svg-actor-ring',
+            cx: 0, cy: -6, r: 23,
+            fill: isSel ? 'rgba(29,78,216,0.14)' : 'rgba(96,165,250,0.12)',
+            stroke: isSel ? '#1D4ED8' : '#60A5FA',
+            'stroke-width': isSel ? 3 : 2,
+            opacity: isSel ? '1' : '0'
+          }, ag);
+
+          if (u.kind === 'agent') drawPixelBot(ag, 0, -4, u, pose === 'walk');
+          else drawPixelHuman(ag, 0, 0, u, pose, stride);
+
+          const plateW = Math.max(62, plateTxt.length * 6.0 + 12);
+          const plateTop = 9;
+          const plateFill = showDest ? (darkTheme ? '#172554' : '#EFF6FF') : labelBg;
+          const plateStroke = showDest
+            ? (darkTheme ? '#60A5FA' : '#1D4ED8')
+            : (u.kind === 'agent'
+                ? (darkTheme ? '#60A5FA' : '#1D4ED8')
+                : (drift > 0 ? '#047857' : drift < 0 ? '#B91C1C' : wall));
+          const plateFg = showDest
+            ? (darkTheme ? '#93C5FD' : '#1D4ED8')
+            : (u.kind === 'agent' ? (darkTheme ? '#93C5FD' : '#1D4ED8') : labelFg);
+          el('rect', { x: -plateW / 2, y: plateTop, width: plateW, height: 16, rx: 8, fill: plateFill, stroke: plateStroke, 'stroke-width': showDest ? 1.8 : 1.4 }, ag);
+          const nt = el('text', { x: 0, y: plateTop + 12, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: plateFg }, ag);
+          nt.textContent = plateTxt;
+        }
+
+        ag.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
+
+        // Keep z-order without needlessly detaching (and blurring) unchanged nodes
+        if (actorsLayer.children[i] !== ag) actorsLayer.insertBefore(ag, actorsLayer.children[i] || null);
+
+        if (isSel) {
+          if (!selectedHit || selectedHit.id !== u.id) {
+            selectedHitLayer.textContent = '';
+            const uid = u.id;
+            const hit = el('rect', {
+              x: x - 29, y: y - 32, width: 58, height: 60, rx: 10,
+              fill: 'transparent',
+              class: 'svg-actor',
+              role: 'button',
+              tabindex: '-1',
+              'aria-label': `Deselect ${u.name}`
+            }, selectedHitLayer);
+            hit.addEventListener('click', (e) => {
+              e.stopPropagation();
+              callbacks.onSelectStaff(uid);
+            });
+            selectedHit = { id: u.id, rect: hit };
+          }
+          selectedHit.rect.setAttribute('x', (x - 29).toFixed(1));
+          selectedHit.rect.setAttribute('y', (y - 32).toFixed(1));
+        }
+      });
+
+      // Trim any stray trailing children
+      while (actorsLayer.children.length > renderItems.length) actorsLayer.lastElementChild.remove();
+
+      if (!renderItems.some((it) => it.isSel) && selectedHit) {
+        selectedHitLayer.textContent = '';
+        selectedHit = null;
       }
     }
 

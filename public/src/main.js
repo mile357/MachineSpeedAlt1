@@ -105,6 +105,10 @@ async function boot() {
     planningWindowKey: '',
     planningActions: { hiredCount: 0, upgradedCount: 0 },
     pendingStartConfirm: null,
+    seedSource: parseUrlSeed() !== null ? 'custom' : 'random',
+    preModalSpeed: 1,
+    modalPausedRun: false,
+    confirmDecommId: null,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
     reduceMotion: safeStorageGet(MOTION_KEY) === 'true'
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -115,6 +119,8 @@ async function boot() {
   let memoTimer = null;
   let tutorialChimeTimer = null;
   let lastFrameMs = performance.now();
+  let lastFrameErrorMs = -Infinity;
+  let lastFocusedBeforeModal = null;
 
   function clearTutorialChimeTimer() {
     if (tutorialChimeTimer) {
@@ -476,11 +482,29 @@ async function boot() {
   applyPreferences();
 
   function closeModals() {
+    const closingModal = ui.activeModal;
     ui.activeModal = 'none';
     ui.techTreeRoom = null;
     ui.showScoresModal = false;
     ui.showSeedModal = false;
     ui.pendingStartConfirm = null;
+    if (ui.modalPausedRun) {
+      ui.modalPausedRun = false;
+      if ((closingModal === 'hr' || closingModal === 'ai_lab') && state.phase === 'running' && state.speed === 0) {
+        const res = dispatch(state, { type: 'SET_SPEED', speed: ui.preModalSpeed === 2 ? 2 : 1 });
+        state = res.state;
+      }
+    }
+  }
+
+  function pauseRunForModal() {
+    if (state.phase === 'running' && state.speed > 0) {
+      ui.preModalSpeed = state.speed === 2 ? 2 : 1;
+      ui.lastRunSpeed = ui.preModalSpeed;
+      ui.modalPausedRun = true;
+      const res = dispatch(state, { type: 'SET_SPEED', speed: 0 });
+      state = res.state;
+    }
   }
 
   function openSeedModal() {
@@ -499,6 +523,7 @@ async function boot() {
     const num = Number(seedNumber);
     if (!Number.isFinite(num) || num < 0) return;
     const cleanSeed = Math.floor(num) >>> 0;
+    ui.seedSource = 'custom';
     ui.menuOpen = false;
     closeModals();
     ui.selectedStaffId = null;
@@ -598,6 +623,7 @@ async function boot() {
         ui.tutorial.autoPauseReason = null;
       }
       if (ev.type === 'ALERT_ADDED') {
+        showToast(`⚠ Red Alert: ${ev.alert?.title || ev.title || 'Incident'}`);
         const coaching = getAlertCoaching(ui.tutorial, ev);
         if (coaching) {
           if (coaching.shouldPause && state.phase === 'running' && state.speed > 0) {
@@ -638,7 +664,7 @@ async function boot() {
     if (!summary || summary.id === submittedRunId) return;
     submittedRunId = summary.id;
     try {
-      const res = await leaderboard.submitRun(summary);
+      const res = await leaderboard.submitRun({ ...summary, seedSource: ui.seedSource });
       leaderboardEntries = res.entries;
       renderAll();
     } catch { /* ignore */ }
@@ -809,6 +835,7 @@ async function boot() {
         resetTutorialForRun(ui.tutorial);
         submittedRunId = null;
         lastActivityMs = performance.now();
+        ui.seedSource = 'random';
         const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
         state = res.state;
         resetChatStream();
@@ -832,10 +859,12 @@ async function boot() {
         }
         ui.selectedStaffId = null;
         if (roomId === 'hr') {
+          pauseRunForModal();
           ui.activeModal = 'hr';
           audio.playChime('select');
           renderAll();
         } else if (roomId === 'ai_lab') {
+          pauseRunForModal();
           ui.activeModal = 'ai_lab';
           audio.playChime('select');
           renderAll();
@@ -1052,6 +1081,7 @@ async function boot() {
         resetTutorialForRun(ui.tutorial);
         submittedRunId = null;
         lastActivityMs = performance.now();
+        ui.seedSource = 'random';
         const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
         state = res.state;
         resetChatStream();
@@ -1124,6 +1154,7 @@ async function boot() {
   }
 
   function renderProfileCard() {
+    if (ui.confirmDecommId && ui.confirmDecommId !== ui.selectedStaffId) ui.confirmDecommId = null;
     if (isQuarterBlocking()) {
       profileCardEl.classList.add('hidden');
       lastProfileKey = '';
@@ -1320,10 +1351,21 @@ async function boot() {
       db.type = 'button';
       db.className = 'profile-decomm-btn';
       db.setAttribute('data-testid', 'profile-decomm');
-      db.textContent = `Decommission (-${formatMoney(u.monthlyCompute)} fee · saves ${formatMoney(u.monthlyCompute)}/mo)`;
+      const baseLabel = `Decommission (-${formatMoney(u.monthlyCompute)} fee · saves ${formatMoney(u.monthlyCompute)}/mo)`;
+      const confirmLabel = `Confirm Decommission (-${formatMoney(u.monthlyCompute)})?`;
+      const alreadyConfirming = ui.confirmDecommId === u.id;
+      db.textContent = alreadyConfirming ? confirmLabel : baseLabel;
+      db.classList.toggle('is-confirming', alreadyConfirming);
       db.addEventListener('click', (e) => {
         e.stopPropagation();
         const id = u.id;
+        if (ui.confirmDecommId !== id) {
+          ui.confirmDecommId = id;
+          db.textContent = confirmLabel;
+          db.classList.add('is-confirming');
+          return;
+        }
+        ui.confirmDecommId = null;
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         sendAction({ type: 'DECOMMISSION_AGENT', agentId: id });
@@ -1364,6 +1406,10 @@ async function boot() {
 
   function updateOfficeTip() {
     if (!officeTipEl) return;
+    const planningBarShowing = state.phase === 'kickoff'
+      || state.phase === 'quarterly_review'
+      || (state.phase === 'running' && state.speed === 0);
+    officeTipEl.classList.toggle('hidden', planningBarShowing);
     if (state.phase === 'kickoff') {
       officeTipEl.textContent = 'Kickoff: Hire in HR/AI Lab · Click rooms for Q1 upgrades · Press ▶ 1x / 2x to start';
     } else if (state.phase === 'quarterly_review') {
@@ -1407,6 +1453,8 @@ async function boot() {
       reduceMotion: ui.reduceMotion,
       dtVisual
     });
+    const modalWasOpen = !overlayEl.classList.contains('hidden');
+    const focusBeforeRender = document.activeElement;
     overlays.render({
       state,
       activeModal: ui.activeModal,
@@ -1422,6 +1470,26 @@ async function boot() {
       leaderboardEntries,
       personalBest: leaderboardEntries[0] || null
     });
+    syncModalInert(modalWasOpen, focusBeforeRender);
+  }
+
+  function syncModalInert(modalWasOpen, focusBeforeRender) {
+    const modalOpen = !overlayEl.classList.contains('hidden');
+    const stageEl = document.querySelector('.office-stage');
+    const sidebarRegionEl = document.querySelector('.report-sidebar');
+    // Quarterly status slide sits over the lower office only and the sidebar's ▶ Start controls must stay usable.
+    const sidebarBlocked = modalOpen && !overlayEl.classList.contains('is-quarterly');
+    if (stageEl) stageEl.inert = modalOpen;
+    if (sidebarRegionEl) sidebarRegionEl.inert = sidebarBlocked;
+    if (modalOpen && !modalWasOpen) {
+      lastFocusedBeforeModal = focusBeforeRender && focusBeforeRender !== document.body ? focusBeforeRender : null;
+    } else if (!modalOpen && modalWasOpen) {
+      const target = lastFocusedBeforeModal;
+      lastFocusedBeforeModal = null;
+      if (target && target.isConnected && typeof target.focus === 'function' && !target.closest('[inert]')) {
+        target.focus();
+      }
+    }
   }
 
   document.addEventListener('click', (e) => {
@@ -1488,6 +1556,21 @@ async function boot() {
   }
 
   function frame(nowMs) {
+    try {
+      frameBody(nowMs);
+    } catch (err) {
+      lastFrameMs = nowMs;
+      if (nowMs - lastFrameErrorMs > 5000) {
+        lastFrameErrorMs = nowMs;
+        console.error('Machine Speed frame error (game loop kept alive):', err);
+        showToast('⚠ Hiccup in the office — recovered and still running!');
+      }
+    } finally {
+      requestAnimationFrame(frame);
+    }
+  }
+
+  function frameBody(nowMs) {
     const realDt = Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) / 1000));
     const dt = realDt;
     lastFrameMs = nowMs;
@@ -1501,7 +1584,8 @@ async function boot() {
       syncEngineMemosToChat();
       handleEvents(res.events);
       advanceQuarterTransition(dt);
-      if (state.phase === 'running' && state.speed > 0) {
+      const crisisActive = (state.pendingAlerts || []).length > 0 || Boolean(ui.tutorial.autoPauseReason);
+      if (state.phase === 'running' && state.speed > 0 && !crisisActive) {
         idleChatSec += realDt;
         if (idleChatSec >= BARK_INTERVAL_SEC) {
           triggerIdleBark();
@@ -1536,21 +1620,35 @@ async function boot() {
         ui.quarterTransition = null;
         clearTutorialChimeTimer();
         submittedRunId = null;
+        ui.seedSource = 'random';
         state = createGame(data, { seed: nextSeed() });
         resetChatStream();
         renderAll(dt);
       }
     }
-
-    requestAnimationFrame(frame);
   }
 
   window.addEventListener('resize', () => renderAll());
 
-  window.__MACHINE_SPEED__ = {
-    getState: () => state,
-    getTutorialState: () => ({ ...ui.tutorial })
-  };
+  const debugEnabled = window.location.hostname === '127.0.0.1'
+    || window.location.hostname === 'localhost'
+    || new URLSearchParams(window.location.search).get('debug') === '1';
+  if (debugEnabled) {
+    const deepFreeze = (obj) => {
+      if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) {
+        Object.freeze(obj);
+        for (const key of Object.keys(obj)) deepFreeze(obj[key]);
+      }
+      return obj;
+    };
+    const cloneState = () => {
+      try { return structuredClone(state); } catch { return JSON.parse(JSON.stringify(state)); }
+    };
+    window.__MACHINE_SPEED__ = {
+      getState: () => deepFreeze(cloneState()),
+      getTutorialState: () => ({ ...ui.tutorial })
+    };
+  }
 
   resetChatStream();
   renderAll();

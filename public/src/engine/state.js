@@ -878,6 +878,7 @@ export function createInitialState(rawData, options = {}) {
       effectiveNetMonthlyCashFlow: 0,
       monthActualProfit: 0,
       monthOperatingProfit: 0,
+      monthBotWindDownFees: 0,
       runwayMonths: null,
       overdraftActive: false,
       quarterSpend: createEmptyQuarterSpend(),
@@ -958,6 +959,7 @@ export function createInitialState(rawData, options = {}) {
     },
     staff,
     nextStaffSeq: staff.length + 1,
+    agentNameCounters: {},
 
     boardHistory: [],
     quarterlyResults: [],
@@ -983,7 +985,7 @@ export function createInitialState(rawData, options = {}) {
     missedBlueOptions: [],
 
     settings: {
-      autoResumeIncidents: Boolean(options.autoResumeIncidents),
+      autoResumeIncidents: options.autoResumeIncidents !== false,
     },
 
     onboardingFlags: {
@@ -1086,6 +1088,7 @@ export function cloneState(state) {
       ...state.treasury,
       monthlySecurityDrag: state.treasury.monthlySecurityDrag ?? 0,
       monthOperatingProfit: state.treasury.monthOperatingProfit ?? 0,
+      monthBotWindDownFees: state.treasury.monthBotWindDownFees ?? 0,
       revenueFactors: state.treasury.revenueFactors ? { ...state.treasury.revenueFactors } : {},
       quarterSpend: state.treasury.quarterSpend
         ? { ...state.treasury.quarterSpend }
@@ -1116,6 +1119,7 @@ export function cloneState(state) {
       skills: m.skills ? { ...m.skills } : undefined,
       initialSkills: m.initialSkills ? { ...m.initialSkills } : undefined,
     })),
+    agentNameCounters: { ...(state.agentNameCounters || {}) },
     boardHistory: state.boardHistory.map((h) => ({ ...h })),
     quarterlyResults: state.quarterlyResults.map((q) => ({
       ...q,

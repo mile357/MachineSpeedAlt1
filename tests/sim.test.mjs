@@ -27,6 +27,7 @@ import {
   STARTING_KPI_MIN,
   STARTING_KPI_SUM_MAX,
   STARTING_KPI_SUM_MIN,
+  TICK_DT,
   TRANSIT_BURNOUT_CAP,
   UPGRADE_QUARTER_WORK,
   createGame,
@@ -65,6 +66,7 @@ import {
   buildAutoExpiredOption,
   buildPendingAlert,
   checkScheduledPoaching,
+  queueAlert,
   resolveAllPendingAlertsAsExpired,
 } from '../public/src/engine/incidents.js';
 import { LocalLeaderboardStore } from '../public/src/services/leaderboard.js';
@@ -1557,6 +1559,8 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
       s.kpis.securityPosture = secScore;
       s.treasury.cash = 500000;
       s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      // Blue Option lock is recomputed live from owned upgrades, so own the required upgrade
+      s.departments.sec.capexOwned = ['capex_sec_zero_trust'];
       const cashBefore = s.treasury.cash;
       s.pendingAlerts = [
         {
@@ -2569,5 +2573,341 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     s = step(s, 0.5).state;
     assert.equal(s.pendingAlerts.length, 1, 'Deferred incident should fire once poaching is resolved');
     assert.notEqual(s.pendingAlerts[0].kind, 'poaching');
+  });
+});
+
+describe('P2 engine hardening (SIM-1..8) & leaderboard hardening (SEC-3/4/5)', () => {
+  test('SIM-1: ignored Month-12 alerts never fire with < ALERT_TIMEOUT_SEC left (held-back slots are skipped)', () => {
+    for (const seed of [11, 222, 3333, 44444, 555555, 6666666]) {
+      let s = createGame(DATA, { seed, startPhase: 'kickoff' });
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      s.month = 12;
+      s.quarter = 4;
+      s.monthProgress = 0.2;
+      s.treasury.cash = 5_000_000;
+      s.plannedIncidentMonths = [
+        { quarter: 4, month: 12, triggerProgress: 0.3, triggered: false },
+        { quarter: 4, month: 12, triggerProgress: 0.34, triggered: false },
+        { quarter: 4, month: 12, triggerProgress: 0.38, triggered: false },
+      ];
+      s.plannedPoachingSlots = [{ quarter: 4, month: 12, triggerProgress: 0.44, triggered: false }];
+
+      let alertsSeen = 0;
+      let guard = 0;
+      while (s.phase === 'running' && s.month === 12 && guard < 1000) {
+        guard += 1;
+        const r = step(s, TICK_DT);
+        s = r.state;
+        for (const ev of r.events) {
+          if (ev.type !== 'ALERT_ADDED' || s.month !== 12) continue;
+          alertsSeen += 1;
+          const remainingSec = (1 - s.monthProgress) * MONTH_DURATION_SEC;
+          assert.ok(
+            remainingSec >= ALERT_TIMEOUT_SEC - 1e-6,
+            `Seed ${seed}: M12 alert fired with only ${remainingSec.toFixed(2)}s left`
+          );
+        }
+      }
+      assert.ok(alertsSeen >= 1, `Seed ${seed}: at least the first on-time M12 alert must fire`);
+      assert.ok(
+        s.plannedIncidentMonths.every((sl) => sl.triggered),
+        'Held-back M12 incident slots must be marked triggered (skipped), not left dangling'
+      );
+    }
+  });
+
+  test('SIM-2: settings.autoResumeIncidents=false returns to paused running; default keeps preIncidentSpeed', () => {
+    const run = (autoResume) => {
+      let s = createGame(DATA, { seed: 902, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [{ quarter: 1, month: 1, triggerProgress: 0.1, triggered: false }];
+      s.plannedPoachingSlots = [];
+      if (autoResume !== undefined) s.settings.autoResumeIncidents = autoResume;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 2 }).state;
+      s = step(s, 6).state;
+      s = dispatch(s, { type: 'OPEN_ALERT', alertId: s.pendingAlerts[0].id }).state;
+      const opt = s.activeIncident.options.find((o) => !o.isBlue && !o.locked);
+      return dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt.id }).state;
+    };
+    const dflt = run(undefined);
+    assert.equal(dflt.settings.autoResumeIncidents, true, 'autoResumeIncidents must default to true');
+    assert.equal(dflt.phase, 'running');
+    assert.equal(dflt.speed, 2);
+    const off = run(false);
+    assert.equal(off.phase, 'running');
+    assert.equal(off.speed, 0, 'autoResumeIncidents=false must leave the run paused');
+    const on = run(true);
+    assert.equal(on.speed, 2);
+  });
+
+  test('SIM-3: every incident option affectedTraits matches its immediateKpiRanges + drain trait keys', () => {
+    const incs = DATA.incidents.incidents;
+    assert.equal(incs.length, 50);
+    for (const inc of incs) {
+      for (const opt of [...inc.options, ...(inc.blueOption ? [inc.blueOption] : [])]) {
+        const expected = new Set(Object.keys(opt.immediateKpiRanges || {}));
+        for (const imp of opt.roomImpacts || []) {
+          for (const k of Object.keys(imp.drainPerMonth || {})) expected.add(k);
+        }
+        const actual = new Set(opt.affectedTraits || []);
+        assert.deepEqual([...actual].sort(), [...expected].sort(), `${inc.id}/${opt.id} affectedTraits mismatch`);
+      }
+    }
+  });
+
+  test('SIM-4: Blue Option unlocks live when an upgrade finishes mid-countdown; misses recorded at resolution', () => {
+    const incDef = DATA.incidents.incidents.find((inc) => inc.id === 'inc_phish_onboarding');
+    const upgradeId = incDef.blueOption.requiredUpgradeId;
+    const setup = () => {
+      let s = createGame(DATA, { seed: 7404, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [];
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      queueAlert(s, getData(s), incDef);
+      return s;
+    };
+
+    // Queueing alone must not record a miss
+    let s = setup();
+    assert.equal(s.missedBlueOptions.length, 0, 'No miss may be recorded at queue time');
+    assert.equal(s.pendingAlerts[0].blueOptionUnlocked, false);
+    assert.equal(s.pendingAlerts[0].options.find((o) => o.isBlue).locked, true);
+
+    // Upgrade completes during the countdown -> Blue Option unlocks, no false miss
+    s.departments[Object.keys(s.departments).find((d) => d === 'sec')].capexOwned.push(upgradeId);
+    s = step(s, 1).state;
+    assert.equal(s.pendingAlerts[0].blueOptionUnlocked, true);
+    assert.equal(s.pendingAlerts[0].options.find((o) => o.isBlue).locked, false);
+    s = dispatch(s, { type: 'OPEN_ALERT', alertId: s.pendingAlerts[0].id }).state;
+    const res = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: incDef.blueOption.id });
+    assert.ok(res.events.some((e) => e.type === 'BLUE_OPTION_USED'), 'Blue Option must be selectable after mid-countdown unlock');
+    assert.equal(res.state.missedBlueOptions.length, 0);
+
+    // Locked Blue + upgrade lands only while the dialog is open: choose-time recompute still unlocks
+    let s2 = setup();
+    s2 = dispatch(s2, { type: 'OPEN_ALERT', alertId: s2.pendingAlerts[0].id }).state;
+    s2.departments.sec.capexOwned.push(upgradeId);
+    const res2 = dispatch(s2, { type: 'CHOOSE_INCIDENT_OPTION', optionId: incDef.blueOption.id });
+    assert.ok(res2.events.some((e) => e.type === 'BLUE_OPTION_USED'));
+
+    // Answering with a standard option while still locked records the miss at resolution time
+    let s3 = setup();
+    s3 = dispatch(s3, { type: 'OPEN_ALERT', alertId: s3.pendingAlerts[0].id }).state;
+    const stdOpt = s3.activeIncident.options.find((o) => !o.isBlue);
+    s3 = dispatch(s3, { type: 'CHOOSE_INCIDENT_OPTION', optionId: stdOpt.id }).state;
+    assert.equal(s3.missedBlueOptions.length, 1);
+    assert.equal(s3.missedBlueOptions[0].incidentId, incDef.id);
+    assert.equal(s3.missedBlueOptions[0].requiredUpgradeId, upgradeId);
+
+    // Expiry also records the miss
+    let s4 = setup();
+    s4 = step(s4, ALERT_TIMEOUT_SEC + 1).state;
+    assert.equal(s4.pendingAlerts.length, 0);
+    assert.equal(s4.missedBlueOptions.length, 1);
+  });
+
+  test('SIM-5: HR refreshes during kickoff never change which incident fires or its rolled values', () => {
+    const run = (refreshes) => {
+      let s = createGame(DATA, { seed: 8405, startPhase: 'kickoff' });
+      for (let i = 0; i < refreshes; i += 1) {
+        s = dispatch(s, { type: 'REFRESH_CANDIDATES' }).state;
+      }
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      let guard = 0;
+      while (s.pendingAlerts.length === 0 && s.phase === 'running' && guard < 3000) {
+        guard += 1;
+        s = step(s, 1).state;
+      }
+      assert.equal(s.pendingAlerts.length, 1, 'a scheduled alert must fire');
+      const alert = s.pendingAlerts[0];
+      s = dispatch(s, { type: 'OPEN_ALERT', alertId: alert.id }).state;
+      const opt =
+        s.activeIncident.options.find(
+          (o) => !o.isBlue && !o.retentionAction && Object.keys(o.immediateKpiRanges || {}).length > 0
+        ) || s.activeIncident.options.find((o) => !o.isBlue);
+      const res = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt.id });
+      const ex = res.events.find((e) => e.type === 'EVENT_EXECUTED');
+      return {
+        incidentId: alert.incidentId,
+        optionIds: alert.options.map((o) => o.id),
+        optionId: opt.id,
+        rolledKpis: ex.rolledKpis,
+      };
+    };
+    const base = run(0);
+    const refreshed = run(3);
+    assert.deepEqual(refreshed, base);
+  });
+
+  test('SIM-6: build and crisis progress keep raw floats (no per-tick 2-decimal quantization)', () => {
+    let s = createGame(DATA, { seed: 9406, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    const dep = s.departments.sec.deployments[0];
+    assert.ok(dep, 'sec deployment must exist');
+    s.departments.infra.activeEvent = {
+      id: 'evt_raw_float',
+      incidentId: 'inc_raw_float',
+      title: 'Raw Float Crisis',
+      room: 'infra',
+      workRemaining: 10,
+      workTotal: 10,
+      currentSpeed: 1,
+      drainPerMonth: {},
+      resolutionMemo: 'done',
+    };
+    s = step(s, TICK_DT).state;
+    const dep2 = s.departments.sec.deployments[0];
+    assert.ok(dep2.currentSpeed > 0);
+    assert.closeTo(dep2.progressSec, dep.progressSec + TICK_DT * dep2.currentSpeed, 1e-9);
+    const ev = s.departments.infra.activeEvent;
+    assert.ok(ev.currentSpeed > 0);
+    assert.closeTo(ev.workRemaining, 10 - TICK_DT * ev.currentSpeed, 1e-9);
+  });
+
+  test('SIM-7: AI agent names use a monotonic per-model counter (no duplicate after decommission)', () => {
+    let s = createGame(DATA, { seed: 7407, startPhase: 'kickoff' });
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+    const bots = s.staff.filter((u) => u.kind === 'agent');
+    assert.equal(bots.length, 2);
+    assert.ok(bots[0].name.endsWith('#1') && bots[1].name.endsWith('#2'));
+    s = dispatch(s, { type: 'DECOMMISSION_AGENT', agentId: bots[0].id }).state;
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+    const names = s.staff.filter((u) => u.kind === 'agent').map((u) => u.name);
+    assert.equal(new Set(names).size, names.length, 'agent names must be unique');
+    assert.ok(names.some((n) => n.endsWith('#3')), 'redeploy after decommission must be #3');
+    assert.equal(s.agentNameCounters.agent_intern_bot, 3);
+    assert.equal(cloneState(s).agentNameCounters.agent_intern_bot, 3);
+  });
+
+  test('SIM-8: Month-12 bot dump wind-down fees count against operating profit', () => {
+    let s = createGame(DATA, { seed: 8408, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s.month = 12;
+    s.quarter = 4;
+    s.monthProgress = 0.5;
+    s.treasury.cash = 5_000_000;
+    const bot = s.staff.find((u) => u.kind === 'agent');
+    assert.equal(s.treasury.monthBotWindDownFees, 0);
+    s = dispatch(s, { type: 'DECOMMISSION_AGENT', agentId: bot.id }).state;
+    const fee = s.treasury.monthBotWindDownFees;
+    assert.ok(fee > 0, 'wind-down fee must be tracked');
+    assert.equal(cloneState(s).treasury.monthBotWindDownFees, fee);
+    s = step(s, 40).state;
+    const m12 = s.boardHistory.find((h) => h.month === 12);
+    assert.ok(m12, 'Month 12 must be recorded');
+    assert.closeTo(m12.operatingProfit, m12.actualProfit, 1, 'fee must be deducted from operating profit too');
+    assert.equal(s.treasury.monthBotWindDownFees, 0, 'fee tracker must reset after month completes');
+  });
+
+  const makeStore = (overrides = {}) => {
+    const mem = new Map();
+    const storage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, v),
+      removeItem: (k) => mem.delete(k),
+      ...overrides,
+    };
+    return new LocalLeaderboardStore({ storage });
+  };
+
+  test('SEC-3: victory outranks defeat regardless of valuation', async () => {
+    const store = makeStore();
+    await store.submitRun({ seed: 1, outcome: 'defeat', defeatReason: 'insolvency', finalValuation: 622000, monthsSurvived: 8 });
+    const r = await store.submitRun({ seed: 2, outcome: 'victory', finalValuation: 297000, monthsSurvived: 12 });
+    assert.equal(r.rank, 1);
+    const top = await store.listTop(5);
+    assert.equal(top[0].outcome, 'victory');
+    assert.equal(top[1].outcome, 'defeat');
+  });
+
+  test('SEC-4: duplicate submission IDs get unique ids and rank by object identity', async () => {
+    const store = makeStore();
+    const a = await store.submitRun({ id: 'dup', seed: 1, finalValuation: 500000, monthsSurvived: 12, completedAt: '2026-01-01T00:00:00Z' });
+    const b = await store.submitRun({ id: 'dup', seed: 1, finalValuation: 900000, monthsSurvived: 12, completedAt: '2026-01-02T00:00:00Z' });
+    assert.notEqual(a.entry.id, b.entry.id);
+    assert.equal(b.rank, 1);
+    const c = await store.submitRun({ id: 'dup', seed: 1, finalValuation: 100000, monthsSurvived: 12 });
+    assert.equal(c.rank, 3);
+    const ids = (await store.listTop(10)).map((e) => e.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  test('SEC-5: fuzzed payloads are clamped, whitelisted and capped under 2048 bytes', async () => {
+    const store = makeStore();
+    const big = 'x'.repeat(200000);
+    const quotes = '"'.repeat(200000);
+    const r = await store.submitRun({
+      id: quotes,
+      seed: 1e308,
+      finalValuation: 1e308,
+      endingCash: -1e308,
+      annualizedMonth12Profit: 1e308,
+      healthMultiplier: 1e308,
+      monthsSurvived: 1e308,
+      playerLabel: big,
+      completedAt: big,
+      defeatReason: quotes,
+      archetype: { id: quotes, title: quotes, tagline: quotes },
+      kpis: { productQuality: 1e308, securityPosture: -50, systemUptime: 55.4, customerTrust: 'abc', evil: big },
+      spendBreakdown: { payroll: 1e308, hrFees: 1234, evil: big },
+      missedBlueOption: { incidentTitle: quotes, requiredUpgradeName: quotes, upgradeName: quotes, blueOptionLabel: quotes, evil: big },
+    });
+    assert.ok(JSON.stringify(r.entry).length < 2048, `entry JSON too large: ${JSON.stringify(r.entry).length}`);
+    assert.equal(r.entry.finalValuation, 50_000_000);
+    assert.ok(r.entry.completedAt.length <= 32);
+    const stored = (await store.listTop(1))[0];
+    assert.ok(JSON.stringify(stored).length < 2048);
+    assert.equal(JSON.stringify(stored).includes('evil'), false);
+
+    const clean = await store.submitRun({
+      seed: 5,
+      finalValuation: -1e308,
+      kpis: { productQuality: 1e308, securityPosture: -50, systemUptime: 55.4, customerTrust: 'abc', evil: big },
+      spendBreakdown: { payroll: 1e308, hrFees: 1234, evil: big },
+      missedBlueOption: { incidentTitle: big, requiredUpgradeName: 'Zero Trust', evil: big },
+    });
+    assert.equal(clean.entry.finalValuation, -50_000_000);
+    assert.equal(clean.entry.kpis.productQuality, 100);
+    assert.equal(clean.entry.kpis.securityPosture, 0);
+    assert.equal(clean.entry.kpis.evil, undefined);
+    assert.equal(clean.entry.spendBreakdown.payroll, 50_000_000);
+    assert.equal(clean.entry.spendBreakdown.evil, undefined);
+    assert.equal(clean.entry.missedBlueOption.incidentTitle.length, 64);
+    assert.equal(clean.entry.missedBlueOption.requiredUpgradeName, 'Zero Trust');
+    assert.equal(clean.entry.missedBlueOption.evil, undefined);
+  });
+
+  test('SEC-5: seedSource custom is preserved and never counts as personal best (defeats neither)', async () => {
+    const store = makeStore();
+    const custom = await store.submitRun({ seed: 1, seedSource: 'custom', finalValuation: 9_000_000, monthsSurvived: 12 });
+    assert.equal(custom.entry.seedSource, 'custom');
+    assert.equal(custom.isPersonalBest, false);
+    const random = await store.submitRun({ seed: 2, seedSource: 'bogus', finalValuation: 1_000_000, monthsSurvived: 12 });
+    assert.equal(random.entry.seedSource, 'random');
+    assert.equal(random.isPersonalBest, true, 'a random victory is a PB even if a custom run scored higher');
+    const worse = await store.submitRun({ seed: 3, finalValuation: 500_000, monthsSurvived: 12 });
+    assert.equal(worse.isPersonalBest, false);
+    const defeat = await store.submitRun({ seed: 4, outcome: 'defeat', finalValuation: 99_000_000, monthsSurvived: 5 });
+    assert.equal(defeat.isPersonalBest, false);
+  });
+
+  test('SEC-5: storage write failure falls back to memory so new runs do not vanish', async () => {
+    const store = makeStore({
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    });
+    await store.submitRun({ seed: 1, finalValuation: 1_000_000, monthsSurvived: 12 });
+    assert.equal(store._storageWriteFailed, true);
+    await store.submitRun({ seed: 2, finalValuation: 2_000_000, monthsSurvived: 12 });
+    const top = await store.listTop(5);
+    assert.equal(top.length, 2, 'both runs must survive a failed localStorage write');
+    assert.equal(top[0].finalValuation, 2_000_000);
   });
 });

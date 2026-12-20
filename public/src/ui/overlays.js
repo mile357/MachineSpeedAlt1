@@ -52,6 +52,29 @@ function getRoomOccupancy(state, deptId) {
 export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, callbacks }) {
   let lastRenderKey = '';
   let lastPlanKey = '';
+  let prevMode = 'none';
+  let confirmDecommAgentId = null;
+
+  function focusFirstInteractive() {
+    if (!overlayEl || overlayEl.contains(document.activeElement)) return;
+    const target = overlayEl.querySelector('input:not([disabled]), .cta-primary:not([disabled]), .modal-close-btn')
+      || overlayEl.querySelector('button:not([disabled])');
+    if (target && typeof target.focus === 'function') target.focus();
+  }
+
+  function syncModalA11y(mode) {
+    if (mode === 'none') {
+      overlayEl.removeAttribute('aria-labelledby');
+      return;
+    }
+    const titleEl = overlayEl.querySelector('.overlay-title');
+    if (titleEl) {
+      titleEl.id = 'overlay-modal-title';
+      overlayEl.setAttribute('aria-labelledby', 'overlay-modal-title');
+    } else {
+      overlayEl.removeAttribute('aria-labelledby');
+    }
+  }
 
   function render({
     state,
@@ -154,7 +177,10 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       overlayEl.classList.add('hidden');
       overlayEl.classList.remove('is-quarterly');
       overlayEl.textContent = '';
+      overlayEl.removeAttribute('aria-labelledby');
       lastRenderKey = 'none';
+      prevMode = 'none';
+      confirmDecommAgentId = null;
       return;
     }
 
@@ -192,6 +218,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     overlayEl.classList.remove('hidden');
     overlayEl.classList.toggle('is-quarterly', mode === 'quarterly_status');
     overlayEl.textContent = '';
+    if (mode !== 'ai_lab') confirmDecommAgentId = null;
 
     if (mode === 'seed') renderSeedModal();
     else if (mode === 'confirm_start') renderConfirmStartQuarter(state, pendingStartConfirm);
@@ -203,6 +230,10 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     else if (mode === 'quarterly_status') renderQuarterlyStatusSlide(state);
     else if (mode === 'report') renderReportCard(state, personalBest);
     else if (mode === 'scores') renderScoresModal(leaderboardEntries);
+
+    syncModalA11y(mode);
+    if (prevMode === 'none' || mode !== prevMode) focusFirstInteractive();
+    prevMode = mode;
   }
 
   function makeModalHeader(eyebrowText, eyebrowCls, titleText, closeable = true, onClose = null) {
@@ -433,8 +464,25 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
         db.type = 'button';
         db.className = 'decomm-btn';
         db.setAttribute('data-testid', `decomm-${a.id}`);
-        db.textContent = `Decommission (-${formatMoney(a.monthlyCompute)})`;
-        db.addEventListener('click', () => callbacks.onDecommissionAgent(a.id));
+        const baseLabel = `Decommission (-${formatMoney(a.monthlyCompute)})`;
+        const isConfirming = confirmDecommAgentId === a.id;
+        db.textContent = isConfirming ? 'Confirm?' : baseLabel;
+        if (isConfirming) db.classList.add('is-confirming');
+        db.addEventListener('click', () => {
+          if (confirmDecommAgentId === a.id) {
+            confirmDecommAgentId = null;
+            callbacks.onDecommissionAgent(a.id);
+            return;
+          }
+          confirmDecommAgentId = a.id;
+          for (const other of overlayEl.querySelectorAll('.decomm-btn.is-confirming')) {
+            other.classList.remove('is-confirming');
+            other.textContent = other.getAttribute('data-base-label') || other.textContent;
+          }
+          db.classList.add('is-confirming');
+          db.textContent = 'Confirm?';
+        });
+        db.setAttribute('data-base-label', baseLabel);
         pill.appendChild(db);
         list.appendChild(pill);
       }
@@ -1118,13 +1166,19 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       const tbody = document.createElement('tbody');
       entries.slice(0, 10).forEach((e, idx) => {
         const tr = document.createElement('tr');
-        for (const v of [
+        [
           `#${idx + 1}`,
           formatMoney(e.finalValuation, { compact: false }),
           e.archetype?.title || '—',
           e.outcome === 'victory' ? '● Victory' : `M${e.monthsSurvived} Defeat`,
           `#${e.seed}`
-        ]) tr.appendChild(makeEl('td', '', v));
+        ].forEach((v, colIdx) => {
+          const td = makeEl('td', '', v);
+          if (colIdx === 4 && e.seedSource === 'custom') {
+            td.appendChild(makeEl('span', 'seed-custom-badge', 'Custom'));
+          }
+          tr.appendChild(td);
+        });
         tbody.appendChild(tr);
       });
       table.append(thead, tbody);

@@ -12,6 +12,7 @@ import {
   AUTO_EXPIRE_WORK_MULT,
   DEPARTMENTS,
   MONTH12_MAX_ALERT_PROGRESS,
+  MONTH_DURATION_SEC,
   POACHING_MISSED_TRAIT_HIT,
   ROOM_CHAT_LABEL,
   applyCrowdingCurve,
@@ -30,6 +31,12 @@ import { getSecurityIncidentMultiplier } from './economics.js';
 
 const TRAIT_KEYS = ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust'];
 const MAX_NEGATIVE_DRAIN_PER_MONTH = -35;
+
+// Roll helpers consume a local stream holder ({ rngState }) — never the shared state.rngState —
+// so player-driven RNG consumers (HR refreshes, drift) cannot shift incident/poaching outcomes.
+function makeStream(state, label) {
+  return { rngState: normalizeSeed(`${state.seed}:${label}`) };
+}
 
 function rollRangeInt(state, range) {
   if (!Array.isArray(range) || range.length === 0) return 0;
@@ -91,7 +98,7 @@ function recordIncidentLoss(state, amount) {
   }
 }
 
-export function selectIncidentForQuarter(state, data, quarter) {
+export function selectIncidentForQuarter(state, data, quarter, stream = state) {
   const catalog = data?.incidents || [];
   if (catalog.length === 0) return null;
 
@@ -100,10 +107,27 @@ export function selectIncidentForQuarter(state, data, quarter) {
   const pool = qPool.length > 0 ? qPool : catalog.filter((inc) => !used.has(inc.id));
   if (pool.length === 0) return null;
 
-  const r = nextFloat(state.rngState);
-  state.rngState = r.nextState;
+  const r = nextFloat(stream.rngState);
+  stream.rngState = r.nextState;
   const idx = Math.min(pool.length - 1, Math.floor(r.value * pool.length));
   return pool[idx];
+}
+
+/**
+ * Recompute Blue Option lock status live from owned upgrades (an upgrade can finish
+ * during the 20s alert countdown).
+ */
+export function refreshBlueOptionLock(state, alert) {
+  if (!alert) return alert;
+  const upgradeId = alert.blueOptionUpgradeId || null;
+  const unlocked = Boolean(upgradeId && hasOwnedUpgrade(state, upgradeId));
+  alert.blueOptionUnlocked = unlocked;
+  for (const opt of alert.options || []) {
+    if (opt.isBlue) {
+      opt.locked = !hasOwnedUpgrade(state, opt.requiredUpgradeId || upgradeId);
+    }
+  }
+  return alert;
 }
 
 export function buildPendingAlert(state, data, incidentDef) {
@@ -168,20 +192,6 @@ export function queueAlert(state, data, incidentDef) {
     state.triggeredIncidentIds.push(incidentDef.id);
   }
 
-  if (
-    alert.blueOptionUpgradeId &&
-    !alert.blueOptionUnlocked &&
-    !state.missedBlueOptions.some((m) => m.incidentId === incidentDef.id)
-  ) {
-    state.missedBlueOptions.push({
-      incidentId: incidentDef.id,
-      incidentTitle: incidentDef.title,
-      requiredUpgradeId: alert.blueOptionUpgradeId,
-      upgradeName: alert.blueOptionUpgradeName,
-      blueOptionLabel: incidentDef.blueOption?.label || '',
-    });
-  }
-
   pushMemo(state, `◆ Alert: ${alert.title} — respond below!`, 'bad', {
     sender: 'ALERT',
     senderKind: 'alert',
@@ -207,15 +217,23 @@ export function checkScheduledIncidents(state, data) {
   // Never overlap a new scheduled incident alert with an active pending alert (including poaching)
   if ((state.pendingAlerts || []).length > 0) return [];
   const events = [];
+  const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
 
-  for (const slot of state.plannedIncidentMonths || []) {
+  const incidentSlots = state.plannedIncidentMonths || [];
+  for (let slotIdx = 0; slotIdx < incidentSlots.length; slotIdx += 1) {
+    const slot = incidentSlots[slotIdx];
     if (slot.triggered) continue;
     const dueNow = state.month === slot.month && state.monthProgress >= slot.triggerProgress;
     const missedMonth = state.month > slot.month;
     if (dueNow || missedMonth) {
       slot.triggered = true;
+      // A held-back alert must never fire with less than a full countdown left in Month 12
+      if (state.month === 12 && (1 - state.monthProgress) * monthDurationSec < ALERT_TIMEOUT_SEC) {
+        continue;
+      }
       const quarter = slot.quarter || Math.ceil(slot.month / 3);
-      const incDef = selectIncidentForQuarter(state, data, quarter);
+      const stream = makeStream(state, `inc_slot:${slot.id || slotIdx}`);
+      const incDef = selectIncidentForQuarter(state, data, quarter, stream);
       if (incDef) {
         events.push(...queueAlert(state, data, incDef));
         break;
@@ -419,14 +437,21 @@ export function checkScheduledPoaching(state, data) {
   const atMonth12Cutoff = state.month === 12 && state.monthProgress >= MONTH12_MAX_ALERT_PROGRESS;
   if (!atMonth12Cutoff && hasActiveMovingCrisis(state, data)) return [];
   const events = [];
+  const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
 
-  for (const slot of state.plannedPoachingSlots || []) {
+  const poachSlots = state.plannedPoachingSlots || [];
+  for (let slotIdx = 0; slotIdx < poachSlots.length; slotIdx += 1) {
+    const slot = poachSlots[slotIdx];
     if (slot.triggered) continue;
     const dueNow = state.month === slot.month && state.monthProgress >= slot.triggerProgress;
     const missedMonth = state.month > slot.month;
     if (!dueNow && !missedMonth) continue;
 
     slot.triggered = true;
+    // Never fire with less than a full countdown left in Month 12
+    if (state.month === 12 && (1 - state.monthProgress) * monthDurationSec < ALERT_TIMEOUT_SEC) {
+      continue;
+    }
     const humans = state.staff.filter((u) => u.kind === 'human');
     if (humans.length < 2) continue;
 
@@ -451,8 +476,8 @@ export function checkScheduledPoaching(state, data) {
       return String(a.id).localeCompare(String(b.id));
     });
     const topPool = eligible.slice(0, Math.min(2, eligible.length));
-    const r = nextFloat(state.rngState);
-    state.rngState = r.nextState;
+    const poachStream = makeStream(state, `poach_slot:${slot.id || slotIdx}`);
+    const r = nextFloat(poachStream.rngState);
     const target = topPool[Math.min(topPool.length - 1, Math.floor(r.value * topPool.length))];
 
     if (!Array.isArray(state.pendingAlerts)) state.pendingAlerts = [];
@@ -551,6 +576,8 @@ export function checkScheduledPoaching(state, data) {
 export function executeIncidentOption(state, data, alert, opt, options = {}) {
   const autoExpired = Boolean(options.autoExpired);
   const events = [];
+  // Per-(incident, option) deterministic roll stream; never touches state.rngState
+  const rolls = makeStream(state, `roll:${alert.incidentId}:${opt.id}`);
 
   // Special handling for Talent Poaching retention dilemmas
   if (opt.retentionAction) {
@@ -562,7 +589,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     const targetName = targetUnit?.name || alert.targetStaffName || 'Teammate';
 
     if (opt.retentionAction === 'bonus') {
-      rolledCost = Math.max(0, roundMoney(rollRangeInt(state, costRange)));
+      rolledCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
       if (rolledCost > 0) {
         state.treasury.cash -= rolledCost;
         recordHrFee(state, rolledCost);
@@ -579,7 +606,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       );
     } else if (opt.retentionAction === 'raise') {
       const sRange = Array.isArray(opt.salaryDeltaRange) ? opt.salaryDeltaRange : [2500, 4500];
-      const rawDelta = rollRangeInt(state, sRange);
+      const rawDelta = rollRangeInt(rolls, sRange);
       const salaryDelta = Math.round(rawDelta / 500) * 500;
       if (targetUnit) {
         targetUnit.monthlySalary = (targetUnit.monthlySalary || 0) + salaryDelta;
@@ -670,7 +697,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   // 1. Deterministic cost roll from costRange [lo, hi] (scaled by security posture for standard options)
   const secMult = opt.isBlue ? 1.0 : getSecurityIncidentMultiplier(state.kpis.securityPosture);
   const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
-  const rawCost = Math.max(0, roundMoney(rollRangeInt(state, costRange)));
+  const rawCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
   const rolledCost = opt.isBlue ? rawCost : Math.max(0, roundMoney(rawCost * secMult));
   if (rolledCost > 0) {
     state.treasury.cash -= rolledCost;
@@ -684,7 +711,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     for (const key of TRAIT_KEYS) {
       const range = opt.immediateKpiRanges[key];
       if (Array.isArray(range) && range.length > 0) {
-        rolledKpis[key] = rollRangeNumber(state, range);
+        rolledKpis[key] = rollRangeNumber(rolls, range);
       }
     }
     applyKpiDeltas(state, rolledKpis);
@@ -695,7 +722,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   for (const impact of opt.roomImpacts || []) {
     if (!DEPARTMENTS.includes(impact.room)) continue;
     const dept = state.departments[impact.room];
-    const rawWork = Math.max(1, rollRangeInt(state, impact.workRange || [16, 24]));
+    const rawWork = Math.max(1, rollRangeInt(rolls, impact.workRange || [16, 24]));
     const work = opt.isBlue ? rawWork : Math.max(1, Math.round(rawWork * secMult));
     const drain = sanitizeDrainPerMonth(impact.drainPerMonth);
     const speed = computeRoomSpeed(state, impact.room, data);
@@ -731,6 +758,24 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       title,
       work,
       drainPerMonth: { ...drain },
+    });
+  }
+
+  // Record missed Blue Options at resolution/expiry time (not queue time) so an upgrade that
+  // finished mid-countdown never produces a false miss.
+  if (
+    !opt.isBlue &&
+    alert.blueOptionUpgradeId &&
+    !hasOwnedUpgrade(state, alert.blueOptionUpgradeId) &&
+    !state.missedBlueOptions.some((m) => m.incidentId === alert.incidentId)
+  ) {
+    const blueOpt = (alert.options || []).find((o) => o.isBlue);
+    state.missedBlueOptions.push({
+      incidentId: alert.incidentId,
+      incidentTitle: alert.title,
+      requiredUpgradeId: alert.blueOptionUpgradeId,
+      upgradeName: alert.blueOptionUpgradeName,
+      blueOptionLabel: blueOpt?.label || '',
     });
   }
 
@@ -820,6 +865,7 @@ export function tickPendingAlerts(state, data, dt) {
   const remaining = [];
 
   for (const alert of state.pendingAlerts) {
+    refreshBlueOptionLock(state, alert);
     alert.remainingSec = Math.max(0, round2((alert.remainingSec ?? ALERT_TIMEOUT_SEC) - dt));
     if (alert.remainingSec <= 0) {
       const worstOpt =
@@ -881,6 +927,7 @@ export function openAlert(state, alertId, resumeSpeed = null) {
 
   const fallbackSpeed = resumeSpeed === 2 ? 2 : 1;
   state.preIncidentSpeed = state.speed > 0 ? state.speed : fallbackSpeed;
+  refreshBlueOptionLock(state, alert);
   state.activeIncident = cloneAlert(alert);
   state.phase = 'incident_call';
   state.speed = 0;
@@ -904,6 +951,7 @@ export function chooseIncidentOption(state, data, optionId) {
   }
 
   const active = state.activeIncident;
+  refreshBlueOptionLock(state, active);
   const opt = (active.options || []).find((o) => o.id === optionId);
   if (!opt) {
     return { ok: false, code: 'INVALID_OPTION', reason: `Unknown option: ${optionId}` };
@@ -924,7 +972,8 @@ export function chooseIncidentOption(state, data, optionId) {
 
   state.activeIncident = null;
   state.phase = 'running';
-  state.speed = state.preIncidentSpeed > 0 ? state.preIncidentSpeed : 1;
+  const autoResume = state.settings?.autoResumeIncidents !== false;
+  state.speed = autoResume ? (state.preIncidentSpeed > 0 ? state.preIncidentSpeed : 1) : 0;
 
   return { ok: true, events: res.events };
 }
@@ -949,7 +998,7 @@ export function tickActiveEvents(state, data, dt) {
     ev.currentSpeed = speed;
 
     if (speed > 0) {
-      ev.workRemaining = Math.max(0, round2(ev.workRemaining - dt * speed));
+      ev.workRemaining = Math.max(0, ev.workRemaining - dt * speed);
     }
 
     if (ev.workRemaining <= 0) {

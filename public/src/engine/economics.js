@@ -518,6 +518,14 @@ export function computeWeightedHealthMultiplier(state) {
   return Number(clamp(baseMult - burnoutPenalty - missedQuarterPenalty, 0.5, 1.8).toFixed(2));
 }
 
+export function getMonthOperatingProfit(state) {
+  const t = state.treasury;
+  const base = t.monthOperatingProfit ?? t.monthActualProfit ?? 0;
+  // One-time bot wind-down fees count against operating profit so a Month-12 bot dump
+  // cannot inflate the annualized run-rate.
+  return base - (t.monthBotWindDownFees || 0);
+}
+
 export function computeFinalValuation(state, outcomeOverride = null) {
   const outcome = outcomeOverride || (state.phase === 'defeat' ? 'defeat' : 'victory');
   const endingCash = roundMoney(state.treasury.cash);
@@ -539,8 +547,8 @@ export function computeFinalValuation(state, outcomeOverride = null) {
       ? typeof m12Entry.operatingProfit === 'number'
         ? m12Entry.operatingProfit
         : m12Entry.actualProfit
-      : state.month === 12 && (state.treasury.monthOperatingProfit || 0) !== 0
-        ? state.treasury.monthOperatingProfit
+      : state.month === 12 && getMonthOperatingProfit(state) !== 0
+        ? getMonthOperatingProfit(state)
         : state.month === 12 && state.treasury.monthActualProfit !== 0
           ? state.treasury.monthActualProfit
           : state.treasury.netMonthlyCashFlow;
