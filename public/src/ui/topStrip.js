@@ -125,7 +125,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   // ── 3. FY26 Profit Slide (Inline SVG Chart) ──
   const slideCard = document.createElement('div');
-  slideCard.className = 'sb-card';
+  slideCard.className = 'sb-card is-kickoff-collapsible';
   const sLabel = document.createElement('div');
   sLabel.className = 'sb-card-label';
   const sLeft = document.createElement('span');
@@ -235,7 +235,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   // ── 5. Team & AI Agents Summary ──
   const wfRow = document.createElement('div');
-  wfRow.className = 'workforce-row tabular';
+  wfRow.className = 'workforce-row tabular is-kickoff-collapsible';
   const humanPill = document.createElement('div');
   humanPill.className = 'wf-pill';
   const humanVal = document.createElement('span');
@@ -277,10 +277,35 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   memoList.setAttribute('data-testid', 'team-chat-list');
   feedBody.append(memoList);
 
+  const tutorialBar = document.createElement('div');
+  tutorialBar.className = 'tutorial-reply-bar hidden';
+  tutorialBar.setAttribute('data-testid', 'tutorial-reply-bar');
+
+  const tutorialNextBtn = document.createElement('button');
+  tutorialNextBtn.type = 'button';
+  tutorialNextBtn.className = 'tutorial-next-btn';
+  tutorialNextBtn.setAttribute('data-testid', 'btn-tutorial-next');
+  tutorialNextBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    callbacks.onTutorialNext?.();
+  });
+
+  const tutorialSkipBtn = document.createElement('button');
+  tutorialSkipBtn.type = 'button';
+  tutorialSkipBtn.className = 'tutorial-skip-btn';
+  tutorialSkipBtn.setAttribute('data-testid', 'btn-tutorial-skip');
+  tutorialSkipBtn.textContent = 'Skip';
+  tutorialSkipBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    callbacks.onTutorialSkip?.();
+  });
+
+  tutorialBar.append(tutorialNextBtn, tutorialSkipBtn);
+
   const alertsList = document.createElement('div');
   alertsList.className = 'alerts-list is-bottom-pinned hidden';
   alertsList.setAttribute('data-testid', 'pending-alerts-list');
-  memoCard.append(mLabel, feedBody, alertsList);
+  memoCard.append(mLabel, feedBody, tutorialBar, alertsList);
 
   // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
   const cluster = document.createElement('div');
@@ -300,6 +325,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   let lastMemoKey = '';
   let lastAlertsCount = 0;
+  let lastExpandTeamChat = false;
+  let lastTutorialStep = '';
   let lastMenuKey = '';
   const alertNodeCache = new Map();
 
@@ -318,8 +345,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     return b;
   }
 
-  function renderMenu({ open, darkTheme, muted, autoResume, reduceMotion }) {
-    const key = `${open}|${darkTheme}|${muted}|${autoResume}|${reduceMotion}`;
+  function renderMenu({ open, darkTheme, muted, autoResume, reduceMotion, tutorialEnabled = true }) {
+    const key = `${open}|${darkTheme}|${muted}|${autoResume}|${reduceMotion}|${tutorialEnabled}`;
     if (key === lastMenuKey) return;
     lastMenuKey = key;
 
@@ -332,7 +359,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       { label: 'Dark Slate Theme', state: darkTheme ? 'ON' : 'OFF', on: darkTheme, testId: 'menu-theme', action: callbacks.onToggleTheme },
       { label: 'Audio Chimes', state: muted ? 'OFF' : 'ON', on: !muted, testId: 'menu-audio', action: callbacks.onToggleAudio },
       { label: 'Auto-Resume Incidents', state: autoResume ? 'ON' : 'OFF', on: autoResume, testId: 'menu-autoresume', action: callbacks.onToggleAutoResume },
-      { label: 'Reduce Motion', state: reduceMotion ? 'ON' : 'OFF', on: reduceMotion, testId: 'menu-motion', action: callbacks.onToggleReduceMotion }
+      { label: 'Reduce Motion', state: reduceMotion ? 'ON' : 'OFF', on: reduceMotion, testId: 'menu-motion', action: callbacks.onToggleReduceMotion },
+      { label: 'CEO Tutorial Tips', state: tutorialEnabled ? 'ON' : 'OFF', on: Boolean(tutorialEnabled), testId: 'menu-tutorial', action: callbacks.onToggleTutorial }
     ];
     for (const it of items) {
       const btn = document.createElement('button');
@@ -396,6 +424,18 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   function update(state, previewInfo = null, speedOpts = null) {
     if (!state) return;
+    const expandTeamChat = Boolean(speedOpts?.expandTeamChat);
+    sidebarEl.classList.toggle('is-chat-expanded', expandTeamChat);
+
+    const tutorialPrompt = speedOpts?.tutorialPrompt || null;
+    if (tutorialPrompt) {
+      tutorialBar.classList.remove('hidden');
+      tutorialNextBtn.textContent = tutorialPrompt.primaryLabel;
+      tutorialSkipBtn.classList.toggle('hidden', Boolean(tutorialPrompt.isLast));
+    } else {
+      tutorialBar.classList.add('hidden');
+    }
+
     const t = state.treasury;
     const mData = months[state.month - 1];
     eyebrow.textContent = `AI Pets Co. · Q${state.quarter} FY26 Report`;
@@ -584,9 +624,14 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       ? speedOpts.chatFeed
       : (state.memoLog || []).slice().reverse();
     const visibleChats = chats.slice(-30);
-    const memoKey = visibleChats.map((m) => `${m.id || m.text}`).join('|');
+    const memoKey = visibleChats.map((m) => `${m.id || m.text}:${m.isTutorial || m.senderKind === 'ceo' ? 1 : 0}:${m.badge || ''}`).join('|');
     const alertsCountChanged = alerts.length !== lastAlertsCount;
+    const expandChanged = expandTeamChat !== lastExpandTeamChat;
+    const tutorialStepKey = tutorialPrompt?.step === undefined || tutorialPrompt?.step === null ? '' : String(tutorialPrompt.step);
+    const tutorialStepChanged = tutorialStepKey !== lastTutorialStep;
     lastAlertsCount = alerts.length;
+    lastExpandTeamChat = expandTeamChat;
+    lastTutorialStep = tutorialStepKey;
     if (memoKey !== lastMemoKey) {
       lastMemoKey = memoKey;
       memoList.textContent = '';
@@ -597,36 +642,42 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
         memoList.appendChild(empty);
       } else {
         for (const item of visibleChats) {
-          const isAlertNotice = Boolean(item.isAlertNotice || item.senderKind === 'alert');
-          const senderKind = item.senderKind || (isAlertNotice ? 'alert' : 'exec');
-          const sender = String(item.sender || (isAlertNotice ? 'ALERT' : 'Ops'));
-          const isBark = Boolean(item.isBark || item.tone === 'bark');
-          const toneCls = isAlertNotice
-            ? ' is-alert-notice'
-            : isBark
-              ? ' is-bark'
-              : item.tone === 'good'
-                ? ' is-good'
-                : item.tone === 'warn'
-                  ? ' is-warn'
-                  : item.tone === 'bad'
-                    ? ' is-bad'
-                    : '';
+          const isTutorial = Boolean(item.isTutorial || item.senderKind === 'ceo');
+          const isAlertNotice = !isTutorial && Boolean(item.isAlertNotice || item.senderKind === 'alert');
+          const senderKind = isTutorial ? 'ceo' : (item.senderKind || (isAlertNotice ? 'alert' : 'exec'));
+          const sender = String(item.sender || (isTutorial ? 'CEO' : (isAlertNotice ? 'ALERT' : 'Ops')));
+          const isBark = !isTutorial && Boolean(item.isBark || item.tone === 'bark');
+          const toneCls = isTutorial
+            ? ' is-tutorial'
+            : isAlertNotice
+              ? ' is-alert-notice'
+              : isBark
+                ? ' is-bark'
+                : item.tone === 'good'
+                  ? ' is-good'
+                  : item.tone === 'warn'
+                    ? ' is-warn'
+                    : item.tone === 'bad'
+                      ? ' is-bad'
+                      : '';
 
           const row = document.createElement('div');
           row.className = `chat-row${toneCls}`;
+          if (isTutorial) row.setAttribute('data-testid', 'chat-tutorial-msg');
 
-          const avKindCls = senderKind === 'human'
-            ? 'is-human'
-            : senderKind === 'agent'
-              ? 'is-agent'
-              : isAlertNotice
-                ? 'is-alert'
-                : 'is-exec';
+          const avKindCls = isTutorial
+            ? 'is-ceo'
+            : senderKind === 'human'
+              ? 'is-human'
+              : senderKind === 'agent'
+                ? 'is-agent'
+                : isAlertNotice
+                  ? 'is-alert'
+                  : 'is-exec';
           const avatar = document.createElement('span');
           avatar.className = `chat-avatar ${avKindCls}`;
           avatar.setAttribute('aria-hidden', 'true');
-          avatar.textContent = formatChatInitials(sender, senderKind, isAlertNotice);
+          avatar.textContent = isTutorial ? '★' : formatChatInitials(sender, senderKind, isAlertNotice);
 
           const body = document.createElement('div');
           body.className = 'chat-body';
@@ -639,7 +690,17 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
           const monthEl = document.createElement('span');
           monthEl.className = 'chat-month tabular';
           monthEl.textContent = `M${item.month || state.month}`;
-          head.append(senderEl, monthEl);
+          if (isTutorial) {
+            const senderWrap = document.createElement('span');
+            senderWrap.className = 'chat-sender-wrap';
+            const badgeEl = document.createElement('span');
+            badgeEl.className = 'chat-tutorial-badge';
+            badgeEl.textContent = String(item.badge || 'TIP');
+            senderWrap.append(senderEl, badgeEl);
+            head.append(senderWrap, monthEl);
+          } else {
+            head.append(senderEl, monthEl);
+          }
 
           const textEl = document.createElement('div');
           textEl.className = 'chat-text';
@@ -651,7 +712,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
         }
       }
       feedBody.scrollTop = feedBody.scrollHeight;
-    } else if (alertsCountChanged && visibleChats.length > 0) {
+    } else if ((alertsCountChanged || expandChanged || tutorialStepChanged) && visibleChats.length > 0) {
       feedBody.scrollTop = feedBody.scrollHeight;
     }
 

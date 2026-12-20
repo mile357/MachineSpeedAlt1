@@ -69,6 +69,19 @@ import {
 } from '../public/src/engine/incidents.js';
 import { LocalLeaderboardStore } from '../public/src/services/leaderboard.js';
 import { AUDIO_EVENTS, AudioEngine } from '../public/src/services/audio.js';
+import {
+  KICKOFF_TUTORIAL_BEATS,
+  createTutorialState,
+  resetTutorialForRun,
+  startKickoffTutorial,
+  advanceKickoffTutorial,
+  skipKickoffTutorial,
+  replayKickoffTutorial,
+  getKickoffPromptState,
+  getAlertCoaching,
+  getQuarterlyReviewCoaching,
+} from '../public/src/ui/tutorial.js';
+import { resolveActiveCue } from '../public/src/ui/onboarding.js';
 
 async function loadData() {
   const [fiscalCalendar, upgrades, incidents, initiatives, agents, candidates] = await Promise.all([
@@ -447,7 +460,8 @@ describe('services: leaderboard & audio', () => {
       setItem: (k, v) => mem.set(k, v),
     };
     const audio = new AudioEngine({ storage });
-    assert.equal(AUDIO_EVENTS.length, 10);
+    assert.equal(AUDIO_EVENTS.length, 11);
+    assert.ok(AUDIO_EVENTS.includes('tutorial'));
     audio.setMuted(true);
     assert.equal(audio.isMuted(), true);
     assert.equal(audio.playChime('select'), false);
@@ -2230,5 +2244,222 @@ describe('team chat: action & movement chat memos', () => {
     // Final uniqueness check across the full memoLog
     const allIds = s.memoLog.map((m) => m.id);
     assert.equal(new Set(allIds).size, allIds.length, 'All memoLog entries must have unique ids');
+  });
+});
+
+describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
+  test('AUDIO_EVENTS includes tutorial chime', () => {
+    assert.ok(AUDIO_EVENTS.includes('tutorial'), 'AUDIO_EVENTS must include "tutorial"');
+  });
+
+  test('OPEN_ALERT honors resumeSpeed when paused and falls back to 1 when omitted', () => {
+    // Case 1: Paused with explicit resumeSpeed: 2 -> resumes at 2x
+    let s2 = createGame(DATA, { seed: 8101, startPhase: 'kickoff' });
+    s2.plannedIncidentMonths = [{ quarter: 1, month: 1, triggerProgress: 0.1, triggered: false }];
+    s2 = dispatch(s2, { type: 'START_QUARTER', speed: 2 }).state;
+    s2 = step(s2, 6).state;
+    assert.equal(s2.pendingAlerts.length, 1);
+    s2 = dispatch(s2, { type: 'SET_SPEED', speed: 0 }).state;
+    assert.equal(s2.speed, 0);
+
+    const open2 = dispatch(s2, { type: 'OPEN_ALERT', alertId: s2.pendingAlerts[0].id, resumeSpeed: 2 });
+    s2 = open2.state;
+    assert.equal(s2.phase, 'incident_call');
+    assert.equal(s2.preIncidentSpeed, 2, 'resumeSpeed: 2 must preserve preIncidentSpeed === 2 while paused');
+    const opt2 = s2.activeIncident.options.find((o) => !o.isBlue);
+    s2 = dispatch(s2, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt2.id }).state;
+    assert.equal(s2.phase, 'running');
+    assert.equal(s2.speed, 2, 'Must resume at 2x after CHOOSE_INCIDENT_OPTION');
+
+    // Case 2: Paused without resumeSpeed -> falls back to 1x
+    let s1 = createGame(DATA, { seed: 8102, startPhase: 'kickoff' });
+    s1.plannedIncidentMonths = [{ quarter: 1, month: 1, triggerProgress: 0.1, triggered: false }];
+    s1 = dispatch(s1, { type: 'START_QUARTER', speed: 2 }).state;
+    s1 = step(s1, 6).state;
+    assert.equal(s1.pendingAlerts.length, 1);
+    s1 = dispatch(s1, { type: 'SET_SPEED', speed: 0 }).state;
+    assert.equal(s1.speed, 0);
+
+    const open1 = dispatch(s1, { type: 'OPEN_ALERT', alertId: s1.pendingAlerts[0].id });
+    s1 = open1.state;
+    assert.equal(s1.phase, 'incident_call');
+    assert.equal(s1.preIncidentSpeed, 1, 'Without resumeSpeed while paused, preIncidentSpeed must fall back to 1');
+    const opt1 = s1.activeIncident.options.find((o) => !o.isBlue);
+    s1 = dispatch(s1, { type: 'CHOOSE_INCIDENT_OPTION', optionId: opt1.id }).state;
+    assert.equal(s1.phase, 'running');
+    assert.equal(s1.speed, 1, 'Must resume at 1x fallback');
+  });
+
+  test('Kickoff 4-beat progression, skip, and replay state transitions', () => {
+    assert.equal(KICKOFF_TUTORIAL_BEATS.length, 4);
+    const tut = createTutorialState({ enabled: true });
+
+    const first = startKickoffTutorial(tut);
+    assert.ok(first && first.isTutorial && first.senderKind === 'ceo' && first.tone === 'tutorial');
+    assert.equal(first.badge, '1/4');
+    assert.equal(tut.kickoffExpanded, true);
+    assert.equal(tut.kickoffDone, false);
+
+    let prompt = getKickoffPromptState(tut, 'kickoff');
+    assert.ok(prompt && prompt.step === 1 && prompt.total === 4 && prompt.isLast === false);
+    assert.equal(getKickoffPromptState(tut, 'running'), null);
+
+    // 3 advances reach beat 4 (isLast: true)
+    const adv2 = advanceKickoffTutorial(tut);
+    assert.equal(adv2.done, false);
+    assert.equal(adv2.message.badge, '2/4');
+
+    const adv3 = advanceKickoffTutorial(tut);
+    assert.equal(adv3.done, false);
+    assert.equal(adv3.message.badge, '3/4');
+
+    const adv4 = advanceKickoffTutorial(tut);
+    assert.equal(adv4.done, false);
+    assert.equal(adv4.message.badge, '4/4');
+
+    prompt = getKickoffPromptState(tut, 'kickoff');
+    assert.ok(prompt && prompt.step === 4 && prompt.total === 4 && prompt.isLast === true);
+
+    // 4th advance marks kickoffDone: true while keeping kickoffExpanded: true
+    const finalAdv = advanceKickoffTutorial(tut);
+    assert.equal(finalAdv.done, true);
+    assert.equal(finalAdv.message, null);
+    assert.equal(tut.kickoffDone, true);
+    assert.equal(tut.kickoffExpanded, true);
+    assert.equal(getKickoffPromptState(tut, 'kickoff'), null);
+
+    // Skip collapses expanded Team Chat
+    skipKickoffTutorial(tut);
+    assert.equal(tut.kickoffDone, true);
+    assert.equal(tut.kickoffExpanded, false);
+
+    // Replay re-enables and restarts from beat 0
+    tut.enabled = false;
+    const replayed = replayKickoffTutorial(tut);
+    assert.equal(tut.enabled, true);
+    assert.equal(tut.kickoffIndex, 0);
+    assert.equal(tut.kickoffDone, false);
+    assert.equal(tut.kickoffExpanded, true);
+    assert.ok(replayed && replayed.badge === '1/4' && replayed.isTutorial);
+  });
+
+  test('mid-run coaching deduplicates first incident, first poaching, and quarterly reminders', () => {
+    const tut = createTutorialState({ enabled: true });
+
+    // First standard incident
+    const inc1 = getAlertCoaching(tut, { kind: 'incident', title: 'Ransomware Drill' });
+    assert.ok(inc1 && inc1.shouldPause === true && inc1.reason === 'first_incident');
+    assert.equal(inc1.message.isTutorial, true);
+    assert.equal(inc1.message.badge, 'ALERT TIP');
+    assert.equal(tut.autoPauseReason, 'first_incident');
+    assert.equal(getAlertCoaching(tut, { kind: 'incident', title: 'Second Incident' }), null);
+
+    // First poaching alert
+    const poach1 = getAlertCoaching(tut, { kind: 'poaching', title: 'Poaching Alert: Alice' });
+    assert.ok(poach1 && poach1.shouldPause === true && poach1.reason === 'first_poaching');
+    assert.equal(poach1.message.isTutorial, true);
+    assert.equal(poach1.message.badge, 'POACHING TIP');
+    assert.equal(tut.autoPauseReason, 'first_poaching');
+    assert.equal(getAlertCoaching(tut, { kind: 'poaching', title: 'Poaching Alert: Marcus' }), null);
+
+    // Quarterly review coaching: full tip for Q2, dedupe Q2, short reminders for Q3 and Q4
+    const q2 = getQuarterlyReviewCoaching(tut, 2);
+    assert.ok(q2 && q2.isTutorial && q2.badge === 'UPGRADE TIP');
+    assert.ok(q2.text.includes('Q2'));
+    assert.equal(getQuarterlyReviewCoaching(tut, 2), null);
+
+    const q3 = getQuarterlyReviewCoaching(tut, 3);
+    assert.ok(q3 && q3.isTutorial && q3.badge === 'Q3 TIP');
+    assert.ok(q3.text.length < q2.text.length, 'Q3 reminder should be shorter than first review tip');
+
+    const q4 = getQuarterlyReviewCoaching(tut, 4);
+    assert.ok(q4 && q4.isTutorial && q4.badge === 'Q4 TIP');
+    assert.ok(q4.text.length < q2.text.length, 'Q4 reminder should be shorter than first review tip');
+  });
+
+  test('enabled: false gates tutorial & onboarding cues; resetTutorialForRun preserves enabled', () => {
+    const tut = createTutorialState({ enabled: false });
+    assert.equal(startKickoffTutorial(tut), null);
+    assert.equal(tut.kickoffDone, true);
+    assert.equal(tut.kickoffExpanded, false);
+    assert.equal(getKickoffPromptState(tut, 'kickoff'), null);
+    assert.equal(getAlertCoaching(tut, { kind: 'incident', title: 'Test' }), null);
+    assert.equal(getAlertCoaching(tut, { kind: 'poaching', title: 'Test' }), null);
+    assert.equal(getQuarterlyReviewCoaching(tut, 2), null);
+
+    // Onboarding cue gating when tutorialEnabled: false
+    const s = createGame(DATA, { seed: 8103, skipTitle: true });
+    s.departments.sec.activeEvent = {
+      id: 'evt_cue',
+      incidentId: 'inc_cue',
+      title: 'Test Alert',
+      room: 'sec',
+      workRemaining: 20,
+      workTotal: 20,
+      currentSpeed: 1,
+      drainPerMonth: { securityPosture: -6 },
+      resolutionMemo: 'Cleared',
+    };
+    s.onboardingFlags.firstMove = false;
+    assert.ok(resolveActiveCue(s, { tutorialEnabled: true }), 'Cue should resolve when tutorialEnabled is true');
+    assert.equal(resolveActiveCue(s, { tutorialEnabled: false }), null, 'Cue must be suppressed when tutorialEnabled is false');
+
+    // resetTutorialForRun resets progress while preserving enabled flag
+    tut.seenFirstIncident = true;
+    tut.seenFirstPoaching = true;
+    tut.seenFirstReview = true;
+    tut.lastReviewQuarterCoached = 3;
+    tut.autoPauseReason = 'first_incident';
+    tut.kickoffDone = true;
+    resetTutorialForRun(tut);
+    assert.equal(tut.enabled, false, 'resetTutorialForRun must preserve enabled: false');
+    assert.equal(tut.kickoffIndex, -1);
+    assert.equal(tut.kickoffDone, false);
+    assert.equal(tut.kickoffExpanded, false);
+    assert.equal(tut.seenFirstIncident, false);
+    assert.equal(tut.seenFirstPoaching, false);
+    assert.equal(tut.seenFirstReview, false);
+    assert.equal(tut.lastReviewQuarterCoached, 0);
+    assert.equal(tut.autoPauseReason, null);
+  });
+
+  test('multi-room incident resolution posts incident-wide resolutionMemo only once (on final room)', () => {
+    let s = createGame(DATA, { seed: 8104, skipTitle: true });
+    // Starter Alice is in sec, Marcus is in infra; place matching multi-room activeEvents from the same incident
+    const sharedMemo = 'Zero-Trust shut the spoof down across both teams.';
+    s.departments.sec.activeEvent = {
+      id: 'evt_multi_sec',
+      incidentId: 'inc_multi_test',
+      title: 'Audit Forwarding Rules',
+      room: 'sec',
+      workRemaining: 2,
+      workTotal: 2,
+      currentSpeed: 1,
+      drainPerMonth: { securityPosture: -4 },
+      resolutionMemo: sharedMemo,
+    };
+    s.departments.infra.activeEvent = {
+      id: 'evt_multi_infra',
+      incidentId: 'inc_multi_test',
+      title: 'Rotate Gateway Tokens',
+      room: 'infra',
+      workRemaining: 4,
+      workTotal: 4,
+      currentSpeed: 1,
+      drainPerMonth: { systemUptime: -4 },
+      resolutionMemo: sharedMemo,
+    };
+
+    const res = step(s, 10);
+    s = res.state;
+
+    const cleared = res.events.filter((e) => e.type === 'EVENT_CLEARED');
+    assert.equal(cleared.length, 2, 'Both affected rooms should clear');
+
+    const sharedMatches = s.memoLog.filter((m) => m.text === sharedMemo);
+    assert.equal(sharedMatches.length, 1, 'Incident-wide resolutionMemo must be posted exactly once');
+
+    const firstRoomMemo = s.memoLog.find((m) => m.text.includes('Cleared "Audit Forwarding Rules"'));
+    assert.ok(firstRoomMemo, 'Earlier-finishing room must post a distinct room-specific completion line');
   });
 });

@@ -3,8 +3,8 @@
  * Shows AT MOST ONE playful, self-retiring speech-bubble cue inside the office during live play.
  */
 
-export function resolveActiveCue(state) {
-  if (!state) return null;
+export function resolveActiveCue(state, options = {}) {
+  if (!state || (options && options.tutorialEnabled === false)) return null;
   const flags = state.onboardingFlags || {};
 
   if (

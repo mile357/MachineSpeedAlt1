@@ -9,6 +9,17 @@ import { createQuarterlyReport, formatMoney } from './ui/topStrip.js';
 import { createOfficeFloorplan, renderUnitAvatarSvg, getUnitSkill } from './ui/floorplan.js';
 import { createOverlays } from './ui/overlays.js';
 import { resolveActiveCue } from './ui/onboarding.js';
+import {
+  createTutorialState,
+  resetTutorialForRun,
+  startKickoffTutorial,
+  advanceKickoffTutorial,
+  skipKickoffTutorial,
+  replayKickoffTutorial,
+  getKickoffPromptState,
+  getAlertCoaching,
+  getQuarterlyReviewCoaching
+} from './ui/tutorial.js';
 
 const THEME_KEY = 'machine_speed_theme_v1';
 const MOTION_KEY = 'machine_speed_reduce_motion_v1';
@@ -85,8 +96,8 @@ async function boot() {
     hoveredRoomId: null,
     activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
     techTreeRoom: null,
-    kickoffIntroOpen: true,
     quarterlySlideOpen: false,
+    tutorial: createTutorialState({ enabled: true }),
     lastRunSpeed: 1,
     quarterTransition: null,   // null | { stage: 'banner'|'gathering'|'ready', elapsed: 0, quarter, isVictory, missed }
     menuOpen: false,
@@ -100,7 +111,15 @@ async function boot() {
   let lastProfileKey = '';
   let lastBannerKey = '';
   let memoTimer = null;
+  let tutorialChimeTimer = null;
   let lastFrameMs = performance.now();
+
+  function clearTutorialChimeTimer() {
+    if (tutorialChimeTimer) {
+      clearTimeout(tutorialChimeTimer);
+      tutorialChimeTimer = null;
+    }
+  }
   let lastActivityMs = performance.now();
   let submittedRunId = null;
 
@@ -118,6 +137,15 @@ async function boot() {
     }
   }
 
+  function isInitialWelcomeMemo(entry) {
+    return Boolean(
+      entry &&
+      entry.id === 'memo_0_1' &&
+      entry.sender === 'CEO' &&
+      entry.senderKind === 'exec'
+    );
+  }
+
   function syncEngineMemosToChat() {
     const ordered = (state.memoLog || []).slice().reverse();
     let added = false;
@@ -125,6 +153,7 @@ async function boot() {
       const key = entry.id || `${entry.month ?? state.month}:${entry.text}`;
       if (seenMemoIds.has(key)) continue;
       seenMemoIds.add(key);
+      if (ui.tutorial.enabled && isInitialWelcomeMemo(entry)) continue;
       chatFeed.push({
         id: key,
         month: entry.month ?? state.month,
@@ -167,6 +196,34 @@ async function boot() {
     idleChatSec = 0;
   }
 
+  function pushTutorialChat(msg, { delayChimeMs = 0 } = {}) {
+    if (!msg) return;
+    uiChatSeq += 1;
+    chatFeed.push({
+      id: `uichat_${uiChatSeq}`,
+      month: state.month,
+      sender: msg.sender || 'CEO',
+      senderKind: 'ceo',
+      text: msg.text,
+      tone: 'tutorial',
+      badge: msg.badge || 'TIP',
+      isAlertNotice: false,
+      isBark: false,
+      isTutorial: true
+    });
+    trimChatFeed();
+    idleChatSec = 0;
+    if (delayChimeMs > 0) {
+      clearTutorialChimeTimer();
+      tutorialChimeTimer = setTimeout(() => {
+        tutorialChimeTimer = null;
+        audio.playChime('tutorial');
+      }, delayChimeMs);
+    } else {
+      audio.playChime('tutorial');
+    }
+  }
+
   function pickActiveSpeaker(voice) {
     if (voice === 'human') {
       const humans = state.staff.filter((u) => u.kind !== 'agent');
@@ -205,10 +262,14 @@ async function boot() {
 
   function updateReportSidebar() {
     const speedLocked = isSpeedControlLocked();
+    const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
+    const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
     report.update(state, buildPreviewInfo(), {
       speedLocked,
       canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
-      chatFeed
+      chatFeed,
+      expandTeamChat,
+      tutorialPrompt
     });
   }
 
@@ -306,7 +367,6 @@ async function boot() {
       || isQuarterBlocking()
       || ui.showSeedModal
       || ui.showScoresModal
-      || (state.phase === 'kickoff' && ui.kickoffIntroOpen)
       || (state.phase === 'quarterly_review' && ui.quarterlySlideOpen)
     );
   }
@@ -318,7 +378,6 @@ async function boot() {
     ui.selectedStaffId = null;
     ui.hoveredStaffId = null;
     ui.hoveredRoomId = null;
-    ui.kickoffIntroOpen = false;
     ui.quarterlySlideOpen = false;
     sendAction({ type: 'START_QUARTER', speed: cleanSpeed });
   }
@@ -408,10 +467,11 @@ async function boot() {
     ui.selectedStaffId = null;
     ui.hoveredStaffId = null;
     ui.hoveredRoomId = null;
-    ui.kickoffIntroOpen = true;
     ui.quarterlySlideOpen = false;
     ui.lastRunSpeed = 1;
     ui.quarterTransition = null;
+    clearTutorialChimeTimer();
+    resetTutorialForRun(ui.tutorial);
     submittedRunId = null;
     requestWakeLock();
     let res = dispatch(state, { type: 'RESTART', seed: cleanSeed });
@@ -421,13 +481,13 @@ async function boot() {
     res = dispatch(state, { type: 'START_GAME' });
     state = res.state;
     syncEngineMemosToChat();
-    handleEvents(res.events);
     pushUiChat({
       sender: 'Ops',
       senderKind: 'exec',
       text: `Loaded custom Seed #${cleanSeed}!`,
       tone: 'info'
     });
+    handleEvents(res.events);
     showToast(`Seed #${cleanSeed} loaded — FY26 Kickoff!`);
     renderAll();
   }
@@ -471,13 +531,18 @@ async function boot() {
       else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
 
       if (ev.type === 'KICKOFF_STARTED') {
-        ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
         ui.quarterTransition = null;
         ui.selectedStaffId = null;
         ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
+        resetTutorialForRun(ui.tutorial);
+        if (ui.tutorial.enabled) {
+          chatFeed = chatFeed.filter((m) => !isInitialWelcomeMemo(m));
+        }
+        const firstBeat = startKickoffTutorial(ui.tutorial);
+        if (firstBeat) pushTutorialChat(firstBeat);
       }
       if (ev.type === 'QUARTERLY_REVIEW_STARTED') {
         ui.quarterlySlideOpen = false;
@@ -495,6 +560,20 @@ async function boot() {
       }
       if (ev.type === 'QUARTER_STARTED') {
         ui.quarterTransition = null;
+        ui.tutorial.kickoffDone = true;
+        ui.tutorial.kickoffExpanded = false;
+        ui.tutorial.autoPauseReason = null;
+      }
+      if (ev.type === 'ALERT_ADDED') {
+        const coaching = getAlertCoaching(ui.tutorial, ev);
+        if (coaching) {
+          if (coaching.shouldPause && state.phase === 'running' && state.speed > 0) {
+            ui.lastRunSpeed = state.speed === 2 ? 2 : 1;
+            const pauseRes = dispatch(state, { type: 'SET_SPEED', speed: 0 });
+            state = pauseRes.state;
+          }
+          pushTutorialChat(coaching.message, { delayChimeMs: 360 });
+        }
       }
       if (ev.type === 'ALERT_OPENED') {
         ui.selectedStaffId = null;
@@ -566,7 +645,10 @@ async function boot() {
           return;
         }
         if (state.phase === 'running') {
-          if (speed > 0) ui.lastRunSpeed = speed === 2 ? 2 : 1;
+          if (speed > 0) {
+            ui.lastRunSpeed = speed === 2 ? 2 : 1;
+            ui.tutorial.autoPauseReason = null;
+          }
           sendAction({ type: 'SET_SPEED', speed });
         }
       },
@@ -577,8 +659,39 @@ async function boot() {
         ui.selectedStaffId = null;
         ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
+        ui.tutorial.autoPauseReason = null;
         closeModals();
-        sendAction({ type: 'OPEN_ALERT', alertId });
+        sendAction({ type: 'OPEN_ALERT', alertId, resumeSpeed: ui.lastRunSpeed || 1 });
+      },
+      onTutorialNext() {
+        lastActivityMs = performance.now();
+        const res = advanceKickoffTutorial(ui.tutorial);
+        if (res.message) pushTutorialChat(res.message);
+        else audio.playChime('select');
+        renderAll();
+      },
+      onTutorialSkip() {
+        lastActivityMs = performance.now();
+        skipKickoffTutorial(ui.tutorial);
+        audio.playChime('select');
+        renderAll();
+      },
+      onToggleTutorial() {
+        lastActivityMs = performance.now();
+        ui.tutorial.enabled = !ui.tutorial.enabled;
+        if (!ui.tutorial.enabled) {
+          ui.tutorial.kickoffDone = true;
+          ui.tutorial.kickoffExpanded = false;
+          ui.tutorial.autoPauseReason = null;
+        }
+        audio.playChime('select');
+        pushUiChat({
+          sender: 'Ops',
+          senderKind: 'exec',
+          text: ui.tutorial.enabled ? 'CEO tutorial tips are now ON.' : 'CEO tutorial tips are now OFF.',
+          tone: 'info'
+        });
+        renderAll();
       },
       onToggleMenu() {
         ui.menuOpen = !ui.menuOpen;
@@ -650,10 +763,11 @@ async function boot() {
         ui.selectedStaffId = null;
         ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
-        ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
+        clearTutorialChimeTimer();
+        resetTutorialForRun(ui.tutorial);
         submittedRunId = null;
         lastActivityMs = performance.now();
         const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
@@ -693,9 +807,7 @@ async function boot() {
             audio.playChime('select');
             renderAll();
           } else if (state.phase === 'kickoff') {
-            ui.kickoffIntroOpen = true;
-            audio.playChime('select');
-            renderAll();
+            showToast('Conference Room · Board Reviews happen at the end of Q1, Q2, and Q3');
           } else {
             showToast(`Conference Room · Next Board Review & Upgrade Pick at end of Q${Math.min(3, state.quarter)}`);
           }
@@ -746,7 +858,7 @@ async function boot() {
           hoveredStaffId: ui.hoveredStaffId,
           selectedPreview: null,
           hoveredRoomId: ui.hoveredRoomId,
-          activeCue: resolveActiveCue(state),
+          activeCue: resolveActiveCue(state, { tutorialEnabled: ui.tutorial.enabled }),
           wantGather: computeWantGather(),
           darkTheme: ui.darkTheme,
           reduceMotion: ui.reduceMotion,
@@ -822,20 +934,25 @@ async function boot() {
         requestWakeLock();
         sendAction({ type: 'START_GAME' });
       },
-      onCloseKickoffIntro() {
-        ui.kickoffIntroOpen = false;
+      onToggleTutorialCheckbox(checked) {
+        ui.tutorial.enabled = Boolean(checked);
+        if (state.phase === 'title') {
+          resetChatStream();
+        }
         audio.playChime('select');
         renderAll();
       },
-      onOpenKickoffIntro() {
+      onReplayKickoffTutorial() {
         closeModals();
-        ui.kickoffIntroOpen = true;
-        audio.playChime('select');
+        const msg = replayKickoffTutorial(ui.tutorial);
+        if (msg) pushTutorialChat(msg);
         renderAll();
       },
       onCloseQuarterlySlide() {
         ui.quarterlySlideOpen = false;
         audio.playChime('select');
+        const qMsg = getQuarterlyReviewCoaching(ui.tutorial, state.quarter);
+        if (qMsg) pushTutorialChat(qMsg, { delayChimeMs: 120 });
         renderAll();
       },
       onOpenQuarterlySlide() {
@@ -904,10 +1021,11 @@ async function boot() {
         ui.selectedStaffId = null;
         ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
-        ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
+        clearTutorialChimeTimer();
+        resetTutorialForRun(ui.tutorial);
         submittedRunId = null;
         lastActivityMs = performance.now();
         const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
@@ -1219,7 +1337,8 @@ async function boot() {
       darkTheme: ui.darkTheme,
       muted: audio.isMuted(),
       autoResume: Boolean(state.settings?.autoResumeIncidents),
-      reduceMotion: ui.reduceMotion
+      reduceMotion: ui.reduceMotion,
+      tutorialEnabled: ui.tutorial.enabled
     });
   }
 
@@ -1250,17 +1369,21 @@ async function boot() {
     const selectedPreview = ui.selectedStaffId
       ? getPreview(state, { type: 'SELECT_STAFF', staffId: ui.selectedStaffId })
       : null;
-    const activeCue = resolveActiveCue(state);
+    const activeCue = resolveActiveCue(state, { tutorialEnabled: ui.tutorial.enabled });
     const wantGather = computeWantGather();
     const blockingQuarter = isQuarterBlocking();
     const victoryReportReady = !ui.quarterTransition || !ui.quarterTransition.isVictory || ui.quarterTransition.stage === 'ready';
 
     const speedLocked = isSpeedControlLocked();
+    const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
+    const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
     updateOfficeTip();
     report.update(state, buildPreviewInfo(), {
       speedLocked,
       canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
-      chatFeed
+      chatFeed,
+      expandTeamChat,
+      tutorialPrompt
     });
     renderMenu();
     renderQuarterBanner();
@@ -1281,8 +1404,9 @@ async function boot() {
       state,
       activeModal: ui.activeModal,
       techTreeRoom: ui.techTreeRoom,
-      kickoffIntroOpen: ui.kickoffIntroOpen,
       quarterlySlideOpen: ui.quarterlySlideOpen,
+      tutorialEnabled: ui.tutorial.enabled,
+      tutorialAutoPause: ui.tutorial.autoPauseReason,
       victoryReportReady,
       hidePlanningBar: blockingQuarter,
       showScoresModal: ui.showScoresModal,
@@ -1323,6 +1447,7 @@ async function boot() {
           ui.lastRunSpeed = state.speed === 2 ? 2 : 1;
           sendAction({ type: 'SET_SPEED', speed: 0 });
         } else {
+          ui.tutorial.autoPauseReason = null;
           sendAction({ type: 'SET_SPEED', speed: ui.lastRunSpeed || 1 });
         }
       } else if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
@@ -1335,6 +1460,7 @@ async function boot() {
         const spd = e.key === '2' ? 2 : 1;
         if (state.phase === 'running') {
           ui.lastRunSpeed = spd;
+          ui.tutorial.autoPauseReason = null;
           sendAction({ type: 'SET_SPEED', speed: spd });
         } else if (state.phase === 'kickoff' || state.phase === 'quarterly_review') {
           startQuarterWithSpeed(spd);
@@ -1395,10 +1521,11 @@ async function boot() {
         ui.selectedStaffId = null;
         ui.hoveredStaffId = null;
         ui.hoveredRoomId = null;
-        ui.kickoffIntroOpen = true;
         ui.quarterlySlideOpen = false;
+        ui.tutorial = createTutorialState({ enabled: true });
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
+        clearTutorialChimeTimer();
         submittedRunId = null;
         state = createGame(data, { seed: nextSeed() });
         resetChatStream();
@@ -1412,7 +1539,8 @@ async function boot() {
   window.addEventListener('resize', () => renderAll());
 
   window.__MACHINE_SPEED__ = {
-    getState: () => state
+    getState: () => state,
+    getTutorialState: () => ({ ...ui.tutorial })
   };
 
   resetChatStream();

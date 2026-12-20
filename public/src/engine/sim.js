@@ -1449,7 +1449,7 @@ export function dispatch(state, action) {
     }
 
     case 'OPEN_ALERT': {
-      const res = openAlert(next, action.alertId);
+      const res = openAlert(next, action.alertId, action.resumeSpeed);
       if (!res.ok) {
         return reject(res.code, res.reason);
       }

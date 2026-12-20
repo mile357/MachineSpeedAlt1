@@ -22,6 +22,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "public" / "src" / "data"
 ENGINE_DIR = ROOT / "public" / "src" / "engine"
+TUTORIAL_JS = ROOT / "public" / "src" / "ui" / "tutorial.js"
 ASSETS_DIR = ROOT / "public" / "assets"
 INDEX_HTML = ROOT / "public" / "index.html"
 TOKENS_CSS = ROOT / "public" / "styles" / "tokens.css"
@@ -481,6 +482,20 @@ class TestEnginePurity(unittest.TestCase):
                 match,
                 f"Engine module {path.name} references forbidden DOM global: {match.group(0) if match else ''}",
             )
+
+    def test_tutorial_module_exists_and_has_zero_dom_globals(self) -> None:
+        forbidden = re.compile(
+            r"\b(window|document|localStorage|sessionStorage|navigator|AudioContext|HTMLElement)\b"
+        )
+        self.assertTrue(TUTORIAL_JS.exists(), f"Missing tutorial module: {TUTORIAL_JS}")
+        text = TUTORIAL_JS.read_text(encoding="utf-8")
+        stripped = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        stripped = re.sub(r"//.*$", "", stripped, flags=re.M)
+        match = forbidden.search(stripped)
+        self.assertIsNone(
+            match,
+            f"Tutorial module {TUTORIAL_JS.name} references forbidden DOM global: {match.group(0) if match else ''}",
+        )
 
 
 class TestSecurityAndAccessibility(unittest.TestCase):

@@ -2,8 +2,8 @@
  * Overlays Controller (overlays.js) — Gameplay Refinements Iteration 1
  * Anchored OVER the Left Living Office Stage so the right-hand Quarterly Report stays 100% visible!
  * Handles:
- *   - Title Screen
- *   - Pre-Q1 Kickoff Walkthrough Slide & Live Kickoff Planning Bar
+ *   - Title Screen (with Show Tutorial Messages toggle)
+ *   - Live Kickoff & Paused Planning Bar (with CEO Tips replay / Status Report reopen)
  *   - Quarterly Status Report Slide (tracking, profit drivers, past-quarter budget breakdown)
  *     & Live Quarterly Upgrade Planning Bar
  *   - Per-Room Master Upgrade List (with technical prerequisites & Human build-speed estimates)
@@ -57,14 +57,15 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     state,
     activeModal,
     techTreeRoom,
-    kickoffIntroOpen,
     quarterlySlideOpen,
     victoryReportReady = true,
     hidePlanningBar = false,
     showScoresModal,
     showSeedModal = false,
     leaderboardEntries,
-    personalBest
+    personalBest,
+    tutorialEnabled = true,
+    tutorialAutoPause = null
   }) {
     if (!state) return;
 
@@ -76,7 +77,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       if ((inKickoff || inReview || isManualPause) && !hidePlanningBar) {
         const queuedCount = DEPTS.filter((d) => (state.departments[d].deployments || []).length > 0).length;
         const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
-        const pKey = `${state.phase}|${state.speed}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}`;
+        const pKey = `${state.phase}|${state.speed}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}|${tutorialAutoPause || ''}`;
         planningBarEl.classList.remove('hidden');
         planningBarEl.classList.add('is-paused-banner');
         planningBarEl.classList.toggle('is-planning', inKickoff || inReview);
@@ -88,11 +89,18 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
           info.className = 'planning-bar-info';
           const badge = makeEl('span', 'planning-badge is-paused-pill', '⏸ PAUSED');
           badge.setAttribute('data-testid', 'paused-banner-badge');
-          const msgText = inKickoff
-            ? `Q1 Kickoff · Hire & pick upgrades (${queuedCount}/4 rooms) · Press ▶ 1x / 2x to start`
-            : inReview
-              ? `Q${doneQ} Review · Pick Q${state.quarter} upgrades (${queuedCount}/4 active) · Press ▶ 1x / 2x to start`
-              : 'Simulation Paused · Stage moves at doorways · Press ▶ 1x / 2x or Space to resume';
+          let msgText;
+          if (inKickoff) {
+            msgText = `Q1 Kickoff · Hire & pick upgrades (${queuedCount}/4 rooms) · Press ▶ 1x / 2x to start`;
+          } else if (inReview) {
+            msgText = `Q${doneQ} Review · Pick Q${state.quarter} upgrades (${queuedCount}/4 active) · Press ▶ 1x / 2x to start`;
+          } else if (isManualPause && tutorialAutoPause === 'first_incident') {
+            msgText = 'CEO Tip · Click the red alert in Team Chat (bottom-right) to respond';
+          } else if (isManualPause && tutorialAutoPause === 'first_poaching') {
+            msgText = 'CEO Tip · Click the poaching alert in Team Chat (bottom-right) to respond';
+          } else {
+            msgText = 'Simulation Paused · Stage moves at doorways · Press ▶ 1x / 2x or Space to resume';
+          }
           const msg = makeEl('span', 'planning-msg tabular', msgText);
           info.append(badge, msg);
           planningBarEl.appendChild(info);
@@ -104,10 +112,10 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
             const infoBtn = document.createElement('button');
             infoBtn.type = 'button';
             infoBtn.className = 'planning-sec-btn';
-            infoBtn.setAttribute('data-testid', inKickoff ? 'btn-reopen-guide' : 'btn-reopen-status');
-            infoBtn.textContent = inKickoff ? '? Quick Guide' : '📊 Status Report';
+            infoBtn.setAttribute('data-testid', inKickoff ? 'btn-replay-tutorial' : 'btn-reopen-status');
+            infoBtn.textContent = inKickoff ? '💬 CEO Tips' : '📊 Status Report';
             infoBtn.addEventListener('click', () => {
-              if (inKickoff) callbacks.onOpenKickoffIntro();
+              if (inKickoff) callbacks.onReplayKickoffTutorial?.();
               else callbacks.onOpenQuarterlySlide();
             });
 
@@ -138,7 +146,6 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     else if (activeModal === 'hr') mode = 'hr';
     else if (activeModal === 'ai_lab') mode = 'ai_lab';
     else if (activeModal === 'tech_tree' && techTreeRoom) mode = 'tech_tree';
-    else if (state.phase === 'kickoff' && kickoffIntroOpen) mode = 'kickoff_intro';
     else if (state.phase === 'quarterly_review' && quarterlySlideOpen) mode = 'quarterly_status';
 
     if (mode === 'none') {
@@ -174,7 +181,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}:${(state.kpiHistory || []).length}`;
     }
 
-    const renderKey = `${mode}|${state.seed}|${state.phase}|${victoryReportReady ? 1 : 0}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${dynamicPart}`;
+    const renderKey = `${mode}|${state.seed}|${state.phase}|${victoryReportReady ? 1 : 0}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${mode === 'title' ? (tutorialEnabled ? 1 : 0) : ''}|${dynamicPart}`;
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
 
@@ -183,8 +190,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     overlayEl.textContent = '';
 
     if (mode === 'seed') renderSeedModal();
-    else if (mode === 'title') renderTitle(state, personalBest);
-    else if (mode === 'kickoff_intro') renderKickoffIntro(state);
+    else if (mode === 'title') renderTitle(state, personalBest, tutorialEnabled);
     else if (mode === 'hr') renderHrClipboard(state);
     else if (mode === 'ai_lab') renderAiLab(state);
     else if (mode === 'tech_tree') renderRoomUpgrades(state, techTreeRoom);
@@ -215,7 +221,7 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     return hdr;
   }
 
-  function renderTitle(state, personalBest) {
+  function renderTitle(state, personalBest, tutorialEnabled) {
     const card = document.createElement('div');
     card.className = 'overlay-card is-title';
 
@@ -245,6 +251,23 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
     ctaRow.append(cta, seedBtn);
     card.appendChild(ctaRow);
 
+    const tutRow = document.createElement('div');
+    tutRow.className = 'title-tutorial-row';
+    const tutLabel = document.createElement('label');
+    tutLabel.className = 'title-tutorial-label';
+    tutLabel.setAttribute('data-testid', 'tutorial-toggle-label');
+    const tutCheckbox = document.createElement('input');
+    tutCheckbox.type = 'checkbox';
+    tutCheckbox.className = 'title-tutorial-checkbox';
+    tutCheckbox.setAttribute('data-testid', 'chk-show-tutorial');
+    tutCheckbox.checked = Boolean(tutorialEnabled);
+    tutCheckbox.addEventListener('change', () => callbacks.onToggleTutorialCheckbox?.(tutCheckbox.checked));
+    const tutSpan = document.createElement('span');
+    tutSpan.textContent = 'Show Tutorial Messages';
+    tutLabel.append(tutCheckbox, tutSpan);
+    tutRow.appendChild(tutLabel);
+    card.appendChild(tutRow);
+
     const meta = document.createElement('div');
     meta.className = 'title-meta-row tabular';
     meta.appendChild(makeEl('span', '', `7-Room Office · Seed #${state.seed}`));
@@ -253,69 +276,6 @@ export function createOverlays({ overlayEl, tacticalEl, planningBarEl, data, cal
       meta.appendChild(makeEl('span', '', `Local Best: ${formatMoney(personalBest.finalValuation)}`));
     }
     card.appendChild(meta);
-    overlayEl.appendChild(card);
-  }
-
-  // ── Pre-Q1 Kickoff Quick Walkthrough Slide ──
-  function renderKickoffIntro(state) {
-    const card = document.createElement('div');
-    card.className = 'overlay-card is-wide';
-    card.appendChild(makeModalHeader('🚀 FY26 Kickoff · 60-Second Briefing', 'is-cobalt', 'How AI Pets Co. Works', false));
-
-    const grid = document.createElement('div');
-    grid.className = 'kickoff-grid';
-
-    const steps = [
-      {
-        num: '1',
-        title: 'Hire Humans & AI Bots',
-        body: 'You start with 2 Humans — hire a 3rd in HR Office! Humans grow +0.08×/mo and build upgrades. AI Bots boost rooms (0.35–1.10×) without building upgrades, drag Security down, and drift quarterly.'
-      },
-      {
-        num: '2',
-        title: 'The 1.0× Rule & 🔥 Surges',
-        body: 'No single starter holds 1.0× alone — pair & shuffle teammates to lift weak rooms! When a room shows 🔥 Surge, its break-even jumps to 1.5×. Watch the live rate/mo on the right.'
-      },
-      {
-        num: '3',
-        title: 'Quarterly Upgrades',
-        body: 'Click each operating room during Kickoff and Quarterly Reviews to choose an upgrade. At 1.0× Human speed it finishes right before next quarter; faster pairing finishes sooner! Unfinished builds carry over.'
-      },
-      {
-        num: '4',
-        title: 'Alerts, Poaching & Burnout',
-        body: 'Watch Team Chat for 20s red alerts (incidents & rival poaching!). Overworked staff resign at 100% burnout, and missing 2 quarters in a row ends your run.'
-      }
-    ];
-
-    for (const s of steps) {
-      const box = document.createElement('div');
-      box.className = 'kickoff-step';
-      const head = document.createElement('div');
-      head.className = 'kickoff-step-head';
-      head.append(makeEl('span', 'kickoff-num', s.num), makeEl('span', 'kickoff-step-title', s.title));
-      box.append(head, makeEl('p', 'kickoff-step-body', s.body));
-      grid.appendChild(box);
-    }
-    card.appendChild(grid);
-
-    const tip = makeEl('div', 'spark-insight',
-      'Tip: You start with 2 Humans (Alice in Security, Marcus in Servers) and $320k cash. No single starter holds 1.0× alone — hire in HR, pair & shuffle staff to cover 🔥 Surges (1.5× needed), and watch for Poaching & Burnout risks!');
-    card.appendChild(tip);
-
-    const actions = document.createElement('div');
-    actions.className = 'report-actions';
-    actions.appendChild(makeEl('span', 'option-effects tabular', `Starting Cash: ${formatMoney(state.treasury.cash)} · ${state.staff.length} Starter ${state.staff.length === 1 ? 'Human' : 'Humans'}`));
-
-    const goBtn = document.createElement('button');
-    goBtn.type = 'button';
-    goBtn.className = 'cta-primary';
-    goBtn.setAttribute('data-testid', 'btn-kickoff-continue');
-    goBtn.textContent = 'Set Up Q1 Team & Upgrades →';
-    goBtn.addEventListener('click', () => callbacks.onCloseKickoffIntro());
-    actions.appendChild(goBtn);
-
-    card.appendChild(actions);
     overlayEl.appendChild(card);
   }
 

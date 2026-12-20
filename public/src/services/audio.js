@@ -19,6 +19,7 @@ export const AUDIO_EVENTS = [
   'blue_option',
   'cleared',
   'quarter',
+  'tutorial',
   'victory',
   'defeat',
 ];
@@ -58,6 +59,10 @@ const DEFAULT_RECIPES = {
     { freq: 659.25, dur: 0.1, gain: 0.06, type: 'triangle', delay: 0.085 },
     { freq: 783.99, dur: 0.12, gain: 0.065, type: 'sine', delay: 0.17 },
     { freq: 1046.5, dur: 0.3, gain: 0.07, type: 'sine', delay: 0.26 },
+  ],
+  tutorial: [
+    { freq: 659.25, dur: 0.09, gain: 0.052, type: 'sine', delay: 0 },
+    { freq: 880.0, dur: 0.16, gain: 0.055, type: 'sine', delay: 0.085 },
   ],
   victory: [
     { freq: 523.25, dur: 0.1, gain: 0.065, type: 'sine', delay: 0 },

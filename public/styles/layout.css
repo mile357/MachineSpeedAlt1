@@ -706,6 +706,10 @@ button:focus-visible,
   z-index: 60;
 }
 
+.report-sidebar.is-chat-expanded .is-kickoff-collapsible {
+  display: none;
+}
+
 .sb-header {
   display: flex;
   align-items: center;
@@ -1185,6 +1189,95 @@ button:focus-visible,
   color: var(--emerald);
   border: 1px solid var(--emerald-border);
 }
+.chat-row.is-tutorial {
+  background: var(--cobalt-bg);
+  border: 1px solid var(--cobalt-border);
+  border-left: 3.5px solid var(--cobalt);
+  padding: 6px 8px;
+}
+.chat-row.is-tutorial .chat-sender {
+  color: var(--cobalt);
+}
+.chat-row.is-tutorial .chat-text {
+  color: var(--ink-primary);
+  font-weight: 650;
+  line-height: 1.32;
+}
+.chat-avatar.is-ceo {
+  background: var(--cobalt);
+  color: #FFFFFF;
+  border: 1px solid var(--cobalt);
+  font-size: 11px;
+}
+:root[data-theme="dark"] .chat-avatar.is-ceo {
+  background: #2563EB;
+  border-color: #3B82F6;
+  color: #FFFFFF;
+}
+.chat-sender-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.chat-tutorial-badge {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--cobalt);
+  color: #FFFFFF;
+  flex-shrink: 0;
+  line-height: 1.2;
+}
+:root[data-theme="dark"] .chat-tutorial-badge {
+  background: #2563EB;
+  color: #FFFFFF;
+}
+.tutorial-reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.tutorial-next-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none;
+  background: var(--cobalt);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.tutorial-next-btn:hover {
+  filter: brightness(0.95);
+}
+:root[data-theme="dark"] .tutorial-next-btn {
+  background: #1D4ED8;
+  color: #FFFFFF;
+}
+.tutorial-skip-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tutorial-skip-btn:hover {
+  border-color: var(--outline-ink);
+  color: var(--ink-primary);
+}
 .chat-avatar.is-alert {
   background: var(--crimson-bg);
   color: var(--crimson);
@@ -1469,6 +1562,40 @@ button:focus-visible,
   min-height: 52px;
   padding: 0 20px;
   font-size: 14px;
+}
+
+.title-tutorial-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.title-tutorial-label {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-default);
+  background: var(--bg-surface-alt);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  user-select: none;
+}
+
+.title-tutorial-label:hover {
+  border-color: var(--outline-ink);
+}
+
+.title-tutorial-checkbox {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--cobalt);
+  cursor: pointer;
 }
 
 .title-meta-row {

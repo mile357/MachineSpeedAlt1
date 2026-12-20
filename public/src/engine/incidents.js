@@ -12,6 +12,7 @@ import {
   AUTO_EXPIRE_WORK_MULT,
   DEPARTMENTS,
   POACHING_MISSED_TRAIT_HIT,
+  ROOM_CHAT_LABEL,
   applyCrowdingCurve,
   applyKpiDeltas,
   clamp,
@@ -851,7 +852,7 @@ export function resolveAllPendingAlertsAsExpired(state, data) {
   return events;
 }
 
-export function openAlert(state, alertId) {
+export function openAlert(state, alertId, resumeSpeed = null) {
   if (state.phase !== 'running') {
     return { ok: false, code: 'INVALID_PHASE', reason: `Cannot open alert during ${state.phase}` };
   }
@@ -860,7 +861,8 @@ export function openAlert(state, alertId) {
     return { ok: false, code: 'ALERT_NOT_FOUND', reason: `Alert not found: ${alertId}` };
   }
 
-  state.preIncidentSpeed = state.speed > 0 ? state.speed : 1;
+  const fallbackSpeed = resumeSpeed === 2 ? 2 : 1;
+  state.preIncidentSpeed = state.speed > 0 ? state.speed : fallbackSpeed;
   state.activeIncident = cloneAlert(alert);
   state.phase = 'incident_call';
   state.speed = 0;
@@ -935,8 +937,28 @@ export function tickActiveEvents(state, data, dt) {
     if (ev.workRemaining <= 0) {
       const eventId = ev.id;
       const title = ev.title;
-      const memo = ev.resolutionMemo || `Resolved: ${title}`;
+      const incidentId = ev.incidentId;
+      const resolutionMemo = ev.resolutionMemo || `Resolved: ${title}`;
       dept.activeEvent = null;
+
+      const stillActiveElsewhere = Boolean(
+        incidentId &&
+          DEPARTMENTS.some(
+            (otherId) =>
+              otherId !== deptId && state.departments[otherId]?.activeEvent?.incidentId === incidentId
+          )
+      );
+      const alreadyPostedMemo = Boolean(
+        resolutionMemo &&
+          Array.isArray(state.memoLog) &&
+          state.memoLog.slice(0, 12).some((m) => m && m.text === resolutionMemo)
+      );
+      const roomLabel = ROOM_CHAT_LABEL[deptId] || deptId.toUpperCase();
+      const memo =
+        stillActiveElsewhere || alreadyPostedMemo
+          ? `✓ Cleared "${title}" in ${roomLabel}!`
+          : resolutionMemo;
+
       const speaker = pickRoomSpeaker(state, deptId);
       pushMemo(state, memo, 'good', { sender: speaker.name, senderKind: speaker.kind });
       events.push({
