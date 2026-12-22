@@ -21,27 +21,56 @@ import {
 import { renderUnitAvatarSvg } from '../avatar.js';
 import { makeModalHeader } from './modalShared.js';
 
+const GOOD_CANDIDATE_SKILL_THRESHOLD = 0.60;
+
+export function getUnmatchedVacantDepts(state) {
+  const candidates = state?.hr?.candidates || [];
+  const unmatched = [];
+  for (const d of DEPTS) {
+    if (getRoomOccupancy(state, d) !== 0) continue;
+    const hasGoodMatch = candidates.some((cand) => (
+      cand.primaryRole === d
+      || cand.role === d
+      || (cand.skills?.[d] ?? 0) >= GOOD_CANDIDATE_SKILL_THRESHOLD
+    ));
+    if (!hasGoodMatch) unmatched.push(d);
+  }
+  return unmatched;
+}
+
 export function renderHrClipboardModal({ overlayEl, state, data, callbacks }) {
   const card = document.createElement('div');
   card.className = 'overlay-card is-wide';
   card.appendChild(makeModalHeader('🧑‍💼 HR Office · Hiring Desk', 'is-cobalt', 'Meet 3 Candidates', true, () => callbacks.onCloseModal()));
 
   const growthPerMo = data.candidates?.humanGrowth?.perMonthWorked ?? HUMAN_SKILL_GROWTH_PER_MONTH;
-  const subRow = document.createElement('div');
-  subRow.className = 'report-actions';
-  subRow.appendChild(makeEl('span', 'overlay-body', `Humans grow skills (+${growthPerMo.toFixed(2)}×/mo) in their department and build quarterly upgrades using their multiplier.`));
   const refreshFee = state.hr?.refreshFee ?? data.candidates?.refreshFee ?? HR_REFRESH_FEE;
+  const canAffordRefresh = state.treasury.cash >= refreshFee;
+  const unmatchedVacant = getUnmatchedVacantDepts(state);
+  const shouldNudgeRefresh = unmatchedVacant.length > 0;
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'hr-toolbar';
+
+  const toolbarCopy = document.createElement('div');
+  toolbarCopy.className = 'hr-toolbar-copy';
+  toolbarCopy.appendChild(makeEl('span', 'overlay-body', `Humans grow skills (+${growthPerMo.toFixed(2)}×/mo) in their department and build quarterly upgrades using their multiplier.`));
+
   const refreshBtn = document.createElement('button');
   refreshBtn.type = 'button';
-  refreshBtn.className = 'cta-secondary tabular';
+  refreshBtn.className = `hr-refresh-btn tabular${shouldNudgeRefresh ? ' is-refresh-recommended' : ''}`;
   refreshBtn.setAttribute('data-testid', 'btn-refresh-candidates');
-  refreshBtn.disabled = state.treasury.cash < refreshFee;
-  refreshBtn.textContent = state.quarter < 4
-    ? `↻ Refresh Candidates (${formatMoney(refreshFee)} · resets Q${Math.min(4, state.quarter + 1)})`
-    : `↻ Refresh Candidates (${formatMoney(refreshFee)})`;
+  refreshBtn.disabled = !canAffordRefresh;
+  const refreshIcon = makeEl('span', 'hr-refresh-icon', '↻');
+  refreshIcon.setAttribute('aria-hidden', 'true');
+  const refreshLabelText = state.quarter < 4
+    ? ` Refresh Candidates (${formatMoney(refreshFee)} · resets Q${Math.min(4, state.quarter + 1)})`
+    : ` Refresh Candidates (${formatMoney(refreshFee)})`;
+  refreshBtn.append(refreshIcon, makeEl('span', '', refreshLabelText));
   refreshBtn.addEventListener('click', () => callbacks.onRefreshCandidates());
-  subRow.appendChild(refreshBtn);
-  card.appendChild(subRow);
+
+  toolbar.append(toolbarCopy, refreshBtn);
+  card.appendChild(toolbar);
 
   const grid = document.createElement('div');
   grid.className = 'hr-grid';

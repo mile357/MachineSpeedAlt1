@@ -1583,7 +1583,102 @@ button:focus-visible,
   color: var(--ink-muted);
 }
 
-/* ── HR Office: 3 Candidate Cards ── */
+/* ── HR Office: Toolbar, Prominent Refresh CTA & 3 Candidate Cards ── */
+.hr-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hr-toolbar-copy {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hr-refresh-btn {
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 2px solid var(--cobalt);
+  background: var(--cobalt-bg);
+  color: var(--cobalt);
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.hr-refresh-icon {
+  display: inline-block;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+.hr-refresh-btn:hover:not(:disabled) {
+  background: var(--cobalt);
+  color: #FFFFFF;
+}
+:root[data-theme="dark"] .hr-refresh-btn:hover:not(:disabled) {
+  background: #1D4ED8;
+  border-color: #60A5FA;
+  color: #FFFFFF;
+}
+.hr-refresh-btn.is-refresh-recommended:not(:disabled) {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #FFFFFF;
+  box-shadow: 0 0 0 3px var(--amber-border);
+}
+:root[data-theme="dark"] .hr-refresh-btn.is-refresh-recommended:not(:disabled) {
+  background: #1D4ED8;
+  border-color: #60A5FA;
+  color: #FFFFFF;
+  box-shadow: 0 0 0 3px var(--amber-border);
+}
+.hr-refresh-btn.is-refresh-recommended:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+.hr-refresh-btn:disabled {
+  background: var(--bg-surface-alt);
+  border-color: var(--border-default);
+  color: var(--ink-muted);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.hr-refresh-btn.is-refresh-recommended:disabled {
+  border-style: dashed;
+  border-color: var(--amber-border);
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .hr-refresh-btn.is-refresh-recommended:not(:disabled) {
+    animation: hrRefreshPulse 1.8s ease-in-out infinite;
+  }
+  :root:not([data-reduce-motion="true"]) .hr-refresh-btn.is-refresh-recommended:not(:disabled) .hr-refresh-icon {
+    animation: hrRefreshSpin 2.4s ease-in-out infinite;
+  }
+}
+@keyframes hrRefreshPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--amber-border), 0 0 0 0 rgba(217, 119, 6, 0.55);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--amber-border), 0 0 0 7px rgba(217, 119, 6, 0);
+    transform: translateY(-1px);
+  }
+}
+@keyframes hrRefreshSpin {
+  0%, 55% { transform: rotate(0deg); }
+  85%, 100% { transform: rotate(360deg); }
+}
 .hr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .cand-card { border: 1.5px solid var(--border-default); border-radius: 12px; padding: 12px; background: var(--bg-surface-alt); display: flex; flex-direction: column; gap: 8px; }
 .cand-head { display: flex; align-items: center; gap: 10px; }
