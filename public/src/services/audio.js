@@ -1,13 +1,14 @@
 /**
- * Subtle Web Audio API Synthesized Chimes (Zero External Audio Files)
+ * Web Audio API Synthesized Chimes + Synchronized 3-Stem Adaptive Music Player
  *
  * Implements the AudioEngine contract from docs/CONTRACTS.md:
- *   - AUDIO_EVENTS
+ *   - AUDIO_EVENTS, MUSIC_MODES
  *   - playChime(eventType)
- *   - setMuted(muted)
- *   - isMuted()
+ *   - setMuted(muted), isMuted(), toggleMuted()             // SFX chimes only
+ *   - setMusicMuted(muted), isMusicMuted(), toggleMusicMuted() // BGM stems only
+ *   - setMusicMode(mode), getMusicMode()
  *   - unlock()
- *   - registerPack(customHandlers)  // optional hook for future SFX/music packs
+ *   - registerPack(customHandlers)  // optional hook for future SFX packs
  */
 
 export const AUDIO_EVENTS = [
@@ -24,7 +25,22 @@ export const AUDIO_EVENTS = [
   'defeat',
 ];
 
+export const MUSIC_MODES = ['calm', 'surge', 'crisis'];
+
 export const DEFAULT_AUDIO_STORAGE_KEY = 'machine_speed_muted_v1';
+export const DEFAULT_MUSIC_STORAGE_KEY = 'machine_speed_music_muted_v1';
+
+export const MUSIC_MASTER_GAIN = 0.3;
+const MUSIC_MUTE_FADE_SEC = 0.25;
+const MUSIC_CRISIS_FADE_SEC = 0.5;
+const MUSIC_STANDARD_FADE_SEC = 1.8;
+const MUSIC_START_LOOKAHEAD_SEC = 0.02;
+
+const MUSIC_STEM_URLS = {
+  calm: './assets/bgm-calm.m4a',
+  surge: './assets/bgm-surge.m4a',
+  crisis: './assets/bgm-crisis.m4a',
+};
 
 const DEFAULT_RECIPES = {
   select: [{ freq: 523.25, dur: 0.055, gain: 0.055, type: 'sine', delay: 0 }],
@@ -94,22 +110,62 @@ function getSafeStorage(storage) {
 
 export class AudioEngine {
   /**
-   * @param {{ storageKey?: string, storage?: Storage|null, muted?: boolean }} [options]
+   * @param {{
+   *   storageKey?: string,
+   *   musicStorageKey?: string,
+   *   storage?: Storage|null,
+   *   muted?: boolean,
+   *   musicMuted?: boolean,
+   *   musicMode?: string,
+   *   fetchImpl?: Function|null,
+   *   decodeAudioData?: Function|null,
+   *   AudioContextClass?: Function|null,
+   * }} [options]
    */
-  constructor({ storageKey = DEFAULT_AUDIO_STORAGE_KEY, storage = undefined, muted = undefined } = {}) {
+  constructor({
+    storageKey = DEFAULT_AUDIO_STORAGE_KEY,
+    musicStorageKey = DEFAULT_MUSIC_STORAGE_KEY,
+    storage = undefined,
+    muted = undefined,
+    musicMuted = undefined,
+    musicMode = 'calm',
+    fetchImpl = undefined,
+    decodeAudioData = undefined,
+    AudioContextClass = undefined,
+  } = {}) {
     this.storageKey = storageKey;
+    this.musicStorageKey = musicStorageKey;
     this._storage = getSafeStorage(storage);
-    this._muted = typeof muted === 'boolean' ? muted : this._readMuted();
+    this._muted = typeof muted === 'boolean' ? muted : this._readBool(this.storageKey);
+    this._musicMuted = typeof musicMuted === 'boolean' ? musicMuted : this._readBool(this.musicStorageKey);
+    this._musicMode = MUSIC_MODES.includes(musicMode) ? musicMode : 'calm';
+    this._fetchImpl = fetchImpl;
+    this._decodeAudioData = decodeAudioData;
+    this._AudioContextClass = AudioContextClass;
     this._ctx = null;
     this._customHandlers = {};
+    this._musicLoadPromise = null;
+    this._musicStarted = false;
+    this._musicMasterGain = null;
+    this._stemGains = null;
+    this._stemSources = null;
   }
 
-  _readMuted() {
+  _readBool(key) {
     if (!this._storage) return false;
     try {
-      return this._storage.getItem(this.storageKey) === 'true';
+      return this._storage.getItem(key) === 'true';
     } catch {
       return false;
+    }
+  }
+
+  _writeBool(key, value) {
+    if (!this._storage) return;
+    try {
+      this._storage.setItem(key, value ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
     }
   }
 
@@ -130,23 +186,101 @@ export class AudioEngine {
 
   setMuted(muted) {
     this._muted = Boolean(muted);
-    if (this._storage) {
-      try {
-        this._storage.setItem(this.storageKey, this._muted ? 'true' : 'false');
-      } catch {
-        // ignore storage errors
+    this._writeBool(this.storageKey, this._muted);
+    return this._muted;
+  }
+
+  toggleMuted() {
+    return this.setMuted(!this._muted);
+  }
+
+  isMusicMuted() {
+    return this._musicMuted;
+  }
+
+  setMusicMuted(muted) {
+    const prevMuted = this._musicMuted;
+    this._musicMuted = Boolean(muted);
+    this._writeBool(this.musicStorageKey, this._musicMuted);
+
+    if (this._musicMasterGain && this._ctx) {
+      const target = this._musicMuted ? 0 : MUSIC_MASTER_GAIN;
+      const fallbackCurrent = prevMuted ? 0 : MUSIC_MASTER_GAIN;
+      this._rampGain(this._musicMasterGain, fallbackCurrent, target, MUSIC_MUTE_FADE_SEC);
+    }
+
+    return this._musicMuted;
+  }
+
+  toggleMusicMuted() {
+    return this.setMusicMuted(!this._musicMuted);
+  }
+
+  getMusicMode() {
+    return this._musicMode;
+  }
+
+  /**
+   * Switch active adaptive music stem ('calm' | 'surge' | 'crisis').
+   * Smoothly crossfades once stems are started; remembers desired mode before unlock.
+   * @param {string} mode
+   * @returns {string}
+   */
+  setMusicMode(mode) {
+    if (typeof mode !== 'string' || !MUSIC_MODES.includes(mode)) {
+      return this._musicMode;
+    }
+    if (mode === this._musicMode) {
+      return this._musicMode;
+    }
+
+    const prevMode = this._musicMode;
+    this._musicMode = mode;
+
+    if (this._musicStarted && this._ctx && this._stemGains) {
+      const fadeSec = mode === 'crisis' ? MUSIC_CRISIS_FADE_SEC : MUSIC_STANDARD_FADE_SEC;
+      for (const stem of MUSIC_MODES) {
+        const gainNode = this._stemGains[stem];
+        if (!gainNode) continue;
+        const fallbackCurrent = stem === prevMode ? 1 : 0;
+        const target = stem === mode ? 1 : 0;
+        this._rampGain(gainNode, fallbackCurrent, target, fadeSec);
       }
     }
-    return this._muted;
+
+    return this._musicMode;
+  }
+
+  _rampGain(gainNode, fallbackCurrent, target, durationSec) {
+    const param = gainNode && gainNode.gain;
+    if (!param) return;
+    const now = typeof this._ctx.currentTime === 'number' ? this._ctx.currentTime : 0;
+    const currentVal =
+      typeof param.value === 'number' && Number.isFinite(param.value) ? param.value : fallbackCurrent;
+    try {
+      if (typeof param.cancelScheduledValues === 'function') {
+        param.cancelScheduledValues(now);
+      }
+      if (typeof param.setValueAtTime === 'function') {
+        param.setValueAtTime(currentVal, now);
+      }
+      if (typeof param.linearRampToValueAtTime === 'function') {
+        param.linearRampToValueAtTime(target, now + durationSec);
+      }
+    } catch {
+      // ignore scheduling errors in partial/stub AudioContext implementations
+    }
   }
 
   _ensureContext() {
     if (this._ctx) return this._ctx;
     try {
       const AudioCtx =
-        typeof globalThis !== 'undefined'
-          ? globalThis.AudioContext || globalThis.webkitAudioContext
-          : null;
+        this._AudioContextClass !== undefined
+          ? this._AudioContextClass
+          : typeof globalThis !== 'undefined'
+            ? globalThis.AudioContext || globalThis.webkitAudioContext
+            : null;
       if (!AudioCtx) return null;
       this._ctx = new AudioCtx();
       return this._ctx;
@@ -155,12 +289,166 @@ export class AudioEngine {
     }
   }
 
+  _resolveFetch() {
+    if (this._fetchImpl !== undefined) {
+      return typeof this._fetchImpl === 'function' ? this._fetchImpl : null;
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
+      return globalThis.fetch.bind(globalThis);
+    }
+    return null;
+  }
+
+  _decodeBuffer(ctx, arrayBuffer) {
+    if (typeof this._decodeAudioData === 'function') {
+      return Promise.resolve().then(() => this._decodeAudioData(ctx, arrayBuffer));
+    }
+    if (typeof ctx.decodeAudioData !== 'function') {
+      return Promise.reject(new Error('decodeAudioData unavailable'));
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const ok = (decoded) => {
+        if (!settled) {
+          settled = true;
+          resolve(decoded);
+        }
+      };
+      const fail = (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      };
+      try {
+        const maybePromise = ctx.decodeAudioData(arrayBuffer, ok, fail);
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise.then(ok, fail);
+        }
+      } catch (err) {
+        fail(err);
+      }
+    });
+  }
+
+  _loadAndStartMusic(ctx) {
+    if (this._musicStarted) return Promise.resolve(true);
+    if (this._musicLoadPromise) return this._musicLoadPromise;
+
+    const fetchFn = this._resolveFetch();
+    const hasDecoder =
+      typeof this._decodeAudioData === 'function' || typeof ctx.decodeAudioData === 'function';
+    if (
+      !fetchFn ||
+      !hasDecoder ||
+      typeof ctx.createBufferSource !== 'function' ||
+      typeof ctx.createGain !== 'function'
+    ) {
+      return Promise.resolve(false);
+    }
+
+    const loadPromise = (async () => {
+      const entries = await Promise.all(
+        MUSIC_MODES.map(async (mode) => {
+          const res = await fetchFn(MUSIC_STEM_URLS[mode]);
+          if (!res || !res.ok || typeof res.arrayBuffer !== 'function') {
+            throw new Error(`Failed to fetch music stem: ${mode}`);
+          }
+          const arrayBuffer = await res.arrayBuffer();
+          const decoded = await this._decodeBuffer(ctx, arrayBuffer);
+          if (!decoded) {
+            throw new Error(`Failed to decode music stem: ${mode}`);
+          }
+          return [mode, decoded];
+        }),
+      );
+
+      const buffers = Object.fromEntries(entries);
+      const now = typeof ctx.currentTime === 'number' ? ctx.currentTime : 0;
+      const startTime = now + MUSIC_START_LOOKAHEAD_SEC;
+
+      const musicMasterGain = ctx.createGain();
+      const initMaster = this._musicMuted ? 0 : MUSIC_MASTER_GAIN;
+      this._initGainParam(musicMasterGain, initMaster, startTime);
+
+      const stemGains = {};
+      const stemSources = {};
+      const createdNodes = [musicMasterGain];
+
+      try {
+        for (const mode of MUSIC_MODES) {
+          const source = ctx.createBufferSource();
+          source.buffer = buffers[mode];
+          source.loop = true;
+
+          const gainNode = ctx.createGain();
+          const initGain = mode === this._musicMode ? 1 : 0;
+          this._initGainParam(gainNode, initGain, startTime);
+
+          source.connect(gainNode);
+          gainNode.connect(musicMasterGain);
+
+          stemSources[mode] = source;
+          stemGains[mode] = gainNode;
+          createdNodes.push(source, gainNode);
+        }
+
+        musicMasterGain.connect(ctx.destination);
+
+        // Start all 3 stems at the exact same timestamp for bar-for-bar lockstep playback
+        for (const mode of MUSIC_MODES) {
+          stemSources[mode].start(startTime);
+        }
+
+        this._musicMasterGain = musicMasterGain;
+        this._stemGains = stemGains;
+        this._stemSources = stemSources;
+        this._musicStarted = true;
+        return true;
+      } catch (err) {
+        for (const node of createdNodes) {
+          try {
+            if (typeof node.disconnect === 'function') node.disconnect();
+          } catch {
+            // ignore cleanup errors
+          }
+        }
+        throw err;
+      }
+    })().catch(() => {
+      this._musicLoadPromise = null;
+      return false;
+    });
+
+    this._musicLoadPromise = loadPromise;
+    return loadPromise;
+  }
+
+  _initGainParam(gainNode, value, startTime) {
+    const param = gainNode && gainNode.gain;
+    if (!param) return;
+    try {
+      param.value = value;
+    } catch {
+      // ignore read-only gain properties
+    }
+    try {
+      if (typeof param.setValueAtTime === 'function') {
+        param.setValueAtTime(value, startTime);
+      }
+    } catch {
+      // ignore scheduling errors
+    }
+  }
+
   /**
-   * Lazily create or resume AudioContext on first user gesture.
+   * Lazily create/resume AudioContext on first user gesture and start loading adaptive BGM stems.
+   * Safe to call repeatedly; stem fetching is guarded by a single in-flight promise.
+   * @returns {Promise<boolean>|undefined}
    */
   unlock() {
     const ctx = this._ensureContext();
-    if (!ctx) return;
+    if (!ctx) return undefined;
     if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
       try {
         const res = ctx.resume();
@@ -169,6 +457,7 @@ export class AudioEngine {
         // ignore autoplay restrictions
       }
     }
+    return this._loadAndStartMusic(ctx);
   }
 
   /**

@@ -82,6 +82,42 @@ function parseUrlSeed() {
   return null;
 }
 
+function computeMusicMode(state, fiscalCalendar, { crisisAutoPaused = false } = {}) {
+  if (!state) {
+    return 'calm';
+  }
+  if (state.phase === 'incident_call') {
+    return 'crisis';
+  }
+  if (
+    state.phase === 'running'
+    && state.speed <= 0
+    && crisisAutoPaused
+    && (state.pendingAlerts?.length > 0)
+  ) {
+    return 'crisis';
+  }
+  if (state.phase !== 'running' || state.speed <= 0) {
+    return 'calm';
+  }
+  if (
+    (Array.isArray(state.pendingAlerts) && state.pendingAlerts.length > 0)
+    || Object.values(state.departments || {}).some((d) => Boolean(d && d.activeEvent))
+  ) {
+    return 'crisis';
+  }
+  const monthCfg = Array.isArray(fiscalCalendar?.months)
+    ? fiscalCalendar.months.find((m) => m.month === state.month)
+    : null;
+  if (
+    (Array.isArray(state.activeSurges) && state.activeSurges.length > 0)
+    || Boolean(monthCfg && (monthCfg.surgeActive === true || (Array.isArray(monthCfg.surgeDepartments) && monthCfg.surgeDepartments.length > 0)))
+  ) {
+    return 'surge';
+  }
+  return 'calm';
+}
+
 async function boot() {
   const data = await loadDataPacks();
   const leaderboard = createHybridLeaderboardStore();
@@ -110,6 +146,7 @@ async function boot() {
     seedSource: parseUrlSeed() !== null ? 'custom' : 'random',
     preModalSpeed: 1,
     modalPausedRun: false,
+    crisisAutoPaused: false,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
     reduceMotion: safeStorageGet(MOTION_KEY) === 'true'
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -308,6 +345,7 @@ async function boot() {
   }
 
   function pauseRunForModal() {
+    ui.crisisAutoPaused = false;
     if (state.phase === 'running' && state.speed > 0) {
       ui.preModalSpeed = state.speed === 2 ? 2 : 1;
       ui.lastRunSpeed = ui.preModalSpeed;
@@ -343,6 +381,7 @@ async function boot() {
     ui.hoveredRoomId = null;
     ui.quarterlySlideOpen = false;
     ui.lastRunSpeed = 1;
+    ui.crisisAutoPaused = false;
     quarterTransition.clear();
     profileCard.resetConfirm();
     chat.clearTutorialChimeTimer();
@@ -439,6 +478,7 @@ async function boot() {
 
       if (ev.type === 'KICKOFF_STARTED') {
         ui.quarterlySlideOpen = false;
+        ui.crisisAutoPaused = false;
         quarterTransition.clear();
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
@@ -452,6 +492,7 @@ async function boot() {
       }
       if (ev.type === 'QUARTERLY_REVIEW_STARTED') {
         ui.quarterlySlideOpen = false;
+        ui.crisisAutoPaused = false;
         quarterTransition.start({
           quarter: ev.quarter || Math.max(1, state.quarter - 1),
           isVictory: false,
@@ -462,6 +503,7 @@ async function boot() {
         closeModals();
       }
       if (ev.type === 'QUARTER_STARTED') {
+        ui.crisisAutoPaused = false;
         quarterTransition.clear();
         ui.tutorial.kickoffActive = false;
         ui.tutorial.kickoffDone = true;
@@ -476,17 +518,20 @@ async function boot() {
             ui.lastRunSpeed = state.speed === 2 ? 2 : 1;
             const pauseRes = dispatch(state, { type: 'SET_SPEED', speed: 0 });
             state = pauseRes.state;
+            ui.crisisAutoPaused = true;
           }
           chat.pushTutorialChat(state, coaching.message, { delayChimeMs: 360 });
         }
       }
       if (ev.type === 'ALERT_OPENED') {
+        ui.crisisAutoPaused = false;
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
       }
       if (ev.type === 'VICTORY') {
         ui.quarterlySlideOpen = false;
+        ui.crisisAutoPaused = false;
         quarterTransition.start({
           quarter: 4,
           isVictory: true,
@@ -497,6 +542,7 @@ async function boot() {
         closeModals();
         if (state.summary) submitCompletedRun();
       } else if (ev.type === 'DEFEAT') {
+        ui.crisisAutoPaused = false;
         quarterTransition.clear();
         if (state.summary) submitCompletedRun();
       }
@@ -549,6 +595,9 @@ async function boot() {
       } else if (action.type === 'BUY_TECH') {
         ui.planningActions.upgradedCount += 1;
       }
+    }
+    if (action.type === 'SET_SPEED') {
+      ui.crisisAutoPaused = false;
     }
     syncPlanningWindow();
     chat.syncEngineMemos(state, { tutorialEnabled: ui.tutorial.enabled });
@@ -651,6 +700,7 @@ async function boot() {
         renderAll();
       },
       onToggleAudio() {
+        audio.unlock();
         audio.setMuted(!audio.isMuted());
         if (!audio.isMuted()) audio.playChime('select');
         const sp = chat.pickActiveSpeaker(state, 'human');
@@ -658,6 +708,20 @@ async function boot() {
           sender: sp.sender,
           senderKind: sp.senderKind,
           text: audio.isMuted() ? 'Muting the office chimes — stealth mode.' : 'Chimes back on! Love that quarter fanfare.',
+          tone: 'info'
+        });
+        renderMenu();
+        updateReportSidebar();
+      },
+      onToggleMusic() {
+        audio.unlock();
+        const nextMuted = audio.toggleMusicMuted();
+        if (!audio.isMuted()) audio.playChime('select');
+        const sp = chat.pickActiveSpeaker(state, 'human');
+        chat.pushUiChat(state, {
+          sender: sp.sender,
+          senderKind: sp.senderKind,
+          text: nextMuted ? 'Pausing the office playlist — quiet focus mode.' : 'Playlist back on! Setting the mood for FY26.',
           tone: 'info'
         });
         renderMenu();
@@ -978,6 +1042,7 @@ async function boot() {
       open: ui.menuOpen,
       darkTheme: ui.darkTheme,
       muted: audio.isMuted(),
+      musicMuted: audio.isMusicMuted(),
       autoResume: Boolean(state.settings?.autoResumeIncidents),
       reduceMotion: ui.reduceMotion,
       tutorialEnabled: ui.tutorial.enabled
@@ -1035,6 +1100,17 @@ async function boot() {
   }
 
   function renderAll(dtVisual = 0, { force = true } = {}) {
+    if (
+      ui.crisisAutoPaused
+      && (
+        state.speed > 0
+        || (state.phase !== 'running' && state.phase !== 'incident_call')
+        || !(state.pendingAlerts?.length > 0)
+      )
+    ) {
+      ui.crisisAutoPaused = false;
+    }
+    audio.setMusicMode(computeMusicMode(state, data.fiscalCalendar, { crisisAutoPaused: ui.crisisAutoPaused }));
     const stateChanged = state.simTick !== lastRenderedTick
       || state.phase !== lastRenderedPhase
       || state.seed !== lastRenderedSeed;
@@ -1139,8 +1215,15 @@ async function boot() {
     }
   }
 
+  const unlockAudio = () => {
+    audio.unlock();
+  };
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  document.addEventListener('touchstart', unlockAudio, { passive: true });
+
   document.addEventListener('click', (e) => {
     lastActivityMs = performance.now();
+    audio.unlock();
     if (ui.menuOpen && !e.target.closest('#menu-popover') && !e.target.closest('.menu-btn')) {
       ui.menuOpen = false;
       renderMenu();
@@ -1150,6 +1233,7 @@ async function boot() {
   bindKeyboardShortcuts({
     onActivity() {
       lastActivityMs = performance.now();
+      audio.unlock();
     },
     onEscape() {
       ui.menuOpen = false;

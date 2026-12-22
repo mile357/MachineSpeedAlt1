@@ -178,6 +178,13 @@ class TestServerHttpAndSecurity(unittest.TestCase):
             st, _, _ = self.fx.request("GET", blocked)
             self.assertEqual(st, 403, f"Expected 403 for {blocked}, got {st}")
 
+    def test_audio_m4a_mime_type_and_nosniff(self) -> None:
+        status, hdrs, body = self.fx.request("GET", "/assets/bgm-calm.m4a")
+        self.assertEqual(status, 200)
+        self.assertEqual(hdrs["content-type"], "audio/mp4")
+        self.assertEqual(hdrs["x-content-type-options"], "nosniff")
+        self.assertGreater(len(body), 0)
+
     def test_health_and_leaderboard_round_trip_ranking_and_seed_isolation(self) -> None:
         for health_path in ("/api/health", "/api/health/"):
             status, hdrs, body = self.fx.request("GET", health_path)

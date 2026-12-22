@@ -58,6 +58,7 @@ MIME_OVERRIDES = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".ico": "image/x-icon",
+    ".m4a": "audio/mp4",
     ".txt": "text/plain; charset=utf-8",
 }
 

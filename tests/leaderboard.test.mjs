@@ -8,7 +8,15 @@ import {
   LocalLeaderboardStore,
   sanitizePlayerLabel,
 } from '../public/src/services/leaderboard.js';
-import { AUDIO_EVENTS, AudioEngine } from '../public/src/services/audio.js';
+import {
+  AUDIO_EVENTS,
+  AudioEngine,
+  DEFAULT_AUDIO_STORAGE_KEY,
+  DEFAULT_MUSIC_STORAGE_KEY,
+  MUSIC_MASTER_GAIN,
+  MUSIC_MODES,
+  createAudioEngine,
+} from '../public/src/services/audio.js';
 
 describe('services: leaderboard & audio', () => {
   test('LocalLeaderboardStore handles missing/corrupted storage and ranks by valuation', async () => {
@@ -344,5 +352,325 @@ describe('AudioEngine Web Audio synth & HybridLeaderboardStore', () => {
     const localList = await offlineStore.listTop(10);
     assert.equal(offlineStore.getMode(), 'local');
     assert.equal(localList.length, 2, 'offline fallback reads locally saved runs');
+  });
+});
+
+describe('AudioEngine synchronized 3-stem adaptive music', () => {
+  function makeFakeAudioContextClass({ callbackDecode = false } = {}) {
+    const instances = [];
+
+    class FakeMusicAudioContext {
+      constructor() {
+        this.state = 'suspended';
+        this.currentTime = 2.0;
+        this.destination = { kind: 'destination' };
+        this.resumeCalls = 0;
+        this.oscillators = [];
+        this.sources = [];
+        this.gains = [];
+        this.decodedCalls = 0;
+        instances.push(this);
+      }
+      resume() {
+        this.resumeCalls += 1;
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      decodeAudioData(buf, ok, fail) {
+        this.decodedCalls += 1;
+        const decoded = { id: `buf_${this.decodedCalls}`, byteLength: buf.byteLength };
+        if (callbackDecode) {
+          setTimeout(() => ok(decoded), 0);
+          return undefined;
+        }
+        return Promise.resolve(decoded);
+      }
+      createBufferSource() {
+        const src = {
+          buffer: null,
+          loop: false,
+          connectedTo: null,
+          startedAt: null,
+          connect(node) {
+            this.connectedTo = node;
+          },
+          start(at) {
+            this.startedAt = at;
+          },
+          disconnect() {},
+        };
+        this.sources.push(src);
+        return src;
+      }
+      createOscillator() {
+        const osc = {
+          type: 'sine',
+          connectedTo: null,
+          frequency: { setValueAtTime() {} },
+          connect(node) {
+            this.connectedTo = node;
+          },
+          start() {},
+          stop() {},
+        };
+        this.oscillators.push(osc);
+        return osc;
+      }
+      createGain() {
+        const node = {
+          connectedTo: null,
+          events: [],
+          gain: {
+            value: 1,
+            cancelScheduledValues(at) {
+              node.events.push({ kind: 'cancel', at });
+            },
+            setValueAtTime(v, at) {
+              node.events.push({ kind: 'set', v, at });
+            },
+            linearRampToValueAtTime(v, at) {
+              node.events.push({ kind: 'linear', v, at });
+            },
+            exponentialRampToValueAtTime(v, at) {
+              node.events.push({ kind: 'exp', v, at });
+            },
+          },
+          connect(target) {
+            this.connectedTo = target;
+          },
+          disconnect() {},
+        };
+        this.gains.push(node);
+        return node;
+      }
+    }
+
+    return { FakeMusicAudioContext, instances };
+  }
+
+  function makeMemoryStorage() {
+    const map = new Map();
+    return {
+      map,
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+    };
+  }
+
+  function makeOkFetch() {
+    const urls = [];
+    const fetchImpl = async (url) => {
+      urls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      };
+    };
+    return { fetchImpl, urls };
+  }
+
+  test('music mute persists independently of SFX mute and handles storage failures', () => {
+    const storage = makeMemoryStorage();
+    const engine = createAudioEngine({ storage });
+    assert.deepEqual(MUSIC_MODES, ['calm', 'surge', 'crisis']);
+    assert.equal(engine.isMuted(), false);
+    assert.equal(engine.isMusicMuted(), false);
+
+    // Muting music does NOT mute SFX
+    assert.equal(engine.toggleMusicMuted(), true);
+    assert.equal(engine.isMusicMuted(), true);
+    assert.equal(engine.isMuted(), false);
+    assert.equal(storage.map.get(DEFAULT_MUSIC_STORAGE_KEY), 'true');
+    assert.equal(storage.map.get(DEFAULT_AUDIO_STORAGE_KEY), undefined);
+
+    // Muting SFX does NOT affect music mute
+    assert.equal(engine.toggleMuted(), true);
+    assert.equal(engine.isMuted(), true);
+    assert.equal(engine.isMusicMuted(), true);
+    assert.equal(storage.map.get(DEFAULT_AUDIO_STORAGE_KEY), 'true');
+
+    // Reloaded engine reads both persisted keys independently
+    const reloaded = createAudioEngine({ storage });
+    assert.equal(reloaded.isMuted(), true);
+    assert.equal(reloaded.isMusicMuted(), true);
+
+    reloaded.setMusicMuted(false);
+    assert.equal(reloaded.isMusicMuted(), false);
+    assert.equal(reloaded.isMuted(), true);
+
+    // Quota/private-mode storage throwing never crashes
+    const brokenStorage = {
+      getItem: () => { throw new Error('denied'); },
+      setItem: () => { throw new Error('quota'); },
+    };
+    const safeEngine = createAudioEngine({ storage: brokenStorage });
+    assert.equal(safeEngine.isMusicMuted(), false);
+    assert.equal(safeEngine.setMusicMuted(true), true);
+    assert.equal(safeEngine.isMusicMuted(), true);
+  });
+
+  test('unlock() loads 3 stems once, starts them in lockstep with desired mode, and crossfades cleanly', async () => {
+    const storage = makeMemoryStorage();
+    const { FakeMusicAudioContext, instances } = makeFakeAudioContextClass();
+    const { fetchImpl, urls } = makeOkFetch();
+
+    const engine = createAudioEngine({
+      storage,
+      AudioContextClass: FakeMusicAudioContext,
+      fetchImpl,
+    });
+
+    // Mode tracking before unlock + invalid mode ignored safely
+    assert.equal(engine.getMusicMode(), 'calm');
+    assert.equal(engine.setMusicMode('invalid_mode'), 'calm');
+    assert.equal(engine.setMusicMode('surge'), 'surge');
+
+    // Repeated unlock() calls share a single in-flight fetch promise (no double-fetch)
+    const p1 = engine.unlock();
+    const p2 = engine.unlock();
+    assert.equal(p1, p2);
+    const started = await p1;
+    assert.equal(started, true);
+    assert.equal(urls.length, 3);
+    assert.deepEqual(urls, [
+      './assets/bgm-calm.m4a',
+      './assets/bgm-surge.m4a',
+      './assets/bgm-crisis.m4a',
+    ]);
+
+    const ctx = instances[0];
+    assert.equal(ctx.sources.length, 3);
+    const startTimes = ctx.sources.map((s) => s.startedAt);
+    assert.equal(new Set(startTimes).size, 1, 'all 3 stems must start at the exact same timestamp');
+    assert.ok(startTimes[0] >= ctx.currentTime);
+    for (const src of ctx.sources) {
+      assert.equal(src.loop, true);
+      assert.ok(src.buffer);
+    }
+
+    // Graph routing: source -> stemGain -> musicMasterGain -> destination
+    const masterGain = ctx.gains[0];
+    const [calmGain, surgeGain, crisisGain] = ctx.gains.slice(1);
+    assert.equal(masterGain.connectedTo, ctx.destination);
+    assert.equal(masterGain.gain.value, MUSIC_MASTER_GAIN);
+    for (let i = 0; i < 3; i += 1) {
+      assert.equal(ctx.sources[i].connectedTo, ctx.gains[i + 1]);
+      assert.equal(ctx.gains[i + 1].connectedTo, masterGain);
+    }
+    // Initial gains reflect 'surge' selected before unlock completed
+    assert.equal(calmGain.gain.value, 0);
+    assert.equal(surgeGain.gain.value, 1);
+    assert.equal(crisisGain.gain.value, 0);
+
+    // Repeated unlock() after start never re-fetches
+    await engine.unlock();
+    assert.equal(urls.length, 3);
+
+    // Entering 'crisis' uses 0.5s crossfade anchored with cancel + setValueAtTime
+    ctx.currentTime = 10.0;
+    const beforeCrisisLen = crisisGain.events.length;
+    engine.setMusicMode('crisis');
+    const crisisEvents = crisisGain.events.slice(beforeCrisisLen);
+    assert.equal(crisisEvents[0].kind, 'cancel');
+    assert.equal(crisisEvents[0].at, 10.0);
+    assert.equal(crisisEvents[1].kind, 'set');
+    assert.equal(crisisEvents[1].at, 10.0);
+    assert.equal(crisisEvents[2].kind, 'linear');
+    assert.equal(crisisEvents[2].v, 1);
+    assert.equal(crisisEvents[2].at, 10.5);
+    const surgeToCrisis = surgeGain.events.slice(-1)[0];
+    assert.equal(surgeToCrisis.kind, 'linear');
+    assert.equal(surgeToCrisis.v, 0);
+    assert.equal(surgeToCrisis.at, 10.5);
+
+    // No-op when setting same mode again
+    const crisisEventCount = crisisGain.events.length;
+    engine.setMusicMode('crisis');
+    assert.equal(crisisGain.events.length, crisisEventCount);
+
+    // Cooling down from 'crisis' -> 'calm' uses 1.8s crossfade
+    ctx.currentTime = 20.0;
+    engine.setMusicMode('calm');
+    const calmUp = calmGain.events.slice(-1)[0];
+    const crisisDown = crisisGain.events.slice(-1)[0];
+    assert.equal(calmUp.v, 1);
+    assert.equal(calmUp.at, 21.8);
+    assert.equal(crisisDown.v, 0);
+    assert.equal(crisisDown.at, 21.8);
+
+    // Switching 'calm' -> 'surge' uses 1.8s crossfade
+    ctx.currentTime = 30.0;
+    engine.setMusicMode('surge');
+    assert.equal(surgeGain.events.slice(-1)[0].v, 1);
+    assert.equal(surgeGain.events.slice(-1)[0].at, 31.8);
+    assert.equal(calmGain.events.slice(-1)[0].v, 0);
+    assert.equal(calmGain.events.slice(-1)[0].at, 31.8);
+
+    // Music mute ramps master gain over 0.25s without affecting SFX
+    ctx.currentTime = 40.0;
+    const beforeMuteLen = masterGain.events.length;
+    engine.setMusicMuted(true);
+    const muteEvents = masterGain.events.slice(beforeMuteLen);
+    assert.equal(muteEvents[0].kind, 'cancel');
+    assert.equal(muteEvents[1].kind, 'set');
+    assert.equal(muteEvents[2].kind, 'linear');
+    assert.equal(muteEvents[2].v, 0);
+    assert.equal(muteEvents[2].at, 40.25);
+
+    // Unmuting ramps master gain back to MUSIC_MASTER_GAIN over 0.25s
+    ctx.currentTime = 41.0;
+    engine.setMusicMuted(false);
+    const unmuteRamp = masterGain.events.slice(-1)[0];
+    assert.equal(unmuteRamp.kind, 'linear');
+    assert.equal(unmuteRamp.v, MUSIC_MASTER_GAIN);
+    assert.equal(unmuteRamp.at, 41.25);
+  });
+
+  test('unlock() supports legacy callback-style decodeAudioData', async () => {
+    const { FakeMusicAudioContext, instances } = makeFakeAudioContextClass({ callbackDecode: true });
+    const { fetchImpl } = makeOkFetch();
+    const engine = createAudioEngine({
+      storage: null,
+      AudioContextClass: FakeMusicAudioContext,
+      fetchImpl,
+    });
+    const ok = await engine.unlock();
+    assert.equal(ok, true);
+    assert.equal(instances[0].sources.length, 3);
+    assert.equal(new Set(instances[0].sources.map((s) => s.startedAt)).size, 1);
+  });
+
+  test('missing/failing fetch degrades silently without breaking SFX and allows retry', async () => {
+    const { FakeMusicAudioContext, instances } = makeFakeAudioContextClass();
+
+    // Missing fetch
+    const noFetchEngine = createAudioEngine({
+      storage: null,
+      AudioContextClass: FakeMusicAudioContext,
+      fetchImpl: null,
+    });
+    assert.equal(await noFetchEngine.unlock(), false);
+    assert.equal(noFetchEngine.playChime('select'), true);
+    assert.equal(instances[0].oscillators.length, 1);
+
+    // Rejecting / non-OK fetch
+    let shouldFail = true;
+    const flakyFetch = async () => {
+      if (shouldFail) throw new Error('network down');
+      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) };
+    };
+    const flakyEngine = createAudioEngine({
+      storage: null,
+      AudioContextClass: FakeMusicAudioContext,
+      fetchImpl: flakyFetch,
+    });
+    assert.equal(await flakyEngine.unlock(), false);
+    assert.equal(flakyEngine.playChime('select'), true);
+
+    // Recovery succeeds cleanly on subsequent unlock()
+    shouldFail = false;
+    assert.equal(await flakyEngine.unlock(), true);
+    assert.equal(instances[1].sources.length, 3);
   });
 });

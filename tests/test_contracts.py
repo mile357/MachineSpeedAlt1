@@ -49,6 +49,9 @@ VALID_CATEGORIES = {
 EXPECTED_ASSETS = [
     "building_daylight.png",
     "building_dark.png",
+    "bgm-calm.m4a",
+    "bgm-surge.m4a",
+    "bgm-crisis.m4a",
 ]
 
 EXPECTED_BUILDING_PNGS = {

@@ -331,8 +331,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   let confirmRestart = false;
 
-  function renderMenu({ open, darkTheme, muted, autoResume, reduceMotion, tutorialEnabled = true }) {
-    const key = `${open}|${darkTheme}|${muted}|${autoResume}|${reduceMotion}|${tutorialEnabled}`;
+  function renderMenu({ open, darkTheme, muted, musicMuted = false, autoResume, reduceMotion, tutorialEnabled = true }) {
+    const key = `${open}|${darkTheme}|${muted}|${musicMuted}|${autoResume}|${reduceMotion}|${tutorialEnabled}`;
     if (key === lastMenuKey) return;
     lastMenuKey = key;
 
@@ -346,7 +346,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     menuEl.textContent = '';
     const items = [
       { label: 'Dark Slate Theme', state: darkTheme ? 'ON' : 'OFF', on: darkTheme, testId: 'menu-theme', action: callbacks.onToggleTheme },
-      { label: 'Audio Chimes', state: muted ? 'OFF' : 'ON', on: !muted, testId: 'menu-audio', action: callbacks.onToggleAudio },
+      { label: 'Sound Effects (SFX)', state: muted ? 'OFF' : 'ON', on: !muted, testId: 'menu-audio', action: callbacks.onToggleAudio },
+      { label: 'Background Music', state: musicMuted ? 'OFF' : 'ON', on: !musicMuted, testId: 'menu-music', action: callbacks.onToggleMusic },
       { label: 'Auto-Resume Incidents', state: autoResume ? 'ON' : 'OFF', on: autoResume, testId: 'menu-autoresume', action: callbacks.onToggleAutoResume },
       { label: 'Reduce Motion', state: reduceMotion ? 'ON' : 'OFF', on: reduceMotion, testId: 'menu-motion', action: callbacks.onToggleReduceMotion },
       { label: 'CEO Tutorial Tips', state: tutorialEnabled ? 'ON' : 'OFF', on: Boolean(tutorialEnabled), testId: 'menu-tutorial', action: callbacks.onToggleTutorial }
