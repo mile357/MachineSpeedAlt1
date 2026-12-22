@@ -1,0 +1,46 @@
+services:
+  machine-speed:
+    build: .
+    image: machine-speed:latest
+    container_name: machine-speed
+    restart: unless-stopped
+    # Bind loopback by default for reverse proxies (Caddy/Nginx/Traefik/Tailscale).
+    # For direct LAN hosting without a proxy, set BIND_HOST=0.0.0.0 in .env.
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${PORT:-8000}:8000"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      DATA_DIR: "/app/data"
+      TZ: "${TZ:-America/Denver}"
+      TRUST_PROXY: "${TRUST_PROXY:-0}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      ENABLE_HSTS: "${ENABLE_HSTS:-0}"
+      LEADERBOARD_RATE_LIMIT_PER_MIN: "${LEADERBOARD_RATE_LIMIT_PER_MIN:-30}"
+      LEADERBOARD_ADMIN_TOKEN: "${LEADERBOARD_ADMIN_TOKEN:-}"
+    volumes:
+      # Named volume avoids host chown friction on Linux/NAS/Raspberry Pi.
+      # To use a host bind mount instead, replace with: ./data:/app/data
+      - machine_speed_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).read()",
+        ]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  machine_speed_data:

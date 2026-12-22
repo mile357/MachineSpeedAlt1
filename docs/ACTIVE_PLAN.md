@@ -36,11 +36,13 @@
   - Added unified zero-dep CLI gate (`python3 scripts/run_tests.py`) running `16/16` Python meta-tests + `77/77` ES module tests via Node.js or macOS `jsc -m` (preserving browser `tests/runner.html`).
   - Added 12-seed 4-strategy balance bands, `dt`-chunking invariance (`1.0s` vs `10×0.1s` vs `60fps`), `AudioEngine` fake-`AudioContext` synthesis test, archetype/OpEx-retirement test, and `scripts/generate_building_art.py` PNG byte-parity meta-test.
 
-### Phase B — Server Hosting, Security Headers & Shared Conference Leaderboard
-- [ ] **B1. Python 3 stdlib + SQLite WAL Conference Leaderboard Server** *(Option 2 approved 2026-12-21)*:
-  - Serve `public/` with hardened HTTP security headers (`Content-Security-Policy` including `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), screen-wake-lock=(self)`, `Cache-Control: no-cache` on HTML/JS/JSON, HSTS behind TLS) plus a minimal `/api/leaderboard` endpoint implementing `LeaderboardAdapter` (`docs/CONTRACTS.md` §4.2) with server-side schema/bounds validation, `seedSource` separation (random-seed shared board), optional sanitized attendee display handle (zero PII), NAT-tolerant rate limiting, `TRUST_PROXY` / `Origin` checks per `SoftwarePrinter/playbooks/python-sqlite-docker.md`, and automatic client fallback to `LocalLeaderboardStore`.
-- [ ] **B2. Deployment Docs & Smoke Check**:
-  - Add concise production hosting instructions and an automated pre-deploy smoke check verifying HTTP headers, MIME types (`text/javascript` for `.js`), and zero console/CSP errors.
+### Phase B — Server Hosting, Security Headers & Shared Conference Leaderboard *(COMPLETE — 2026-12-21)*
+- [x] **B1. Python 3 stdlib + SQLite WAL Conference Leaderboard Server** (`server.py`, `server/{app,db}.py`, `public/src/services/leaderboard.js`, `public/src/main.js`, `public/src/ui/overlays.js`, `public/styles/layout.css`):
+  - Serves `public/` only with hardened HTTP security headers (`CSP` + `frame-ancestors 'none'`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `COOP: same-origin`, `Permissions-Policy`, `no-store` APIs, HSTS on HTTPS/`ENABLE_HSTS=1`), path-traversal/dir-listing blocking, and graceful `SIGTERM` shutdown.
+  - Implements `/api/health` and `/api/leaderboard` (`GET`/`POST`/`DELETE` admin-gated) with SQLite WAL + deterministic FD closing, `Origin`/`Content-Type`/size validation, NAT-friendly persistent rightmost-XFF rate limiting, random-seed isolation, sanitized optional attendee Callsign, and automatic client fallback to `LocalLeaderboardStore` via `HybridLeaderboardStore`.
+- [x] **B2. Deployment Packaging, Docs & Automated Smoke Check** (`Dockerfile`, `docker-compose.yml`, `.dockerignore`, `deploy/Caddyfile`, `README.md`, `tests/test_server.py`, `scripts/smoke_check.py`):
+  - Packaged non-root (`10001:10001`) Docker image + read-only Compose with named volume + Caddy HTTPS proxy example + three-tier hosting docs in `README.md`.
+  - Added 7 adversarial HTTP/SQLite/security unit tests (`tests/test_server.py`), `HybridLeaderboardStore` tests (`tests/sim.test.mjs`), and `scripts/smoke_check.py` pre-deploy smoke verifier.
 
 ### Phase C — Code Clarity & Architectural Modularization *(Tier-2 #2–#8)*
 - [ ] **C1. Break Lateral UI Coupling (`overlays → floorplan → topStrip`)**:
@@ -72,6 +74,15 @@
 ---
 
 ## 5. Execution Log (Append-Only)
+
+### 2026-12-21 — Phase B Complete (Python Stdlib + SQLite WAL Conference Server, Hybrid Leaderboard & Deploy Packaging)
+- **Completed**:
+  - Built `server.py` + `server/{app,db}.py` (zero-dep Python 3 stdlib + SQLite WAL, hardened HTTP security headers, same-origin CSRF checks, `TRUST_PROXY` rightmost-XFF rate limiting, random-seed isolation, optional admin reset).
+  - Wired `HybridLeaderboardStore`, optional sanitized Callsign input, and live `Conference Top 10` / `This Device` leaderboard switcher with graceful static/offline fallback.
+  - Added non-root `Dockerfile`, hardened `docker-compose.yml`, `.dockerignore`, `deploy/Caddyfile`, three-tier deployment docs in `README.md`, `tests/test_server.py`, and `scripts/smoke_check.py`.
+  - **Verification**: `23/23` Python tests (`16` contract/meta + `7` server/SQLite/security) PASS, `78/78` ES module tests PASS, and live TCP `python3 scripts/smoke_check.py` PASS.
+- **Next Action**: Review/commit Phase B, then proceed to **Phase C** (code clarity & modularization) or **Phase D** (live human playtest & dress rehearsal).
+- **Blockers / Notes**: Working tree uncommitted for Builder review.
 
 ### 2026-12-21 — Phase A Complete (Balance, Archetypes, Elastic OpEx Retirement & CLI Test Gate)
 - **Completed**:

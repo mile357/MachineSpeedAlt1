@@ -22,26 +22,56 @@ You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) insi
   - **Team Chat** sidebar with newest-at-bottom Slack-style messages on every move/hire/upgrade/settings/speed change, **bottom-pinned Red Alerts** right above `⏸ Pause | ▶ 1x | ▶▶ 2x`, and **100 unique ambient barks** (`public/src/data/barks.json`) firing every 10 real seconds of silence while running (decoupled from `state.rngState`).
   - **Diegetic CEO Tutorial in Team Chat**: Pure zero-DOM `public/src/ui/tutorial.js` replaces the static Kickoff modal with visually distinct Cobalt **CEO** tutorial cards + **`'tutorial'`** chime (`11` audio events). Pre-Q1 Kickoff expands Team Chat (collapsing empty Profit Slide & workforce pill while keeping Cash & Room Traits visible) with 4-beat `Got it (n/4) →` / `Skip` stepping and `💬 CEO Tips` replay. Includes Title screen **`Show Tutorial Messages`** checkbox, `•••` **`CEO Tutorial Tips`** toggle (gating `onboarding.js` cues too), silent auto-pause on first incident & first poaching preserving `2×` via `OPEN_ALERT.resumeSpeed`, and Q1 full upgrade tip + Q2/Q3 short reminders.
   - **Content & Services**: Synthesized Web Audio chimes, pluggable `LocalLeaderboardStore` adapter, and strict CSP (`default-src 'self'`).
-- **Verification**: Unified CLI gate `python3 scripts/run_tests.py` running `16/16` Python stdlib meta-tests (`tests/test_contracts.py`) and `77/77` ES module tests (`tests/runner.mjs` via Node/macOS `jsc`, plus browser `tests/runner.html`, executing `tests/{sim,balance}.test.mjs`).
+- **Verification**: Unified CLI gate `python3 scripts/run_tests.py` running `23/23` Python stdlib tests (`tests/test_contracts.py` + `tests/test_server.py`) and `78/78` ES module tests (`tests/runner.mjs` via Node/macOS `jsc`, plus browser `tests/runner.html`, executing `tests/{sim,balance}.test.mjs`), plus live TCP pre-deploy check `python3 scripts/smoke_check.py`.
 
 ## Current Phase: Server-Hosted Polish, Balance & Release Readiness
 
 > Iterations 1–9 + Fresh-Eyes P1, Non-Kiosk P2 & 4.3MB Dead-Code/Asset Purge (`834c047`) are implemented. See [`docs/ACTIVE_PLAN.md`](docs/ACTIVE_PLAN.md) for the active master plan (Phases A–D). Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
 
-## Quick Start (New-Thread Boot Guide)
+## Quick Start & Self-Hosted Deployment (3 Tiers)
+
+### 1. Direct Run (Conference Server — Zero Dependencies)
+```bash
+# Serves public/ with hardened HTTP headers + live SQLite WAL /api/leaderboard (./data/leaderboard.sqlite3)
+python3 server.py
+# Open http://127.0.0.1:8000
+
+# Optional static-only local preview (client falls back seamlessly to browser-local high scores)
+python3 -m http.server 8000 --bind 127.0.0.1 --directory public
+```
+
+### 2. Docker Compose (Recommended for VPS / Conference Server)
+```bash
+# Builds non-root (10001:10001), read-only container with persistent named SQLite volume
+docker compose up -d --build
+
+# Check health & run automated smoke verification
+python3 scripts/smoke_check.py --url http://127.0.0.1:8000
+```
+
+### 3. Reverse Proxy / HTTPS / PaaS
+- See [`deploy/Caddyfile`](deploy/Caddyfile) for automatic Let's Encrypt HTTPS in front of `127.0.0.1:8000`.
+- When running behind Caddy, Nginx, Traefik, Cloudflare, or Coolify, set:
+  - `TRUST_PROXY=1` (enables `X-Forwarded-Proto`, `X-Forwarded-Host`, and rightmost `X-Forwarded-For` rate limiting)
+  - `PUBLIC_ORIGIN=https://your-domain.example.com`
+  - `ENABLE_HSTS=1`
+  - `LEADERBOARD_RATE_LIMIT_PER_MIN=30` *(NAT-friendly default for shared conference Wi-Fi)*
+  - `LEADERBOARD_ADMIN_TOKEN=<random-secret>` *(optional; enables `DELETE /api/leaderboard` with `Authorization: Bearer <token>` to reset scores before the event)*
+- **Security Posture Note**: Attendee handles are optional, sanitized (`A-Za-z0-9 _.-`, `<= 20` chars, emails/HTML stripped, zero PII), custom seeds stay local-only, and submissions are bounds-checked & rate-limited. Because scores are computed client-side in the browser, the shared leaderboard is designed for friendly conference competition rather than adversarial cash prizes.
+
+## Automated Verification
 
 ```bash
-# Run locally (serves the game from public/ on localhost only)
-python3 -m http.server 8000 --bind 127.0.0.1 --directory public
-# Open http://localhost:8000
-
-# Run full CLI test gate (Python meta-tests + ES module sim/service/balance tests)
+# Run full CLI test gate (23 Python contract/server tests + 78 ES module sim/service/balance tests)
 python3 scripts/run_tests.py
 
-# Run structural, JSON schema, PNG parity, CSP & WCAG contrast meta-tests only
+# Run live TCP pre-deploy smoke check (headers, MIME types, traversal defense, /api/health, /api/leaderboard)
+python3 scripts/smoke_check.py
+
+# Run structural, schema, PNG parity, CSP, WCAG & server tests only
 python3 -m unittest discover -s tests -v
 
-# Run pure ES module simulation & balance tests (serve repo root on localhost ONLY — never expose repo root on shared networks)
+# Run browser ES module suite (serve repo root on localhost ONLY — never expose repo root on shared networks)
 python3 -m http.server 8000 --bind 127.0.0.1
 # Open http://localhost:8000/tests/runner.html
 # Headless Vivaldi CDP on macOS: pass --disable-vivaldi --headless=new --remote-allow-origins=*
@@ -53,6 +83,10 @@ python3 scripts/generate_building_art.py
 Note: `SoftwarePrinter/` is local-only and excluded via `.gitignore` (never stage or commit it).
 
 ## Key Paths
+
+- `server.py`, `server/{app,db}.py` — Zero-dependency Python 3 stdlib + SQLite WAL conference server (`public/` static hosting + `/api/health` + `/api/leaderboard`).
+- `Dockerfile`, `docker-compose.yml`, `deploy/Caddyfile` — Non-root hardened container & HTTPS reverse-proxy deployment configs.
+- `scripts/smoke_check.py`, `scripts/run_tests.py` — Automated pre-deploy HTTP smoke check and unified CLI test gate.
 
 - `docs/ACTIVE_PLAN.md` — Active 4-phase master plan (balance & CI gate, server hosting / optional shared leaderboard, code clarity refactors, and live playtesting).
 - `docs/CONTRACTS.md` — Canonical `GameState`, actions/events, rendering architecture, adapter interfaces, and JSON data schemas.

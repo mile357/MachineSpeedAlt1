@@ -3,7 +3,7 @@
  */
 
 import { createGame, step, dispatch, getPreview, getRunSummary, ROOM_CAPACITY } from './engine/sim.js';
-import { LocalLeaderboardStore } from './services/leaderboard.js';
+import { createHybridLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
 import { createQuarterlyReport, formatMoney } from './ui/topStrip.js';
 import { createOfficeFloorplan, renderUnitAvatarSvg, getUnitSkill } from './ui/floorplan.js';
@@ -83,10 +83,11 @@ function parseUrlSeed() {
 
 async function boot() {
   const data = await loadDataPacks();
-  const leaderboard = new LocalLeaderboardStore();
+  const leaderboard = createHybridLeaderboardStore();
   const audio = new AudioEngine();
 
   let leaderboardEntries = await leaderboard.listTop(10);
+  let localLeaderboardEntries = await leaderboard.listLocalTop(10);
   let state = createGame(data, { seed: parseUrlSeed() ?? nextSeed() });
 
   const ui = {
@@ -100,6 +101,8 @@ async function boot() {
     quarterTransition: null,   // null | { stage: 'banner'|'gathering'|'ready', elapsed: 0, quarter, isVictory, missed }
     menuOpen: false,
     showScoresModal: false,
+    scoresScope: leaderboard.getMode() === 'conference' ? 'conference' : 'local',
+    lastSubmitMeta: null,
     showSeedModal: false,
     planningWindowKey: '',
     planningActions: { hiredCount: 0, upgradedCount: 0 },
@@ -532,6 +535,7 @@ async function boot() {
     clearTutorialChimeTimer();
     resetTutorialForRun(ui.tutorial);
     submittedRunId = null;
+    ui.lastSubmitMeta = null;
     requestWakeLock();
     let res = dispatch(state, { type: 'RESTART', seed: cleanSeed });
     state = res.state;
@@ -663,9 +667,30 @@ async function boot() {
     submittedRunId = summary.id;
     try {
       const res = await leaderboard.submitRun({ ...summary, seedSource: ui.seedSource });
-      leaderboardEntries = res.entries;
+      leaderboardEntries = res.entries || [];
+      localLeaderboardEntries = res.localEntries || (await leaderboard.listLocalTop(10));
+      ui.lastSubmitMeta = {
+        rank: res.rank ?? null,
+        totalRuns: res.totalRuns ?? leaderboardEntries.length,
+        savedToShared: Boolean(res.savedToShared),
+        mode: res.mode || leaderboard.getMode(),
+      };
+      if (leaderboard.getMode() === 'conference' && ui.scoresScope !== 'local') {
+        ui.scoresScope = 'conference';
+      }
       renderAll();
     } catch { /* ignore */ }
+  }
+
+  async function openScoresModal() {
+    ui.menuOpen = false;
+    leaderboardEntries = await leaderboard.listTop(10);
+    localLeaderboardEntries = await leaderboard.listLocalTop(10);
+    if (leaderboard.getMode() !== 'conference') {
+      ui.scoresScope = 'local';
+    }
+    ui.showScoresModal = true;
+    renderAll();
   }
 
   function sendAction(action) {
@@ -813,10 +838,7 @@ async function boot() {
         renderAll();
       },
       async onOpenScores() {
-        ui.menuOpen = false;
-        leaderboardEntries = await leaderboard.listTop(10);
-        ui.showScoresModal = true;
-        renderAll();
+        await openScoresModal();
       },
       onOpenSeedModal() {
         openSeedModal();
@@ -829,9 +851,11 @@ async function boot() {
         ui.quarterlySlideOpen = false;
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
+        ui.lastSubmitMeta = null;
         clearTutorialChimeTimer();
         resetTutorialForRun(ui.tutorial);
         submittedRunId = null;
+    ui.lastSubmitMeta = null;
         lastActivityMs = performance.now();
         ui.seedSource = 'random';
         const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
@@ -1050,13 +1074,18 @@ async function boot() {
         sendAction({ type: 'CHOOSE_INCIDENT_OPTION', optionId });
       },
       async onOpenScores() {
-        leaderboardEntries = await leaderboard.listTop(10);
-        ui.showScoresModal = true;
-        renderAll();
+        await openScoresModal();
       },
       onCloseScores() {
         ui.showScoresModal = false;
         renderAll();
+      },
+      onSwitchScoresScope(scope) {
+        ui.scoresScope = scope === 'local' ? 'local' : 'conference';
+        renderAll();
+      },
+      onUpdatePlayerLabel(raw) {
+        leaderboard.setPlayerLabel(raw);
       },
       onOpenSeedModal() {
         openSeedModal();
@@ -1074,9 +1103,11 @@ async function boot() {
         ui.quarterlySlideOpen = false;
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
+        ui.lastSubmitMeta = null;
         clearTutorialChimeTimer();
         resetTutorialForRun(ui.tutorial);
         submittedRunId = null;
+    ui.lastSubmitMeta = null;
         lastActivityMs = performance.now();
         ui.seedSource = 'random';
         const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
@@ -1465,7 +1496,12 @@ async function boot() {
       showSeedModal: ui.showSeedModal,
       pendingStartConfirm: ui.pendingStartConfirm,
       leaderboardEntries,
-      personalBest: leaderboardEntries[0] || null
+      localLeaderboardEntries,
+      leaderboardMode: leaderboard.getMode(),
+      scoresScope: ui.scoresScope,
+      lastSubmitMeta: ui.lastSubmitMeta,
+      playerHandle: leaderboard.getRawHandle(),
+      personalBest: localLeaderboardEntries[0] || leaderboardEntries[0] || null
     });
     syncModalInert(modalWasOpen, focusBeforeRender);
   }
@@ -1615,8 +1651,10 @@ async function boot() {
         ui.tutorial = createTutorialState({ enabled: true });
         ui.lastRunSpeed = 1;
         ui.quarterTransition = null;
+        ui.lastSubmitMeta = null;
         clearTutorialChimeTimer();
         submittedRunId = null;
+    ui.lastSubmitMeta = null;
         ui.seedSource = 'random';
         state = createGame(data, { seed: nextSeed() });
         resetChatStream();

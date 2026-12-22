@@ -87,6 +87,11 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     showSeedModal = false,
     pendingStartConfirm = null,
     leaderboardEntries,
+    localLeaderboardEntries = [],
+    leaderboardMode = 'local',
+    scoresScope = 'local',
+    lastSubmitMeta = null,
+    playerHandle = '',
     personalBest,
     tutorialEnabled = true,
     tutorialAutoPause = null
@@ -203,9 +208,13 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     } else if (mode === 'quarterly_status') {
       const lastQ = state.quarterlyResults?.[state.quarterlyResults.length - 1];
       dynamicPart = `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}:${(state.kpiHistory || []).length}`;
+    } else if (mode === 'scores') {
+      dynamicPart = `scope:${scoresScope}:mode:${leaderboardMode}:loc:${(localLeaderboardEntries || []).length}`;
+    } else if (mode === 'report') {
+      dynamicPart = `sub:${lastSubmitMeta?.mode || ''}:${lastSubmitMeta?.rank ?? ''}:${lastSubmitMeta?.savedToShared ? 1 : 0}`;
     }
 
-    const renderKey = `${mode}|${state.seed}|${state.phase}|${victoryReportReady ? 1 : 0}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${mode === 'title' ? (tutorialEnabled ? 1 : 0) : ''}|${dynamicPart}`;
+    const renderKey = `${mode}|${state.seed}|${state.phase}|${victoryReportReady ? 1 : 0}|${state.activeIncident?.id || ''}|${state.quarter}|${(leaderboardEntries || []).length}|${personalBest?.finalValuation || 0}|${mode === 'title' ? `${tutorialEnabled ? 1 : 0}:${leaderboardMode}` : ''}|${dynamicPart}`;
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
 
@@ -216,14 +225,14 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
 
     if (mode === 'seed') renderSeedModal();
     else if (mode === 'confirm_start') renderConfirmStartQuarter(state, pendingStartConfirm);
-    else if (mode === 'title') renderTitle(state, personalBest, tutorialEnabled);
+    else if (mode === 'title') renderTitle(state, personalBest, tutorialEnabled, playerHandle, leaderboardMode);
     else if (mode === 'hr') renderHrClipboard(state);
     else if (mode === 'ai_lab') renderAiLab(state);
     else if (mode === 'tech_tree') renderRoomUpgrades(state, techTreeRoom);
     else if (mode === 'incident') renderIncidentCall(state);
     else if (mode === 'quarterly_status') renderQuarterlyStatusSlide(state);
-    else if (mode === 'report') renderReportCard(state, personalBest);
-    else if (mode === 'scores') renderScoresModal(leaderboardEntries);
+    else if (mode === 'report') renderReportCard(state, personalBest, leaderboardEntries, leaderboardMode, lastSubmitMeta);
+    else if (mode === 'scores') renderScoresModal(leaderboardEntries, localLeaderboardEntries, leaderboardMode, scoresScope);
 
     syncModalA11y(mode);
     if (prevMode === 'none' || mode !== prevMode) focusFirstInteractive();
@@ -251,7 +260,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     return hdr;
   }
 
-  function renderTitle(state, personalBest, tutorialEnabled) {
+  function renderTitle(state, personalBest, tutorialEnabled, playerHandle, leaderboardMode) {
     const card = document.createElement('div');
     card.className = 'overlay-card is-title';
 
@@ -260,6 +269,26 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
       makeEl('h1', 'overlay-title title-wordmark', 'Machine Speed'),
       makeEl('p', 'overlay-body', 'You are CIO of AI Pets Co. Balance Humans & AI Bots, build quarterly tech upgrades, grow all four company scores, and survive FY26 crises.')
     );
+
+    const handleRow = document.createElement('div');
+    handleRow.className = 'title-handle-row';
+    const handleLabel = document.createElement('label');
+    handleLabel.className = 'title-handle-label';
+    handleLabel.setAttribute('for', 'input-player-handle');
+    handleLabel.textContent = leaderboardMode === 'conference' ? 'Leaderboard Callsign' : 'CIO Callsign';
+    const handleInput = document.createElement('input');
+    handleInput.id = 'input-player-handle';
+    handleInput.type = 'text';
+    handleInput.maxLength = 20;
+    handleInput.autocomplete = 'off';
+    handleInput.spellcheck = false;
+    handleInput.placeholder = 'Optional handle (e.g. AlpineCIO)';
+    handleInput.className = 'handle-input';
+    handleInput.setAttribute('data-testid', 'input-player-handle');
+    handleInput.value = playerHandle || '';
+    handleInput.addEventListener('input', () => callbacks.onUpdatePlayerLabel?.(handleInput.value));
+    handleRow.append(handleLabel, handleInput);
+    card.appendChild(handleRow);
 
     const ctaRow = document.createElement('div');
     ctaRow.className = 'title-cta-row';
@@ -301,9 +330,9 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     const meta = document.createElement('div');
     meta.className = 'title-meta-row tabular';
     meta.appendChild(makeEl('span', '', `7-Room Office · Seed #${state.seed}`));
-    meta.appendChild(makeEl('span', '', '4 Quarters · 12 Months'));
+    meta.appendChild(makeEl('span', '', leaderboardMode === 'conference' ? 'Live Conference Board' : '4 Quarters · 12 Months'));
     if (personalBest?.finalValuation > 0) {
-      meta.appendChild(makeEl('span', '', `Local Best: ${formatMoney(personalBest.finalValuation)}`));
+      meta.appendChild(makeEl('span', '', `Best: ${formatMoney(personalBest.finalValuation)}`));
     }
     card.appendChild(meta);
     overlayEl.appendChild(card);
@@ -1037,7 +1066,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     return box;
   }
 
-  function renderReportCard(state, personalBest) {
+  function renderReportCard(state, personalBest, conferenceEntries, leaderboardMode, lastSubmitMeta) {
     const s = state.summary;
     const isWin = s?.outcome === 'victory';
     const card = document.createElement('div');
@@ -1109,15 +1138,28 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
 
     const bestPanel = document.createElement('div');
     bestPanel.className = 'report-panel';
+    const isConfLive = leaderboardMode === 'conference';
+    const confTop = isConfLive && conferenceEntries?.[0] ? conferenceEntries[0] : null;
+    let rankLine;
+    if (isConfLive && lastSubmitMeta?.savedToShared && lastSubmitMeta.rank) {
+      rankLine = `Conference Rank #${lastSubmitMeta.rank}${lastSubmitMeta.totalRuns ? ` of ${lastSubmitMeta.totalRuns}` : ''}`;
+    } else if (isConfLive && lastSubmitMeta && !lastSubmitMeta.savedToShared) {
+      rankLine = 'Custom Seed · Saved Locally';
+    } else if (confTop) {
+      rankLine = `Conference #1: ${formatMoney(confTop.finalValuation, { compact: false })}`;
+    } else {
+      rankLine = `Local Best: ${personalBest ? formatMoney(personalBest.finalValuation, { compact: false }) : 'First Run!'}`;
+    }
     bestPanel.append(
-      makeEl('div', 'report-stat-label', 'Conference Leaderboard'),
-      makeEl('div', 'option-title tabular', `Local Best: ${personalBest ? formatMoney(personalBest.finalValuation, { compact: false }) : 'First Run!'}`),
+      makeEl('div', 'report-stat-label', isConfLive ? 'Live Conference Leaderboard' : 'Local High Scores'),
+      makeEl('div', 'option-title tabular', rankLine),
       makeEl('div', 'option-effects tabular', `Seed #${state.seed}`)
     );
     const lbBtn = document.createElement('button');
     lbBtn.type = 'button';
     lbBtn.className = 'cta-secondary';
-    lbBtn.textContent = 'View Top Runs';
+    lbBtn.setAttribute('data-testid', 'btn-view-leaderboard');
+    lbBtn.textContent = isConfLive ? 'View Conference Board' : 'View Top Runs';
     lbBtn.addEventListener('click', () => callbacks.onOpenScores());
     bestPanel.appendChild(lbBtn);
     grid.append(spendPanel, bestPanel);
@@ -1142,18 +1184,57 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     overlayEl.appendChild(card);
   }
 
-  function renderScoresModal(entries) {
+  function renderScoresModal(conferenceEntries, localEntries, leaderboardMode, scoresScope) {
+    const isConfLive = leaderboardMode === 'conference';
+    const showingConf = isConfLive && scoresScope !== 'local';
+    const entries = showingConf ? conferenceEntries : localEntries;
+
     const card = document.createElement('div');
-    card.className = 'overlay-card';
-    card.appendChild(makeModalHeader('Local Booth Leaderboard', 'is-cobalt', 'Top FY26 Runs'));
+    card.className = 'overlay-card is-wide';
+    card.appendChild(makeModalHeader(
+      isConfLive ? 'Après Cyber · Live Conference Board' : 'Local High Scores',
+      'is-cobalt',
+      showingConf ? 'Conference Top 10 (Random Seeds)' : 'Top Runs on This Device',
+      true,
+      () => callbacks.onCloseScores()
+    ));
+
+    if (isConfLive) {
+      const scopeRow = document.createElement('div');
+      scopeRow.className = 'scores-scope-row';
+      scopeRow.setAttribute('role', 'group');
+      scopeRow.setAttribute('aria-label', 'Leaderboard scope');
+      for (const [id, label] of [
+        ['conference', 'Conference Top 10'],
+        ['local', 'This Device']
+      ]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = (id === 'conference') === showingConf;
+        btn.className = `scores-scope-btn${active ? ' is-active' : ''}`;
+        btn.setAttribute('data-testid', `btn-scope-${id}`);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.textContent = label;
+        btn.addEventListener('click', () => callbacks.onSwitchScoresScope?.(id));
+        scopeRow.appendChild(btn);
+      }
+      card.appendChild(scopeRow);
+    }
+
     if (!entries || entries.length === 0) {
-      card.appendChild(makeEl('p', 'overlay-body', 'No completed runs recorded on this browser yet.'));
+      card.appendChild(makeEl(
+        'p',
+        'overlay-body',
+        showingConf
+          ? 'No conference runs submitted yet — finish FY26 on a random seed to claim #1!'
+          : 'No completed runs recorded on this browser yet.'
+      ));
     } else {
       const table = document.createElement('table');
       table.className = 'scores-table tabular';
       const thead = document.createElement('thead');
       const hr = document.createElement('tr');
-      for (const h of ['#', 'Valuation', 'Archetype', 'Outcome', 'Seed']) {
+      for (const h of ['#', 'Player', 'Valuation', 'Archetype', 'Outcome', 'Seed']) {
         hr.appendChild(makeEl('th', '', h));
       }
       thead.appendChild(hr);
@@ -1162,13 +1243,14 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
         const tr = document.createElement('tr');
         [
           `#${idx + 1}`,
+          e.playerLabel || 'CIO',
           formatMoney(e.finalValuation, { compact: false }),
           e.archetype?.title || '—',
           e.outcome === 'victory' ? '● Victory' : `M${e.monthsSurvived} Defeat`,
           `#${e.seed}`
         ].forEach((v, colIdx) => {
           const td = makeEl('td', '', v);
-          if (colIdx === 4 && e.seedSource === 'custom') {
+          if (colIdx === 5 && e.seedSource === 'custom') {
             td.appendChild(makeEl('span', 'seed-custom-badge', 'Custom'));
           }
           tr.appendChild(td);
@@ -1186,7 +1268,16 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     closeBtn.setAttribute('data-testid', 'btn-close-scores');
     closeBtn.textContent = 'Close';
     closeBtn.addEventListener('click', () => callbacks.onCloseScores());
-    actions.append(makeEl('span', 'option-effects', 'Stored locally in browser'), closeBtn);
+    actions.append(
+      makeEl(
+        'span',
+        'option-effects',
+        showingConf
+          ? 'Shared conference leaderboard · random seeds only'
+          : 'Stored locally on this browser'
+      ),
+      closeBtn
+    );
     card.appendChild(actions);
     overlayEl.appendChild(card);
   }

@@ -13,6 +13,12 @@ __pycache__/
 *.pyc
 .cache/
 
+# Runtime SQLite leaderboard data
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
 # Environment & secrets
 .env
 .env.*

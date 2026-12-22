@@ -38,6 +38,20 @@
  */
 
 export const DEFAULT_LEADERBOARD_KEY = 'machine_speed_leaderboard_v1';
+export const DEFAULT_HANDLE_KEY = 'machine_speed_handle_v1';
+
+const SAFE_HANDLE_RE = /[^A-Za-z0-9 _.-]+/g;
+
+export function sanitizePlayerLabel(raw) {
+  if (typeof raw !== 'string') return 'CIO';
+  let text = raw.trim();
+  if (!text) return 'CIO';
+  if (text.includes('@') || text.includes('://')) {
+    text = text.split('@')[0].split('://').pop() || '';
+  }
+  const cleaned = text.replace(SAFE_HANDLE_RE, '').replace(/\s+/g, ' ').replace(/^[ ._-]+|[ ._-]+$/g, '').slice(0, 20).trim();
+  return cleaned || 'CIO';
+}
 
 function getSafeStorage(storage) {
   if (storage === null) return null;
@@ -163,10 +177,7 @@ function sanitizeEntry(raw) {
     incidentsResolved: Math.round(clampNum(raw.incidentsResolved, 0, 1000)),
     blueOptionsUsed: Math.round(clampNum(raw.blueOptionsUsed, 0, 1000)),
     missedBlueOption: sanitizeMissedBlueOption(raw.missedBlueOption),
-    playerLabel:
-      typeof raw.playerLabel === 'string' && raw.playerLabel.trim().length > 0
-        ? raw.playerLabel.trim().slice(0, 32)
-        : 'CIO',
+    playerLabel: sanitizePlayerLabel(raw.playerLabel),
     completedAt: sanitizeCompletedAt(raw.completedAt),
   };
 
@@ -310,4 +321,185 @@ export class LocalLeaderboardStore {
 
 export function createLeaderboardStore(options) {
   return new LocalLeaderboardStore(options);
+}
+
+/**
+ * Hybrid Conference + Local Leaderboard Adapter.
+ * Uses same-origin `/api/leaderboard` when hosted on the Python/SQLite server
+ * and seamlessly falls back to `LocalLeaderboardStore` on static/offline hosts.
+ */
+export class HybridLeaderboardStore {
+  constructor({
+    baseUrl = '',
+    storageKey = DEFAULT_LEADERBOARD_KEY,
+    handleKey = DEFAULT_HANDLE_KEY,
+    maxEntries = 20,
+    storage = undefined,
+    fetchImpl = undefined,
+    timeoutMs = 3500,
+  } = {}) {
+    this.baseUrl = String(baseUrl || '').replace(/\/$/, '');
+    this.handleKey = handleKey;
+    this.timeoutMs = Math.max(500, Number(timeoutMs) || 3500);
+    this._storage = getSafeStorage(storage);
+    this._fetch = typeof fetchImpl === 'function'
+      ? fetchImpl
+      : typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
+        ? globalThis.fetch.bind(globalThis)
+        : null;
+    this.local = new LocalLeaderboardStore({ storageKey, maxEntries, storage });
+    this._mode = 'local';
+    this._remoteEntries = [];
+    this._totalRemoteRuns = 0;
+    this._playerLabel = this._readHandle();
+  }
+
+  _readHandle() {
+    if (!this._storage) return '';
+    try {
+      const saved = this._storage.getItem(this.handleKey);
+      if (!saved) return '';
+      const clean = sanitizePlayerLabel(saved);
+      return clean === 'CIO' ? '' : clean;
+    } catch {
+      return '';
+    }
+  }
+
+  getPlayerLabel() {
+    return this._playerLabel || 'CIO';
+  }
+
+  getRawHandle() {
+    return this._playerLabel || '';
+  }
+
+  setPlayerLabel(raw) {
+    const clean = typeof raw === 'string' && raw.trim().length > 0 ? sanitizePlayerLabel(raw) : '';
+    this._playerLabel = clean === 'CIO' ? '' : clean;
+    if (this._storage) {
+      try {
+        if (this._playerLabel) {
+          this._storage.setItem(this.handleKey, this._playerLabel);
+        } else {
+          this._storage.removeItem(this.handleKey);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return this.getPlayerLabel();
+  }
+
+  getMode() {
+    return this._mode;
+  }
+
+  getTotalRemoteRuns() {
+    return this._totalRemoteRuns;
+  }
+
+  async _fetchJson(url, options = {}) {
+    if (!this._fetch) throw new Error('fetch unavailable');
+    const hasAbort = typeof AbortController === 'function';
+    const ctrl = hasAbort ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), this.timeoutMs) : null;
+    try {
+      const res = await this._fetch(url, {
+        ...options,
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!res || !res.ok) {
+        const status = res ? res.status : 0;
+        throw new Error(`HTTP ${status}`);
+      }
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async listLocalTop(limit = 10) {
+    return this.local.listTop(limit);
+  }
+
+  async listTop(limit = 10) {
+    const cap = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
+    try {
+      const data = await this._fetchJson(`${this.baseUrl}/api/leaderboard?limit=${encodeURIComponent(cap)}`);
+      if (data && Array.isArray(data.entries)) {
+        this._mode = 'conference';
+        this._remoteEntries = data.entries.map(sanitizeEntry).filter(Boolean);
+        this._totalRemoteRuns = Number(data.totalRuns) || this._remoteEntries.length;
+        return this._remoteEntries.slice(0, cap);
+      }
+    } catch {
+      // Static hosting or offline: fall back cleanly to local store
+    }
+    this._mode = 'local';
+    return this.local.listTop(cap);
+  }
+
+  async submitRun(summary) {
+    const enriched = {
+      ...summary,
+      playerLabel: sanitizePlayerLabel(summary?.playerLabel || this.getPlayerLabel()),
+    };
+    const localRes = await this.local.submitRun(enriched);
+
+    if (enriched.seedSource === 'custom') {
+      return {
+        ...localRes,
+        localEntries: localRes.entries,
+        entries: this._mode === 'conference' ? this._remoteEntries : localRes.entries,
+        savedToShared: false,
+        mode: this._mode,
+        totalRuns: this._totalRemoteRuns,
+      };
+    }
+
+    try {
+      const remote = await this._fetchJson(`${this.baseUrl}/api/leaderboard`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(enriched),
+      });
+      if (remote && Array.isArray(remote.entries)) {
+        this._mode = 'conference';
+        this._remoteEntries = remote.entries.map(sanitizeEntry).filter(Boolean);
+        this._totalRemoteRuns = Number(remote.totalRuns) || this._remoteEntries.length;
+        return {
+          entry: sanitizeEntry(remote.entry) || localRes.entry,
+          entries: this._remoteEntries,
+          localEntries: localRes.entries,
+          rank: remote.rank ?? null,
+          totalRuns: this._totalRemoteRuns,
+          isPersonalBest: Boolean(remote.isPersonalBest),
+          savedToShared: Boolean(remote.savedToShared),
+          mode: 'conference',
+        };
+      }
+    } catch {
+      // Offline / static / rate-limited: local save already succeeded
+    }
+
+    return {
+      ...localRes,
+      localEntries: localRes.entries,
+      savedToShared: false,
+      mode: this._mode,
+      totalRuns: this._totalRemoteRuns,
+    };
+  }
+
+  async clear() {
+    this._remoteEntries = [];
+    this._totalRemoteRuns = 0;
+    return this.local.clear();
+  }
+}
+
+export function createHybridLeaderboardStore(options) {
+  return new HybridLeaderboardStore(options);
 }

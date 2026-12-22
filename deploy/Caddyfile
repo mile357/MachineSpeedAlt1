@@ -1,0 +1,13 @@
+# Example Caddy reverse proxy config for Machine Speed (automatic HTTPS via Let's Encrypt).
+# Run the app container with:
+#   TRUST_PROXY=1 PUBLIC_ORIGIN=https://machinespeed.example.com ENABLE_HSTS=1
+#
+# Replace machinespeed.example.com with your conference domain.
+
+machinespeed.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8000 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+}

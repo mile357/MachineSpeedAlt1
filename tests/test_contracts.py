@@ -714,6 +714,8 @@ class TestSecurityAndAccessibility(unittest.TestCase):
             ".tech-deploy-btn",
             ".tutorial-next-btn",
             ".tutorial-skip-btn",
+            ".handle-input",
+            ".scores-scope-btn",
         )
         for selector in must_meet_44:
             pattern = re.compile(

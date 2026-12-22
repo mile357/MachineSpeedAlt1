@@ -40,7 +40,8 @@
   - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,overlays,onboarding,tutorial}.js`
   - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,barks}.json`
   - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`, `43KB` total — zero-orphan-assets enforced); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards
-  - Automated Tests: `python3 scripts/run_tests.py` unified zero-dep CLI gate running `tests/test_contracts.py` (`16/16` Python stdlib `unittest` meta-tests) and `tests/runner.mjs` / `tests/runner.html` (`77/77` zero-dep ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/{assert,loadData}.mjs`)
+  - Server & Deployment: `server.py`, `server/{app,db}.py` (zero-dep Python 3 stdlib + SQLite WAL `/api/leaderboard` + hardened HTTP security headers), `Dockerfile`, `docker-compose.yml`, `deploy/Caddyfile`, `scripts/smoke_check.py`
+  - Automated Tests: `python3 scripts/run_tests.py` unified zero-dep CLI gate running `tests/test_contracts.py` + `tests/test_server.py` (`23/23` Python stdlib `unittest` tests) and `tests/runner.mjs` / `tests/runner.html` (`78/78` zero-dep ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/{assert,loadData}.mjs`)
 
 ---
 
@@ -49,18 +50,24 @@
 Before finishing any change, run:
 
 ```bash
-# Unified CLI test gate (Python meta-tests + ES module simulation/service/balance tests via Node or macOS jsc)
+# Unified CLI test gate (23 Python contract/server tests + 78 ES module sim/service/balance tests)
 python3 scripts/run_tests.py
 
-# Structural, JSON schema, PNG parity, Blue Option parity, CSP & WCAG contrast meta-tests only
+# Live TCP pre-deploy smoke check (HTTP headers, MIME, traversal defense, /api/health & /api/leaderboard)
+python3 scripts/smoke_check.py
+
+# Structural, JSON schema, PNG parity, CSP, WCAG & server tests only
 python3 -m unittest discover -s tests -v
+
+# Run conference server locally (serves public/ + SQLite WAL leaderboard on 127.0.0.1:8000)
+python3 server.py
 
 # Serve repo root locally ONLY to run browser ES module suite (never bind 0.0.0.0 on shared networks)
 python3 -m http.server 8000 --bind 127.0.0.1
 # Open http://localhost:8000/tests/runner.html (or headless Chromium/Vivaldi CDP)
 # Headless Vivaldi CDP on macOS: pass --disable-vivaldi --headless=new --remote-allow-origins=*
 
-# Serve game only (deploy only public/ on hosted servers)
+# Serve game static-only (client automatically falls back to browser-local high scores)
 python3 -m http.server 8000 --bind 127.0.0.1 --directory public
 ```
 

@@ -71,7 +71,11 @@ import {
   queueAlert,
   resolveAllPendingAlertsAsExpired,
 } from '../public/src/engine/incidents.js';
-import { LocalLeaderboardStore } from '../public/src/services/leaderboard.js';
+import {
+  HybridLeaderboardStore,
+  LocalLeaderboardStore,
+  sanitizePlayerLabel,
+} from '../public/src/services/leaderboard.js';
 import { AUDIO_EVENTS, AudioEngine } from '../public/src/services/audio.js';
 import {
   KICKOFF_TUTORIAL_BEATS,
@@ -3151,5 +3155,85 @@ describe('Phase A3: dt-chunking invariance, AudioEngine Web Audio synth, CIO arc
     defTrust.phase = 'defeat';
     defTrust.defeatReason = 'trust_collapse';
     assert.equal(classifyCioArchetype(defTrust, { healthMultiplier: 0.7 }).id, 'viral_meltdown');
+  });
+
+  test('HybridLeaderboardStore syncs with remote conference API, sanitizes handles, and falls back locally when offline', async () => {
+    assert.equal(sanitizePlayerLabel('  ParkCity_CIO!  '), 'ParkCity_CIO');
+    assert.equal(sanitizePlayerLabel('exec@corp.com'), 'exec');
+    assert.equal(sanitizePlayerLabel(''), 'CIO');
+
+    const mem = new Map();
+    const fakeStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    };
+
+    const remoteBoard = [];
+    const onlineFetch = async (url, opts = {}) => {
+      if (opts.method === 'POST') {
+        const body = JSON.parse(opts.body);
+        remoteBoard.push({ ...body, id: `srv_${remoteBoard.length + 1}` });
+        remoteBoard.sort((a, b) => b.finalValuation - a.finalValuation);
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            entry: remoteBoard[0],
+            entries: remoteBoard,
+            rank: 1,
+            totalRuns: remoteBoard.length,
+            isPersonalBest: true,
+            savedToShared: true,
+            mode: 'conference',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ entries: remoteBoard, totalRuns: remoteBoard.length, mode: 'conference' }),
+      };
+    };
+
+    const store = new HybridLeaderboardStore({ storage: fakeStorage, fetchImpl: onlineFetch });
+    assert.equal(store.setPlayerLabel('SkiCISO'), 'SkiCISO');
+    assert.equal(store.getRawHandle(), 'SkiCISO');
+
+    const initList = await store.listTop(10);
+    assert.equal(store.getMode(), 'conference');
+    assert.equal(initList.length, 0);
+
+    const sub = await store.submitRun({
+      seed: 20260401,
+      seedSource: 'random',
+      outcome: 'victory',
+      monthsSurvived: 12,
+      finalValuation: 2_350_000,
+      archetype: { id: 'wartime_legend', title: 'Wartime Legend' },
+    });
+    assert.equal(sub.savedToShared, true);
+    assert.equal(sub.rank, 1);
+    assert.equal(sub.entries[0].playerLabel, 'SkiCISO');
+
+    // Custom seed stays local-only even when conference server is live
+    const customSub = await store.submitRun({
+      seed: 9999,
+      seedSource: 'custom',
+      outcome: 'victory',
+      monthsSurvived: 12,
+      finalValuation: 9_000_000,
+    });
+    assert.equal(customSub.savedToShared, false);
+    assert.equal(remoteBoard.length, 1);
+
+    // Offline/static fallback (404 from static http.server) degrades seamlessly to local
+    const offlineStore = new HybridLeaderboardStore({
+      storage: fakeStorage,
+      fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    });
+    const localList = await offlineStore.listTop(10);
+    assert.equal(offlineStore.getMode(), 'local');
+    assert.equal(localList.length, 2, 'offline fallback reads locally saved runs');
   });
 });

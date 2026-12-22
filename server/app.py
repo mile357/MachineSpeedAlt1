@@ -1,0 +1,458 @@
+"""Machine Speed — Zero-Dependency Conference HTTP Server (Python 3 stdlib + SQLite WAL).
+
+Serves ONLY `public/` static assets with hardened HTTP security headers and exposes:
+  - GET    /api/health       -> lightweight liveness JSON
+  - GET    /api/leaderboard  -> shared conference leaderboard (random-seed runs, victory-first)
+  - POST   /api/leaderboard  -> validated, rate-limited, same-origin run submission
+  - DELETE /api/leaderboard  -> admin-only clear (requires LEADERBOARD_ADMIN_TOKEN env var)
+"""
+
+from __future__ import annotations
+
+import hmac
+import http.server
+import json
+import mimetypes
+import os
+import pathlib
+import signal
+import sys
+import threading
+import urllib.parse
+from typing import Any
+
+from server.db import (
+    DEFAULT_LIST_LIMIT,
+    MAX_LIST_LIMIT,
+    check_and_record_rate_limit,
+    clear_runs,
+    init_db,
+    list_top_runs,
+    submit_run,
+)
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PUBLIC_DIR = (ROOT / "public").resolve()
+
+MAX_JSON_BODY_BYTES = 4096
+
+# Hardened HTTP CSP (matches index.html meta CSP + adds HTTP-only frame-ancestors 'none')
+HTTP_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "form-action 'none'; "
+    "frame-ancestors 'none';"
+)
+
+MIME_OVERRIDES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def _env_truthy(name: str, default: bool = False) -> bool:
+    val = os.environ.get(name)
+    if val is None:
+        return default
+    return val.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _normalize_origin(scheme: str, host: str) -> str:
+    scheme_l = scheme.strip().lower()
+    host_l = host.strip().lower()
+    if scheme_l == "http" and host_l.endswith(":80"):
+        host_l = host_l[:-3]
+    elif scheme_l == "https" and host_l.endswith(":443"):
+        host_l = host_l[:-4]
+    return f"{scheme_l}://{host_l}"
+
+
+def _parse_origin_header(raw_origin: str) -> str | None:
+    if not raw_origin:
+        return None
+    stripped = raw_origin.strip()
+    if stripped.lower() == "null":
+        return None
+    parsed = urllib.parse.urlsplit(stripped)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        return None
+    return _normalize_origin(parsed.scheme, parsed.netloc)
+
+
+class ServerConfig:
+    def __init__(
+        self,
+        *,
+        public_dir: pathlib.Path = PUBLIC_DIR,
+        db_path: pathlib.Path | None = None,
+        trust_proxy: bool | None = None,
+        public_origin: str | None = None,
+        enable_hsts: bool | None = None,
+        rate_limit_per_min: int | None = None,
+        admin_token: str | None = None,
+    ) -> None:
+        self.public_dir = pathlib.Path(public_dir).resolve()
+        if db_path is not None:
+            self.db_path = pathlib.Path(db_path)
+        else:
+            env_db = os.environ.get("DB_PATH")
+            if env_db:
+                self.db_path = pathlib.Path(env_db)
+            else:
+                data_dir = pathlib.Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
+                self.db_path = data_dir / "leaderboard.sqlite3"
+        self.trust_proxy = (
+            _env_truthy("TRUST_PROXY", False) if trust_proxy is None else bool(trust_proxy)
+        )
+        raw_pub = (
+            os.environ.get("PUBLIC_ORIGIN", "") if public_origin is None else (public_origin or "")
+        )
+        self.public_origin = _parse_origin_header(raw_pub) if raw_pub.strip() else None
+        self.enable_hsts = (
+            _env_truthy("ENABLE_HSTS", False) if enable_hsts is None else bool(enable_hsts)
+        )
+        if rate_limit_per_min is not None:
+            self.rate_limit_per_min = max(0, int(rate_limit_per_min))
+        else:
+            try:
+                self.rate_limit_per_min = max(
+                    0, int(os.environ.get("LEADERBOARD_RATE_LIMIT_PER_MIN", "30"))
+                )
+            except ValueError:
+                self.rate_limit_per_min = 30
+        self.admin_token = (
+            os.environ.get("LEADERBOARD_ADMIN_TOKEN", "")
+            if admin_token is None
+            else (admin_token or "")
+        ).strip()
+
+
+class MachineSpeedHTTPServer(http.server.ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address: tuple[str, int], config: ServerConfig) -> None:
+        self.config = config
+        init_db(config.db_path)
+        super().__init__(server_address, MachineSpeedRequestHandler)
+
+
+class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
+    server_version = "MachineSpeed/1.0"
+    sys_version = ""
+
+    @property
+    def cfg(self) -> ServerConfig:
+        return self.server.config  # type: ignore[attr-defined]
+
+    def log_message(self, format: str, *args: Any) -> None:
+        if _env_truthy("QUIET_LOGS", False):
+            return
+        sys.stderr.write(f"[server] {self.client_address[0]} {format % args}\n")
+
+    def _safe_header(self, name: str) -> str:
+        hdrs = getattr(self, "headers", None)
+        if hdrs is None:
+            return ""
+        val = hdrs.get(name)
+        return str(val).strip() if val is not None else ""
+
+    def _is_trusted_proxy_peer(self) -> bool:
+        if not self.cfg.trust_proxy:
+            return False
+        peer_ip = self.client_address[0] if self.client_address else ""
+        return bool(peer_ip)
+
+    def _request_scheme(self) -> str:
+        if self._is_trusted_proxy_peer():
+            xfp = self._safe_header("X-Forwarded-Proto").split(",")[0].strip().lower()
+            if xfp in {"http", "https"}:
+                return xfp
+        return "http"
+
+    def _expected_origins(self) -> set[str]:
+        origins: set[str] = set()
+        if self.cfg.public_origin:
+            origins.add(self.cfg.public_origin)
+        host = self._safe_header("Host")
+        scheme = self._request_scheme()
+        if host:
+            origins.add(_normalize_origin(scheme, host))
+            if scheme == "https":
+                origins.add(_normalize_origin("http", host))
+        if self._is_trusted_proxy_peer():
+            xfh = self._safe_header("X-Forwarded-Host").split(",")[0].strip()
+            if xfh:
+                origins.add(_normalize_origin(scheme, xfh))
+        return origins
+
+    def _client_ip(self) -> str:
+        if self._is_trusted_proxy_peer():
+            xff = self._safe_header("X-Forwarded-For")
+            if xff:
+                parts = [p.strip() for p in xff.split(",") if p.strip()]
+                if parts:
+                    return parts[-1]
+        return self.client_address[0] if self.client_address else "unknown"
+
+    def _write_security_headers(self, cache_control: str) -> None:
+        self.send_header("Content-Security-Policy", HTTP_CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), screen-wake-lock=(self)",
+        )
+        self.send_header("Cache-Control", cache_control)
+        if self.cfg.enable_hsts or self._request_scheme() == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        self._send_text_error(code, message or "Error")
+
+    def _send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self._write_security_headers("no-store")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        if getattr(self, "command", "GET") != "HEAD":
+            self.wfile.write(body)
+
+    def _send_text_error(self, status: int, message: str) -> None:
+        body = f"{status} {message}\n".encode("utf-8")
+        self.send_response(status)
+        self._write_security_headers("no-store")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if getattr(self, "command", "GET") != "HEAD":
+            self.wfile.write(body)
+
+    def _check_origin_for_mutation(self) -> bool:
+        raw_origin = self._safe_header("Origin")
+        if not raw_origin:
+            return True
+        parsed = _parse_origin_header(raw_origin)
+        if parsed is None:
+            return False
+        return parsed in self._expected_origins()
+
+    def _route_path(self) -> tuple[str, dict[str, list[str]]]:
+        parsed = urllib.parse.urlsplit(self.path)
+        raw_path = parsed.path or "/"
+        norm = raw_path.rstrip("/") if raw_path.startswith("/api/") else raw_path
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+        return norm, query
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_GET(self) -> None:
+        path, query = self._route_path()
+        if path == "/api/health":
+            self._send_json(200, {"ok": True, "mode": "conference"})
+            return
+
+        if path == "/api/leaderboard":
+            raw_limit = query.get("limit", [str(DEFAULT_LIST_LIMIT)])[0]
+            try:
+                limit = max(1, min(MAX_LIST_LIMIT, int(raw_limit)))
+            except ValueError:
+                limit = DEFAULT_LIST_LIMIT
+            data = list_top_runs(self.cfg.db_path, limit=limit)
+            self._send_json(200, data)
+            return
+
+        if path.startswith("/api/"):
+            self._send_json(404, {"error": "Not found"})
+            return
+
+        self._serve_static(path)
+
+    def do_POST(self) -> None:
+        path, _ = self._route_path()
+        if path != "/api/leaderboard":
+            self._send_json(404, {"error": "Not found"})
+            return
+
+        if not self._check_origin_for_mutation():
+            self._send_json(403, {"error": "Cross-origin or null Origin rejected"})
+            return
+
+        ctype = self._safe_header("Content-Type").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._send_json(415, {"error": "Content-Type must be application/json"})
+            return
+
+        raw_len = self._safe_header("Content-Length")
+        try:
+            content_len = int(raw_len)
+        except ValueError:
+            self._send_json(400, {"error": "Missing or invalid Content-Length"})
+            return
+        if content_len <= 0:
+            self._send_json(400, {"error": "Request body must not be empty"})
+            return
+        if content_len > MAX_JSON_BODY_BYTES:
+            self._send_json(413, {"error": "Payload too large"})
+            return
+
+        allowed, retry_after = check_and_record_rate_limit(
+            self.cfg.db_path,
+            f"submit:{self._client_ip()}",
+            max_requests=self.cfg.rate_limit_per_min,
+            window_sec=60,
+        )
+        if not allowed:
+            self._send_json(
+                429,
+                {"error": "Too many submissions; please retry shortly", "retryAfter": retry_after},
+                extra_headers={"Retry-After": str(retry_after)},
+            )
+            return
+
+        body_bytes = self.rfile.read(content_len)
+        try:
+            payload = json.loads(body_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Malformed JSON body"})
+            return
+
+        result, err = submit_run(self.cfg.db_path, payload)
+        if err or result is None:
+            self._send_json(400, {"error": err or "Invalid run summary"})
+            return
+
+        self._send_json(201, result)
+
+    def do_DELETE(self) -> None:
+        path, _ = self._route_path()
+        if path != "/api/leaderboard":
+            self._send_json(404, {"error": "Not found"})
+            return
+
+        if not self._check_origin_for_mutation():
+            self._send_json(403, {"error": "Cross-origin or null Origin rejected"})
+            return
+
+        expected = self.cfg.admin_token
+        auth = self._safe_header("Authorization")
+        provided = auth[7:].strip() if auth.startswith("Bearer ") else ""
+        if not expected or not provided or not hmac.compare_digest(provided, expected):
+            self._send_json(403, {"error": "Admin authorization required"})
+            return
+
+        deleted = clear_runs(self.cfg.db_path)
+        self._send_json(200, {"ok": True, "deleted": deleted})
+
+    def _serve_static(self, url_path: str) -> None:
+        decoded = urllib.parse.unquote(url_path)
+        if "\x00" in decoded:
+            self._send_text_error(400, "Bad Request")
+            return
+
+        rel = decoded.lstrip("/")
+        if rel == "":
+            rel = "index.html"
+
+        parts = pathlib.PurePosixPath(rel).parts
+        if any(p in {"..", "."} or p.startswith(".") for p in parts):
+            self._send_text_error(403, "Forbidden")
+            return
+
+        candidate = (self.cfg.public_dir / rel).resolve()
+        public_root = self.cfg.public_dir
+        try:
+            candidate.relative_to(public_root)
+        except ValueError:
+            self._send_text_error(403, "Forbidden")
+            return
+
+        if candidate.is_dir():
+            self._send_text_error(403, "Forbidden")
+            return
+
+        if not candidate.is_file():
+            self._send_text_error(404, "Not Found")
+            return
+
+        ext = candidate.suffix.lower()
+        content_type = (
+            MIME_OVERRIDES.get(ext)
+            or mimetypes.guess_type(str(candidate))[0]
+            or "application/octet-stream"
+        )
+        cache_control = "public, max-age=86400" if ext in {".png", ".svg", ".ico"} else "no-cache"
+
+        try:
+            data = candidate.read_bytes()
+        except OSError:
+            self._send_text_error(500, "Internal Server Error")
+            return
+
+        self.send_response(200)
+        self._write_security_headers(cache_control)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if getattr(self, "command", "GET") != "HEAD":
+            self.wfile.write(data)
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    config: ServerConfig | None = None,
+) -> MachineSpeedHTTPServer:
+    cfg = config or ServerConfig()
+    return MachineSpeedHTTPServer((host, port), cfg)
+
+
+def main() -> int:
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8000"))
+    cfg = ServerConfig()
+    httpd = create_server(host=host, port=port, config=cfg)
+
+    def _shutdown_handler(signum: int, _frame: Any) -> None:
+        sys.stderr.write(f"[server] Received signal {signum}; shutting down cleanly...\n")
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _shutdown_handler)
+    signal.signal(signal.SIGINT, _shutdown_handler)
+
+    sys.stderr.write(
+        f"[server] Machine Speed serving {cfg.public_dir} on http://{host}:{port} "
+        f"(SQLite WAL: {cfg.db_path})\n"
+    )
+    try:
+        httpd.serve_forever(poll_interval=0.5)
+    finally:
+        httpd.server_close()
+    return 0
