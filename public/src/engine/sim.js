@@ -66,7 +66,6 @@ import {
   computeRoomDynamics,
   getMonthOperatingProfit,
   refreshTreasurySnapshot,
-  tickElasticOpexIdle,
 } from './economics.js';
 import {
   dispatchStaffMove,
@@ -155,7 +154,6 @@ export function getRunSummary(state) {
     spendBreakdown: {
       capex: roundMoney(state.treasury.cumulativeSpend.capex),
       capexUpkeep: roundMoney(state.treasury.cumulativeSpend.capexUpkeep || 0),
-      elasticOpex: roundMoney(state.treasury.cumulativeSpend.elasticOpex),
       payroll: roundMoney(state.treasury.cumulativeSpend.payroll),
       agentCompute: roundMoney(state.treasury.cumulativeSpend.agentCompute || 0),
       incidentLoss: roundMoney(state.treasury.cumulativeSpend.incidentLoss),
@@ -298,7 +296,6 @@ function roundSpendObj(s) {
     revenue: roundMoney(s?.revenue || 0),
     capex: roundMoney(s?.capex || 0),
     capexUpkeep: roundMoney(s?.capexUpkeep || 0),
-    elasticOpex: roundMoney(s?.elasticOpex || 0),
     payroll: roundMoney(s?.payroll || 0),
     agentCompute: roundMoney(s?.agentCompute || 0),
     incidentLoss: roundMoney(s?.incidentLoss || 0),
@@ -414,7 +411,6 @@ function completeMonth(state, data) {
         monthlyPayroll: totals.monthlyPayroll,
         monthlyAgentCompute: totals.monthlyAgentCompute,
         monthlyCapexUpkeep: totals.monthlyCapexUpkeep,
-        monthlyElasticOpex: totals.monthlyElasticOpex,
         monthlySecurityDrag: totals.monthlySecurityDrag,
         netMonthlyCashFlow: totals.netMonthlyCashFlow,
       },
@@ -547,10 +543,7 @@ export function step(state, dtSeconds) {
       events.push({ type: 'OVERDRAFT_WARNING', cash: roundMoney(next.treasury.cash) });
     }
 
-    // 5. Elastic OpEx idle tracking
-    events.push(...tickElasticOpexIdle(next, data, TICK_DT));
-
-    // 6. Active room event red bars (progress countdown)
+    // 5. Active room event red bars (progress countdown)
     events.push(...tickActiveEvents(next, data, TICK_DT));
 
     // 7. Pending Live Office Feed alerts (20s countdown & worst-case auto-expire)
@@ -667,41 +660,6 @@ export function getPreview(state, action) {
       willPauseForHuman,
       missingPrereqs,
       unlocksBlueOptionLabel: up.unlocksBlueOptionLabel || null,
-    };
-  }
-
-  if (action.type === 'TOGGLE_OPEX') {
-    const dept = state.departments[action.departmentId];
-    if (!dept) {
-      return {
-        valid: false,
-        reason: 'Unknown department',
-        nextActive: false,
-        monthlyBurnDelta: 0,
-        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
-      };
-    }
-    const opex = data.opexById.get(dept.elasticOpexId);
-    if (!opex) {
-      return {
-        valid: false,
-        reason: 'No Elastic OpEx configured',
-        nextActive: false,
-        monthlyBurnDelta: 0,
-        newNetMonthlyCashFlow: currentTotals.netMonthlyCashFlow,
-      };
-    }
-    const nextActive = typeof action.active === 'boolean' ? action.active : !dept.elasticOpexActive;
-    const discount = clamp(state.modifiers.elasticOpexDiscount || 0, 0, 0.5);
-    const effectiveBurn = roundMoney(opex.monthlyBurn * (1 - discount));
-    const monthlyBurnDelta =
-      nextActive === dept.elasticOpexActive ? 0 : nextActive ? -effectiveBurn : effectiveBurn;
-    return {
-      valid: true,
-      reason: nextActive ? `Enable ${opex.shortName}` : `Pause ${opex.shortName}`,
-      nextActive,
-      monthlyBurnDelta,
-      newNetMonthlyCashFlow: roundMoney(currentTotals.netMonthlyCashFlow + monthlyBurnDelta),
     };
   }
 
@@ -1041,34 +999,6 @@ export function dispatch(state, action) {
         name: up.name,
       });
       events.push(...slotEvents);
-      break;
-    }
-
-    case 'TOGGLE_OPEX': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      const dept = next.departments[action.departmentId];
-      if (!dept) {
-        return reject('INVALID_ROOM', `Unknown department: ${action.departmentId}`);
-      }
-      const nextActive = typeof action.active === 'boolean' ? action.active : !dept.elasticOpexActive;
-      const wasIdleWarning = dept.idleWarning;
-      dept.elasticOpexActive = nextActive;
-      dept.elasticIdleSeconds = 0;
-      dept.idleWarning = false;
-
-      if (nextActive) {
-        next.onboardingFlags.firstSpend = true;
-      } else if (wasIdleWarning) {
-        next.onboardingFlags.firstIdleNudge = true;
-      }
-      events.push({
-        type: 'OPEX_TOGGLED',
-        departmentId: action.departmentId,
-        opexId: dept.elasticOpexId,
-        active: nextActive,
-      });
       break;
     }
 

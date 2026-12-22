@@ -2023,7 +2023,7 @@ button:focus-visible,
 .spend-svg { width: 100%; height: 9px; display: block; }
 .spend-bg { fill: var(--bg-surface-alt); }
 .spend-capex { fill: var(--cobalt); }
-.spend-opex { fill: var(--amber); }
+.spend-bots { fill: var(--amber); }
 .spend-payroll { fill: var(--emerald); }
 .spend-compute { fill: #6366F1; }
 .spend-loss { fill: var(--crimson); }

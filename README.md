@@ -22,7 +22,7 @@ You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) insi
   - **Team Chat** sidebar with newest-at-bottom Slack-style messages on every move/hire/upgrade/settings/speed change, **bottom-pinned Red Alerts** right above `⏸ Pause | ▶ 1x | ▶▶ 2x`, and **100 unique ambient barks** (`public/src/data/barks.json`) firing every 10 real seconds of silence while running (decoupled from `state.rngState`).
   - **Diegetic CEO Tutorial in Team Chat**: Pure zero-DOM `public/src/ui/tutorial.js` replaces the static Kickoff modal with visually distinct Cobalt **CEO** tutorial cards + **`'tutorial'`** chime (`11` audio events). Pre-Q1 Kickoff expands Team Chat (collapsing empty Profit Slide & workforce pill while keeping Cash & Room Traits visible) with 4-beat `Got it (n/4) →` / `Skip` stepping and `💬 CEO Tips` replay. Includes Title screen **`Show Tutorial Messages`** checkbox, `•••` **`CEO Tutorial Tips`** toggle (gating `onboarding.js` cues too), silent auto-pause on first incident & first poaching preserving `2×` via `OPEN_ALERT.resumeSpeed`, and Q1 full upgrade tip + Q2/Q3 short reminders.
   - **Content & Services**: Synthesized Web Audio chimes, pluggable `LocalLeaderboardStore` adapter, and strict CSP (`default-src 'self'`).
-- **Verification**: `15/15` Python stdlib meta-tests (`tests/test_contracts.py`) and `73/73` browser ES module tests (`tests/runner.html`, executing `tests/{sim,balance}.test.mjs` via headless Vivaldi CDP using `--disable-vivaldi --headless=new --remote-allow-origins=*`).
+- **Verification**: Unified CLI gate `python3 scripts/run_tests.py` running `16/16` Python stdlib meta-tests (`tests/test_contracts.py`) and `77/77` ES module tests (`tests/runner.mjs` via Node/macOS `jsc`, plus browser `tests/runner.html`, executing `tests/{sim,balance}.test.mjs`).
 
 ## Current Phase: Server-Hosted Polish, Balance & Release Readiness
 
@@ -35,7 +35,10 @@ You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) insi
 python3 -m http.server 8000 --bind 127.0.0.1 --directory public
 # Open http://localhost:8000
 
-# Run structural, JSON schema, asset header, CSP & WCAG contrast meta-tests
+# Run full CLI test gate (Python meta-tests + ES module sim/service/balance tests)
+python3 scripts/run_tests.py
+
+# Run structural, JSON schema, PNG parity, CSP & WCAG contrast meta-tests only
 python3 -m unittest discover -s tests -v
 
 # Run pure ES module simulation & balance tests (serve repo root on localhost ONLY — never expose repo root on shared networks)

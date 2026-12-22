@@ -983,7 +983,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
       [`Q${qNum} Revenue`, revAmt, 'spend-payroll'],
       ['People & HR', peopleAmt, 'spend-capex'],
       ['Tech / CapEx', techAmt, 'spend-compute'],
-      ['AI Bots', botAmt, 'spend-opex'],
+      ['AI Bots', botAmt, 'spend-bots'],
       ['Incident Loss', lossAmt, 'spend-loss']
     ]) {
       const r = document.createElement('div');

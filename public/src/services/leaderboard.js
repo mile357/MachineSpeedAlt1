@@ -83,7 +83,6 @@ const SPEND_KEYS = [
   'revenue',
   'capex',
   'capexUpkeep',
-  'elasticOpex',
   'payroll',
   'agentCompute',
   'incidentLoss',

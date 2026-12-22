@@ -17,7 +17,6 @@ export const ALERT_TIMEOUT_SEC = 20; // simulated seconds before unanswered aler
 export const TRAIT_SCALE_PER_MONTH = 4.0; // pts/mo per 1.0x deviation from break-even 1.0x room multiplier
 export const STARTING_CASH = 320000;
 export const OVERDRAFT_LIMIT = -50000;
-export const IDLE_OPEX_WARNING_SEC = 10;
 export const BURNOUT_WARNING_THRESHOLD = 50;
 export const STANDARD_TRANSIT_SEC = 2.0;
 export const QUARTERLY_REVIEW_MONTHS = [3, 6, 9];
@@ -64,7 +63,6 @@ export function createEmptyQuarterSpend() {
     revenue: 0,
     capex: 0,
     capexUpkeep: 0,
-    elasticOpex: 0,
     payroll: 0,
     agentCompute: 0,
     incidentLoss: 0,
@@ -164,18 +162,12 @@ export function pushMemo(state, text, tone = 'info', meta = null) {
 
 export function indexData(rawData) {
   const capexById = new Map();
-  const opexById = new Map();
-  const opexByDept = new Map();
   const archetypeByRole = new Map();
   const incidentById = new Map();
   const agentById = new Map();
 
   for (const item of rawData?.upgrades?.capex || []) {
     capexById.set(item.id, item);
-  }
-  for (const item of rawData?.upgrades?.elasticOpex || []) {
-    opexById.set(item.id, item);
-    opexByDept.set(item.department, item);
   }
   for (const item of rawData?.upgrades?.staffArchetypes || []) {
     archetypeByRole.set(item.role, item);
@@ -197,7 +189,6 @@ export function indexData(rawData) {
     },
     upgrades: rawData?.upgrades || {
       capex: [],
-      elasticOpex: [],
       staffArchetypes: [],
       starterStaff: [],
       staffNamePool: [],
@@ -214,8 +205,6 @@ export function indexData(rawData) {
       archetypes: [],
     },
     capexById,
-    opexById,
-    opexByDept,
     archetypeByRole,
     incidentById,
     agentById,
@@ -752,16 +741,11 @@ export function createInitialState(rawData, options = {}) {
 
   const departments = {};
   for (const deptId of DEPARTMENTS) {
-    const opex = data.opexByDept.get(deptId);
     departments[deptId] = {
       id: deptId,
       capexOwned: [],
       deployments: [],
       maxConcurrentDeploys: 0,
-      elasticOpexId: opex ? opex.id : '',
-      elasticOpexActive: false,
-      elasticIdleSeconds: 0,
-      idleWarning: false,
       activeEvent: null,
     };
   }
@@ -869,7 +853,6 @@ export function createInitialState(rawData, options = {}) {
       monthlyPayroll: 0,
       monthlyAgentCompute: 0,
       monthlyCapexUpkeep: 0,
-      monthlyElasticOpex: 0,
       monthlySecurityDrag: 0,
       netMonthlyCashFlow: 0,
       effectiveNetMonthlyCashFlow: 0,
@@ -882,7 +865,6 @@ export function createInitialState(rawData, options = {}) {
       cumulativeSpend: {
         capex: 0,
         capexUpkeep: 0,
-        elasticOpex: 0,
         payroll: 0,
         agentCompute: 0,
         incidentLoss: 0,
@@ -941,7 +923,6 @@ export function createInitialState(rawData, options = {}) {
       securityDrainBonus: 0,
       infraCapacityBonus: 0,
       cxTrustBufferBonus: 0,
-      elasticOpexDiscount: 0,
       threatSeverityBonus: 0,
     },
 
@@ -985,7 +966,6 @@ export function createInitialState(rawData, options = {}) {
     onboardingFlags: {
       firstSpend: false,
       firstMove: false,
-      firstIdleNudge: false,
       ignitionComplete: false,
     },
 

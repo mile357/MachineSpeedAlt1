@@ -40,7 +40,7 @@
   - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,overlays,onboarding,tutorial}.js`
   - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,barks}.json`
   - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`, `43KB` total — zero-orphan-assets enforced); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards
-  - Automated Tests: `tests/test_contracts.py` (`15/15` Python stdlib `unittest` meta-tests) and `tests/runner.html` (`73/73` zero-dep browser ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/assert.mjs`)
+  - Automated Tests: `python3 scripts/run_tests.py` unified zero-dep CLI gate running `tests/test_contracts.py` (`16/16` Python stdlib `unittest` meta-tests) and `tests/runner.mjs` / `tests/runner.html` (`77/77` zero-dep ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/{assert,loadData}.mjs`)
 
 ---
 
@@ -49,7 +49,10 @@
 Before finishing any change, run:
 
 ```bash
-# Structural, JSON schema, PNG header, Blue Option parity, CSP & WCAG contrast meta-tests
+# Unified CLI test gate (Python meta-tests + ES module simulation/service/balance tests via Node or macOS jsc)
+python3 scripts/run_tests.py
+
+# Structural, JSON schema, PNG parity, Blue Option parity, CSP & WCAG contrast meta-tests only
 python3 -m unittest discover -s tests -v
 
 # Serve repo root locally ONLY to run browser ES module suite (never bind 0.0.0.0 on shared networks)

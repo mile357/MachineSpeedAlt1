@@ -4,6 +4,7 @@
  */
 
 import { assert, describe, test } from './assert.mjs';
+import { loadTestData } from './loadData.mjs';
 import {
   ALERT_TIMEOUT_SEC,
   AUTO_EXPIRE_COST_MULT,
@@ -54,6 +55,7 @@ import {
 import { createRng } from '../public/src/engine/rng.js';
 import {
   applyQuarterlyAgentDrift,
+  classifyCioArchetype,
   computeFinalValuation,
   computeHealthMultiplier,
   computeWeightedHealthMultiplier,
@@ -85,18 +87,7 @@ import {
 } from '../public/src/ui/tutorial.js';
 import { resolveActiveCue } from '../public/src/ui/onboarding.js';
 
-async function loadData() {
-  const [fiscalCalendar, upgrades, incidents, agents, candidates] = await Promise.all([
-    fetch('../public/src/data/fiscalCalendar.json').then((r) => r.json()),
-    fetch('../public/src/data/upgrades.json').then((r) => r.json()),
-    fetch('../public/src/data/incidents.json').then((r) => r.json()),
-    fetch('../public/src/data/agents.json').then((r) => r.json()),
-    fetch('../public/src/data/candidates.json').then((r) => r.json()),
-  ]);
-  return { fiscalCalendar, upgrades, incidents, agents, candidates };
-}
-
-const DATA = await loadData();
+const DATA = await loadTestData();
 
 describe('rng', () => {
   test('mulberry32 is strictly deterministic for identical seeds', () => {
@@ -264,16 +255,16 @@ describe('proportional room traits (1.0x flat, >1.0x up, <1.0x down) & AI bots',
     // Deploy AI agent into empty Product/Dev room (0 humans there!)
     const depRes = dispatch(s, {
       type: 'DEPLOY_AGENT',
-      modelId: 'agent_copilot_pro', // baseSkill 0.55, aiRiskPerMonth 1.4
+      modelId: 'agent_copilot_pro', // baseSkill 0.68, aiRiskPerMonth 1.1
       targetRoom: 'dev',
     });
     s = depRes.state;
     const bot = s.staff.find((u) => u.kind === 'agent');
     assert.ok(bot);
     assert.equal(bot.room, 'dev', 'During kickoff, agent places immediately');
-    assert.equal(s.roomMultipliers.dev, 0.55, 'AI Agent reports exact baseSkill (0.55x)');
+    assert.equal(s.roomMultipliers.dev, 0.68, 'AI Agent reports exact baseSkill (0.68x)');
     assert.equal(s.roomHumanMultipliers.dev, 0, 'AI Agent must NEVER contribute to Human upgrade build speed');
-    assert.ok(s.kpiRates.productQuality < 0, '0.55x AI Agent alone holds Product below 1.0x break-even');
+    assert.ok(s.kpiRates.productQuality < 0, '0.68x AI Agent alone holds Product below 1.0x break-even');
 
     // Queue upgrade in dev -> must be paused (needs_human) despite AI agent in room!
     const buyRes = dispatch(s, { type: 'BUY_TECH', nodeId: 'dev_auto_tests' });
@@ -464,11 +455,11 @@ describe('economics, revenue factors, burnout & defeat invariants', () => {
     base.month = 12;
     base.boardHistory.push({ month: 12, quarter: 4, targetProfit: 132000, actualProfit: 150000, missedTarget: false });
 
-    const balanced = structuredClone(base);
+    const balanced = cloneState(base);
     balanced.treasury.cash = 900000;
     balanced.kpis = { productQuality: 88, securityPosture: 82, systemUptime: 96, customerTrust: 92 };
 
-    const stripMined = structuredClone(base);
+    const stripMined = cloneState(base);
     stripMined.treasury.cash = 1080000;
     stripMined.kpis = { productQuality: 30, securityPosture: 18, systemUptime: 35, customerTrust: 32 };
 
@@ -745,11 +736,11 @@ describe('iteration 3: scarcity, surges, escalating cadence & talent attrition',
       assert.inRange(v, 40, 60);
     }
 
-    // Verify off-role human (<0.5x) and FetchBot Lite (0.35x) are NOT clamped to 0.5
+    // Verify off-role human (<0.5x) and FetchBot Lite (0.45x) are NOT clamped to 0.5
     const alice = a1.staff.find((u) => u.id === 'st_1');
     assert.inRange(alice.skills.cx, 0.35, 0.50);
     const sBot = dispatch(a1, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
-    assert.equal(sBot.roomMultipliers.cx, 0.35, 'FetchBot Lite must report exact 0.35x');
+    assert.equal(sBot.roomMultipliers.cx, 0.45, 'FetchBot Lite must report exact 0.45x');
     assert.equal(sBot.roomMultipliers.sec, alice.skills.sec, 'Alice reports exact sub-1.0x home skill');
   });
 
@@ -1218,7 +1209,7 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     assert.equal(valClean.annualizedMonth12Profit, valClean.annualizedRunRateProfit);
 
     // 3. Tanking Q1-Q2 KPIs permanently lowers computeWeightedHealthMultiplier even if Q3-Q4 & Dec 31 are 100%
-    const pristine = structuredClone(s);
+    const pristine = cloneState(s);
     pristine.kpis = { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 };
     pristine.quarterlyResults = [
       { quarter: 1, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
@@ -1226,7 +1217,7 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
       { quarter: 3, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
       { quarter: 4, kpis: { productQuality: 100, securityPosture: 100, systemUptime: 100, customerTrust: 100 } },
     ];
-    const tankedEarly = structuredClone(pristine);
+    const tankedEarly = cloneState(pristine);
     tankedEarly.quarterlyResults[0].kpis = { productQuality: 10, securityPosture: 10, systemUptime: 10, customerTrust: 10 };
     tankedEarly.quarterlyResults[1].kpis = { productQuality: 10, securityPosture: 10, systemUptime: 10, customerTrust: 10 };
     assert.equal(computeWeightedHealthMultiplier(pristine), 1.8);
@@ -1305,9 +1296,9 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     assert.ok(sBurn.kpis.customerTrust <= trustBefore - 5.5, 'Burnout resignation must reduce Customer Trust');
     assert.ok(sBurn.kpis.securityPosture <= secBefore - 5.5, 'Burnout resignation must reduce room trait');
 
-    const zeroBurn = structuredClone(sBurn);
+    const zeroBurn = cloneState(sBurn);
     zeroBurn.burnoutResignations = 0;
-    const withBurn = structuredClone(sBurn);
+    const withBurn = cloneState(sBurn);
     withBurn.burnoutResignations = 1;
     assert.closeTo(
       computeWeightedHealthMultiplier(zeroBurn) - computeWeightedHealthMultiplier(withBurn),
@@ -1368,15 +1359,17 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
         hiredMonth: 1,
       },
     ]);
+    const ztSecDelta =
+      DATA.upgrades.capex.find((u) => u.id === 'capex_sec_zero_trust')?.effects?.securityPostureMonthlyDelta ?? 4.0;
     const surgePartial = sPartial.activeSurges.includes('sec') ? -2.0 : 0;
     assert.closeTo(
       sPartial.kpiRates.securityPosture,
-      getSecDeltaWithoutUpgrade(0.2) + surgePartial + 3.5 * 0.4,
+      getSecDeltaWithoutUpgrade(0.2) + surgePartial + ztSecDelta * 0.4,
       0.05,
       '0.2x staffing must deliver 40% of completed upgrade passive rate'
     );
 
-    // 3. Threshold staffing (0.5x human): 100% passive bonus (+3.5/mo)
+    // 3. Threshold staffing (0.5x human): 100% passive bonus
     const sFull = setupRoom([
       {
         id: 'h_05',
@@ -1404,7 +1397,7 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     const surgeFull = sFull.activeSurges.includes('sec') ? -2.0 : 0;
     assert.closeTo(
       sFull.kpiRates.securityPosture,
-      getSecDeltaWithoutUpgrade(0.5) + surgeFull + 3.5,
+      getSecDeltaWithoutUpgrade(0.5) + surgeFull + ztSecDelta,
       0.05,
       '0.5x staffing must deliver 100% of completed upgrade passive rate'
     );
@@ -1530,13 +1523,13 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
 
     // Direct helper sanity check
     let sDirect = createGame(DATA, { seed: 5106, startPhase: 'running' });
-    sDirect.pendingAlerts = [structuredClone(sVic.pendingAlerts[0] || {
+    sDirect.pendingAlerts = [JSON.parse(JSON.stringify(sVic.pendingAlerts[0] || {
       id: 'alert_direct',
       incidentId: 'inc_direct',
       quarter: 4,
       title: 'Direct',
       options: [{ id: 'opt_w', label: 'W', costRange: [5000, 5000], isWorstDefault: true, roomImpacts: [] }],
-    })];
+    }))];
     const directEvts = resolveAllPendingAlertsAsExpired(sDirect, getData(sDirect));
     assert.equal(sDirect.pendingAlerts.length, 0);
     assert.ok(directEvts.some((e) => e.type === 'ALERT_EXPIRED'));
@@ -1652,10 +1645,10 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
 describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused builds, correlated HR & missed-quarter penalty', () => {
   test('bot 4-tier curve, 1-month decommission wind-down fee, and SKILL_MIN drift floor (no upward bounce)', () => {
     const expectedSkills = {
-      agent_intern_bot: 0.35,
-      agent_copilot_pro: 0.55,
-      agent_turbo_swarm: 0.80,
-      agent_frontier_oracle: 1.10,
+      agent_intern_bot: 0.45,
+      agent_copilot_pro: 0.68,
+      agent_turbo_swarm: 0.94,
+      agent_frontier_oracle: 1.22,
     };
     const models = DATA.agents.models;
     assert.equal(models.length, 4);
@@ -1675,7 +1668,7 @@ describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused bui
     s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
     const bot = s.staff.find((u) => u.kind === 'agent');
     const fee = bot.monthlyCompute;
-    assert.equal(fee, 6500);
+    assert.equal(fee, 5800);
     const cashBefore = s.treasury.cash;
     const opBefore = s.treasury.monthOperatingProfit;
     const actualBefore = s.treasury.monthActualProfit;
@@ -2908,5 +2901,255 @@ describe('P2 engine hardening (SIM-1..8) & leaderboard hardening (SEC-3/4/5)', (
     const top = await store.listTop(5);
     assert.equal(top.length, 2, 'both runs must survive a failed localStorage write');
     assert.equal(top[0].finalValuation, 2_000_000);
+  });
+});
+
+describe('Phase A3: dt-chunking invariance, AudioEngine Web Audio synth, CIO archetypes & OpEx retirement', () => {
+  test('dt-chunking invariance: step(1.0) vs 10x0.1 vs 60fps frames produce identical simulation state', () => {
+    const setup = () => {
+      let s = createGame(DATA, { seed: 777001, startPhase: 'kickoff' });
+      s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
+      s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'cx' }).state;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_2', targetRoom: 'dev' }).state;
+      return s;
+    };
+
+    let sCoarse = setup();
+    let sTick = setup();
+    let sFrames = setup();
+
+    for (let sec = 0; sec < 12; sec += 1) {
+      sCoarse = step(sCoarse, 1.0).state;
+      for (let t = 0; t < 10; t += 1) {
+        sTick = step(sTick, 0.1).state;
+      }
+      for (let f = 0; f < 60; f += 1) {
+        sFrames = step(sFrames, 1 / 60).state;
+      }
+    }
+
+    for (const [label, other] of [
+      ['10x0.1s', sTick],
+      ['60fps (16.67ms)', sFrames],
+    ]) {
+      assert.equal(other.simTick, sCoarse.simTick, `${label}: simTick must match coarse 1.0s steps`);
+      assert.closeTo(other.elapsedSec, sCoarse.elapsedSec, 1e-6, `${label}: elapsedSec must match`);
+      assert.closeTo(other.monthProgress, sCoarse.monthProgress, 1e-6, `${label}: monthProgress must match`);
+      assert.closeTo(other.treasury.cash, sCoarse.treasury.cash, 1e-4, `${label}: cash must match`);
+      for (const k of ['productQuality', 'securityPosture', 'systemUptime', 'customerTrust']) {
+        assert.closeTo(other.kpis[k], sCoarse.kpis[k], 1e-6, `${label}: KPI ${k} must match`);
+      }
+      assert.closeTo(
+        other.departments.sec.deployments[0].progressSec,
+        sCoarse.departments.sec.deployments[0].progressSec,
+        1e-6,
+        `${label}: upgrade build progress must match`
+      );
+      assert.equal(
+        other.staff.find((u) => u.id === 'st_2').room,
+        sCoarse.staff.find((u) => u.id === 'st_2').room,
+        `${label}: transited staff room must match`
+      );
+    }
+  });
+
+  test('AudioEngine synthesizes every AUDIO_EVENTS chime via fake AudioContext, honors mute & custom packs', () => {
+    const prevAudioCtx = globalThis.AudioContext;
+    const prevWebkitCtx = globalThis.webkitAudioContext;
+    const createdOscillators = [];
+    const createdGains = [];
+    let resumeCalls = 0;
+
+    class FakeAudioContext {
+      constructor() {
+        this.state = 'suspended';
+        this.currentTime = 1.25;
+        this.destination = { kind: 'destination' };
+      }
+      resume() {
+        resumeCalls += 1;
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      createOscillator() {
+        const osc = {
+          type: 'sine',
+          freqCalls: [],
+          connectedTo: null,
+          startedAt: null,
+          stoppedAt: null,
+          frequency: {
+            setValueAtTime(freq, at) {
+              osc.freqCalls.push({ freq, at });
+            },
+          },
+          connect(node) {
+            this.connectedTo = node;
+          },
+          start(at) {
+            this.startedAt = at;
+          },
+          stop(at) {
+            this.stoppedAt = at;
+          },
+        };
+        createdOscillators.push(osc);
+        return osc;
+      }
+      createGain() {
+        const gainNode = {
+          ramps: [],
+          connectedTo: null,
+          gain: {
+            setValueAtTime(v, at) {
+              gainNode.ramps.push({ kind: 'set', v, at });
+            },
+            exponentialRampToValueAtTime(v, at) {
+              gainNode.ramps.push({ kind: 'exp', v, at });
+            },
+          },
+          connect(node) {
+            this.connectedTo = node;
+          },
+        };
+        createdGains.push(gainNode);
+        return gainNode;
+      }
+    }
+
+    try {
+      globalThis.AudioContext = FakeAudioContext;
+      delete globalThis.webkitAudioContext;
+
+      const engine = new AudioEngine({ storage: null, muted: false });
+      engine.unlock();
+      assert.equal(resumeCalls, 1, 'unlock() must resume suspended AudioContext');
+
+      for (const evt of AUDIO_EVENTS) {
+        const beforeCount = createdOscillators.length;
+        const ok = engine.playChime(evt);
+        assert.equal(ok, true, `playChime('${evt}') must return true`);
+        assert.ok(createdOscillators.length > beforeCount, `playChime('${evt}') must create oscillator(s)`);
+      }
+
+      const lastOsc = createdOscillators[createdOscillators.length - 1];
+      const lastGain = createdGains[createdGains.length - 1];
+      assert.ok(lastOsc.startedAt >= 1.25 && lastOsc.stoppedAt > lastOsc.startedAt);
+      assert.equal(lastOsc.connectedTo, lastGain);
+      assert.equal(lastGain.connectedTo.kind, 'destination');
+      assert.ok(lastGain.ramps.length >= 3);
+
+      // Unknown event returns false without creating oscillators
+      const countBeforeUnknown = createdOscillators.length;
+      assert.equal(engine.playChime('nonexistent_chime'), false);
+      assert.equal(createdOscillators.length, countBeforeUnknown);
+
+      // Muted engine suppresses synthesis
+      engine.setMuted(true);
+      assert.equal(engine.playChime('victory'), false);
+      assert.equal(createdOscillators.length, countBeforeUnknown);
+
+      // Custom pack handler overrides recipe cleanly when unmuted
+      engine.setMuted(false);
+      let customHit = null;
+      engine.registerPack({
+        tutorial(ctx, now, eventType) {
+          customHit = { now, eventType, hasDest: Boolean(ctx.destination) };
+        },
+      });
+      assert.equal(engine.playChime('tutorial'), true);
+      assert.deepEqual(customHit, { now: 1.25, eventType: 'tutorial', hasDest: true });
+    } finally {
+      if (prevAudioCtx === undefined) delete globalThis.AudioContext;
+      else globalThis.AudioContext = prevAudioCtx;
+      if (prevWebkitCtx === undefined) delete globalThis.webkitAudioContext;
+      else globalThis.webkitAudioContext = prevWebkitCtx;
+    }
+  });
+
+  test('CIO archetype spread covers all 6 victory + 2 defeat archetypes and TOGGLE_OPEX is retired', () => {
+    const base = createGame(DATA, { seed: 8801, startPhase: 'running' });
+    const rejected = dispatch(base, { type: 'TOGGLE_OPEX', departmentId: 'dev' });
+    assert.ok(rejected.events.some((e) => e.type === 'ACTION_REJECTED' && e.code === 'UNKNOWN_ACTION'));
+    assert.equal(base.treasury.monthlyElasticOpex, undefined, 'monthlyElasticOpex must be retired');
+    assert.equal(base.treasury.cumulativeSpend.elasticOpex, undefined, 'cumulativeSpend.elasticOpex must be retired');
+
+    const makeWin = (patch) => {
+      const s = cloneState(base);
+      s.phase = 'victory';
+      s.kpis = { productQuality: 72, securityPosture: 72, systemUptime: 76, customerTrust: 76 };
+      s.departments.dev.capexOwned = ['dev_auto_tests', 'dev_prompt_templates'];
+      s.departments.sec.capexOwned = ['sec_sso_mfa'];
+      s.departments.infra.capexOwned = ['infra_autoscale'];
+      s.departments.cx.capexOwned = ['cx_help_docs'];
+      s.missedQuartersTotal = 0;
+      s.incidentHistory = [];
+      patch(s);
+      return classifyCioArchetype(s, { healthMultiplier: s._testHealth ?? 1.25 }).id;
+    };
+
+    assert.equal(
+      makeWin((s) => {
+        s.kpis.securityPosture = 44;
+        s.kpis.productQuality = 68;
+      }),
+      'move_fast_breached'
+    );
+    assert.equal(
+      makeWin((s) => {
+        s.staff.push(
+          { id: 'a1', kind: 'agent' },
+          { id: 'a2', kind: 'agent' },
+          { id: 'a3', kind: 'agent' }
+        );
+        s.treasury.cumulativeSpend.payroll = 200000;
+        s.treasury.cumulativeSpend.agentCompute = 90000;
+      }),
+      'agent_gambler'
+    );
+    assert.equal(
+      makeWin((s) => {
+        s.departments.dev.capexOwned = [];
+        s.departments.sec.capexOwned = [];
+        s.departments.infra.capexOwned = [];
+        s.departments.cx.capexOwned = [];
+      }),
+      'duct_tape_survivor'
+    );
+    assert.equal(
+      makeWin((s) => {
+        s._testHealth = 1.28;
+        s.incidentHistory = [
+          { usedBlueOption: true, autoExpired: false },
+          { usedBlueOption: true, autoExpired: false },
+        ];
+      }),
+      'wartime_legend'
+    );
+    assert.equal(
+      makeWin((s) => {
+        s._testHealth = 1.2;
+        s.kpis.securityPosture = 84;
+        s.departments.sec.capexOwned = ['sec_sso_mfa', 'sec_edr_alerts', 'capex_sec_zero_trust'];
+      }),
+      'over_engineered_bunker'
+    );
+    assert.equal(
+      makeWin((s) => {
+        s._testHealth = 1.18;
+      }),
+      'balanced_architect'
+    );
+
+    const defIns = cloneState(base);
+    defIns.phase = 'defeat';
+    defIns.defeatReason = 'insolvency';
+    assert.equal(classifyCioArchetype(defIns, { healthMultiplier: 0.7 }).id, 'runway_burner');
+
+    const defTrust = cloneState(base);
+    defTrust.phase = 'defeat';
+    defTrust.defeatReason = 'trust_collapse';
+    assert.equal(classifyCioArchetype(defTrust, { healthMultiplier: 0.7 }).id, 'viral_meltdown');
   });
 });

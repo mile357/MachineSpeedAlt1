@@ -7,6 +7,7 @@
  */
 
 import { assert, describe, test } from './assert.mjs';
+import { loadTestData } from './loadData.mjs';
 import {
   MONTH_DURATION_SEC,
   createGame,
@@ -15,18 +16,7 @@ import {
 } from '../public/src/engine/sim.js';
 import { SKILL_MIN } from '../public/src/engine/state.js';
 
-async function loadData() {
-  const [fiscalCalendar, upgrades, incidents, agents, candidates] = await Promise.all([
-    fetch('../public/src/data/fiscalCalendar.json').then((r) => r.json()),
-    fetch('../public/src/data/upgrades.json').then((r) => r.json()),
-    fetch('../public/src/data/incidents.json').then((r) => r.json()),
-    fetch('../public/src/data/agents.json').then((r) => r.json()),
-    fetch('../public/src/data/candidates.json').then((r) => r.json()),
-  ]);
-  return { fiscalCalendar, upgrades, incidents, agents, candidates };
-}
-
-const DATA = await loadData();
+const DATA = await loadTestData();
 
 function assertNoBadNumbers(state, label) {
   for (const [k, v] of Object.entries(state.kpis)) {
@@ -296,5 +286,155 @@ describe('balance & pacing across full FY26 runs (Iteration 3)', () => {
   test('active team that ignores all alerts (auto-expire) cannot win on 20260401', () => {
     const { state } = playActiveRun(20260401, { ignoreAlerts: true });
     assert.equal(state.phase, 'defeat', `Expected alert-ignoring active team to lose, got ${state.phase} at month ${state.month}`);
+  });
+
+  test('multi-strategy balance bands: balanced rivals human_only, no_upgrades trails sharply, reckless bot_spam collapses', () => {
+    const runStrategy = (seed, mode) => {
+      let s = createGame(DATA, { seed });
+      s = dispatch(s, { type: 'START_GAME' }).state;
+
+      if (mode === 'human_only') {
+        s = hireBestForRoom(s, 'dev', 50000);
+        s = hireBestForRoom(s, 'cx', 50000);
+        s = hireBestForRoom(s, 'dev', 50000);
+        s = tryPickQuarterlyUpgrades(s, ['sec_sso_mfa', 'infra_autoscale', 'dev_auto_tests', 'cx_help_docs'], 75000);
+      } else if (mode === 'balanced') {
+        s = hireBestForRoom(s, 'dev', 50000);
+        s = hireBestForRoom(s, 'cx', 50000);
+        s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'cx' }).state;
+        s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'dev' }).state;
+        s = tryPickQuarterlyUpgrades(s, ['sec_sso_mfa', 'infra_autoscale', 'dev_auto_tests', 'cx_help_docs'], 75000);
+      } else if (mode === 'no_upgrades') {
+        s = hireBestForRoom(s, 'dev', 50000);
+        s = hireBestForRoom(s, 'cx', 50000);
+        s = hireBestForRoom(s, 'sec', 50000);
+      } else if (mode === 'bot_spam') {
+        s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: 'dev' }).state;
+        s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: 'cx' }).state;
+        s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'infra' }).state;
+        s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_copilot_pro', targetRoom: 'sec' }).state;
+      }
+
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      let guard = 0;
+      while (s.phase !== 'victory' && s.phase !== 'defeat' && guard < 1800) {
+        guard += 1;
+        if (s.phase === 'incident_call' && s.activeIncident) {
+          if (s.activeIncident.kind === 'poaching') {
+            const pick = s.treasury.cash < 180000 ? 'opt_poach_raise' : 'opt_poach_bonus';
+            s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: pick }).state;
+            continue;
+          }
+          const blue = s.activeIncident.options.find((o) => o.isBlue && !o.locked);
+          const stdOpts = s.activeIncident.options.filter((o) => !o.isBlue);
+          const expectedCost = (o) => ((o.costRange?.[0] ?? 0) + (o.costRange?.[1] ?? o.costRange?.[0] ?? 0)) / 2;
+          const totalWork = (o) => (o.roomImpacts || []).reduce(
+            (sum, imp) => sum + ((imp.workRange?.[0] ?? 0) + (imp.workRange?.[1] ?? imp.workRange?.[0] ?? 0)) / 2,
+            0
+          );
+          let chosen = blue;
+          if (!chosen && stdOpts.length >= 2) {
+            chosen = s.treasury.cash < 100000
+              ? [...stdOpts].sort((a, b) => expectedCost(a) - expectedCost(b))[0]
+              : [...stdOpts].sort((a, b) => totalWork(a) - totalWork(b))[0];
+          }
+          chosen = chosen || stdOpts[0] || s.activeIncident.options[0];
+          s = dispatch(s, { type: 'CHOOSE_INCIDENT_OPTION', optionId: chosen.id }).state;
+          continue;
+        }
+        if (s.phase === 'running' && s.pendingAlerts.length > 0) {
+          s = dispatch(s, { type: 'OPEN_ALERT', alertId: s.pendingAlerts[0].id }).state;
+          continue;
+        }
+        if (s.phase === 'quarterly_review') {
+          const humans = s.staff.filter((u) => u.kind === 'human').length;
+          const agents = s.staff.filter((u) => u.kind === 'agent').length;
+          const depts = ['dev', 'sec', 'infra', 'cx'];
+          if (mode === 'human_only') {
+            if (humans < 8) {
+              const weak = [...depts].sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+              s = hireBestForRoom(s, weak, 70000);
+            }
+            s = tryPickQuarterlyUpgrades(s, [
+              'capex_sec_phish_keys', 'dev_prompt_templates', 'capex_infra_immutable_backups',
+              'capex_cx_status_ai', 'capex_dev_eval_harness', 'capex_infra_edge_waf',
+            ], 90000);
+          } else if (mode === 'balanced') {
+            if (humans < 7) {
+              const weak = [...depts].sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+              s = hireBestForRoom(s, weak, 70000);
+            }
+            if (agents < 3 && s.kpis.securityPosture >= 55 && s.treasury.cash > 130000) {
+              const target = s.kpis.productQuality < s.kpis.systemUptime ? 'dev' : 'infra';
+              s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: target }).state;
+            }
+            s = tryPickQuarterlyUpgrades(s, [
+              'capex_sec_zero_trust', 'capex_infra_immutable_backups', 'capex_sec_phish_keys',
+              'capex_cx_status_ai', 'dev_prompt_templates', 'capex_dev_eval_harness',
+            ], 90000);
+          } else if (mode === 'no_upgrades') {
+            if (humans < 8) {
+              const weak = [...depts].sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+              s = hireBestForRoom(s, weak, 60000);
+            }
+          } else if (mode === 'bot_spam') {
+            if (agents < 6 && s.treasury.cash > 80000) {
+              const weak = [...depts].sort((a, b) => s.kpis[DEPT_TO_TRAIT[a]] - s.kpis[DEPT_TO_TRAIT[b]])[0];
+              s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: weak }).state;
+            }
+          }
+          s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+          continue;
+        }
+        if (guard % 5 === 0) s = manageActiveRooms(s);
+        s = step(s, 1.0).state;
+      }
+      return s;
+    };
+
+    const seeds = Array.from({ length: 12 }, (_, i) => 20260401 + i);
+    const stats = {};
+    for (const mode of ['human_only', 'balanced', 'no_upgrades', 'bot_spam']) {
+      let wins = 0;
+      let valSum = 0;
+      const archetypes = new Set();
+      for (const seed of seeds) {
+        const s = runStrategy(seed, mode);
+        if (s.summary?.archetype?.id) archetypes.add(s.summary.archetype.id);
+        if (s.phase === 'victory') {
+          wins += 1;
+          valSum += s.summary.finalValuation;
+        }
+      }
+      stats[mode] = {
+        wins,
+        avgVal: wins > 0 ? Math.round(valSum / wins) : 0,
+        archetypes,
+      };
+    }
+
+    assert.ok(stats.human_only.wins >= 9, `human_only should win >=9/12, got ${stats.human_only.wins}/12`);
+    assert.ok(stats.balanced.wins >= 9, `balanced should win >=9/12, got ${stats.balanced.wins}/12`);
+    assert.ok(
+      stats.balanced.avgVal >= stats.human_only.avgVal * 0.78,
+      `balanced avgVal ($${stats.balanced.avgVal}) must stay competitive (>=78%) with human_only ($${stats.human_only.avgVal})`
+    );
+    assert.ok(
+      stats.no_upgrades.wins <= 8,
+      `no_upgrades should not coast easily (<=8/12 wins), got ${stats.no_upgrades.wins}/12`
+    );
+    assert.ok(
+      stats.no_upgrades.avgVal < stats.balanced.avgVal * 0.45,
+      `no_upgrades avgVal ($${stats.no_upgrades.avgVal}) must trail balanced ($${stats.balanced.avgVal}) sharply`
+    );
+    assert.ok(
+      stats.bot_spam.wins <= 2,
+      `reckless bot_spam must collapse (<=2/12 wins), got ${stats.bot_spam.wins}/12`
+    );
+    const combinedWinArchetypes = new Set([...stats.human_only.archetypes, ...stats.balanced.archetypes]);
+    assert.ok(
+      combinedWinArchetypes.size >= 3,
+      `Expected >=3 distinct archetypes across healthy runs, got ${[...combinedWinArchetypes].join(', ')}`
+    );
   });
 });

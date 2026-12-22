@@ -7,7 +7,6 @@ import { nextFloat } from './rng.js';
 import {
   BURNOUT_HEALTH_PENALTY,
   DEPARTMENTS,
-  IDLE_OPEX_WARNING_SEC,
   LOW_SECURITY_DRAG_THRESHOLD,
   LOW_SECURITY_MAX_MONTHLY_DRAG,
   LOW_SECURITY_TRUST_THRESHOLD,
@@ -83,8 +82,6 @@ export function computeMonthlyTotals(state, data) {
   }
 
   let monthlyCapexUpkeep = 0;
-  let monthlyElasticOpex = 0;
-  const opexDiscount = clamp(state.modifiers.elasticOpexDiscount || 0, 0, 0.5);
 
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
@@ -96,12 +93,6 @@ export function computeMonthlyTotals(state, data) {
       const up = data.capexById.get(dep.nodeId);
       if (up) monthlyCapexUpkeep += up.monthlyUpkeep || 0;
     }
-    if (dept.elasticOpexActive && dept.elasticOpexId) {
-      const opex = data.opexById.get(dept.elasticOpexId);
-      if (opex) {
-        monthlyElasticOpex += roundMoney((opex.monthlyBurn || 0) * (1 - opexDiscount));
-      }
-    }
   }
 
   const monthlySecurityDrag = getLowSecurityMonthlyDrag(state.kpis.securityPosture);
@@ -110,7 +101,6 @@ export function computeMonthlyTotals(state, data) {
       monthlyPayroll -
       monthlyAgentCompute -
       monthlyCapexUpkeep -
-      monthlyElasticOpex -
       monthlySecurityDrag
   );
   const effectiveNetMonthlyCashFlow = netMonthlyCashFlow;
@@ -134,7 +124,6 @@ export function computeMonthlyTotals(state, data) {
     monthlyPayroll: roundMoney(monthlyPayroll),
     monthlyAgentCompute: roundMoney(monthlyAgentCompute),
     monthlyCapexUpkeep: roundMoney(monthlyCapexUpkeep),
-    monthlyElasticOpex: roundMoney(monthlyElasticOpex),
     monthlySecurityDrag: roundMoney(monthlySecurityDrag),
     netMonthlyCashFlow,
     effectiveNetMonthlyCashFlow,
@@ -204,7 +193,7 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
   if (surgeDepts.includes('infra')) uptimeRate -= 2.0;
   if (surgeDepts.includes('cx')) trustRate -= 2.0;
 
-  // Completed upgrades, active Elastic OpEx additive buffs, and active room event drains
+  // Completed upgrades and active room event drains
   for (const deptId of DEPARTMENTS) {
     const dept = state.departments[deptId];
     const staffingFactor = clamp(roomMult[deptId] / UPGRADE_STAFFING_THRESHOLD, 0, 1);
@@ -216,16 +205,6 @@ export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
       securityRate += (eff.securityPostureMonthlyDelta || 0) * staffingFactor;
       uptimeRate += (eff.systemUptimeMonthlyDelta || 0) * staffingFactor;
       trustRate += (eff.customerTrustMonthlyDelta || 0) * staffingFactor;
-    }
-    if (dept.elasticOpexActive && dept.elasticOpexId) {
-      const opex = data.opexById.get(dept.elasticOpexId);
-      const eff = opex?.effects;
-      if (eff) {
-        productRate += eff.productQualityMonthlyDelta || 0;
-        securityRate += eff.securityPostureMonthlyDelta || 0;
-        uptimeRate += eff.systemUptimeMonthlyDelta || 0;
-        trustRate += eff.customerTrustMonthlyDelta || 0;
-      }
     }
     if (dept.activeEvent && dept.activeEvent.drainPerMonth) {
       const drain = dept.activeEvent.drainPerMonth;
@@ -276,7 +255,6 @@ export function refreshTreasurySnapshot(state, data, getEffectiveRoomOutput = nu
   state.treasury.monthlyPayroll = totals.monthlyPayroll;
   state.treasury.monthlyAgentCompute = totals.monthlyAgentCompute;
   state.treasury.monthlyCapexUpkeep = totals.monthlyCapexUpkeep;
-  state.treasury.monthlyElasticOpex = totals.monthlyElasticOpex;
   state.treasury.monthlySecurityDrag = totals.monthlySecurityDrag;
   state.treasury.netMonthlyCashFlow = totals.netMonthlyCashFlow;
   state.treasury.effectiveNetMonthlyCashFlow = totals.effectiveNetMonthlyCashFlow;
@@ -298,10 +276,9 @@ export function applyEconomicTick(state, data, dt) {
   const deltaPayroll = totals.monthlyPayroll * fraction;
   const deltaAgentCompute = totals.monthlyAgentCompute * fraction;
   const deltaCapexUpkeep = totals.monthlyCapexUpkeep * fraction;
-  const deltaElastic = totals.monthlyElasticOpex * fraction;
   const deltaSecDrag = (totals.monthlySecurityDrag || 0) * fraction;
   const deltaNet =
-    deltaRev - deltaPayroll - deltaAgentCompute - deltaCapexUpkeep - deltaElastic - deltaSecDrag;
+    deltaRev - deltaPayroll - deltaAgentCompute - deltaCapexUpkeep - deltaSecDrag;
 
   state.treasury.cash += deltaNet;
   state.treasury.monthActualProfit += deltaNet;
@@ -310,7 +287,6 @@ export function applyEconomicTick(state, data, dt) {
   state.treasury.cumulativeSpend.agentCompute += deltaAgentCompute;
   state.treasury.cumulativeSpend.capexUpkeep =
     (state.treasury.cumulativeSpend.capexUpkeep || 0) + deltaCapexUpkeep;
-  state.treasury.cumulativeSpend.elasticOpex += deltaElastic;
   if (deltaSecDrag > 0) {
     state.treasury.cumulativeSpend.incidentLoss =
       (state.treasury.cumulativeSpend.incidentLoss || 0) + deltaSecDrag;
@@ -321,7 +297,6 @@ export function applyEconomicTick(state, data, dt) {
     state.treasury.quarterSpend.payroll += deltaPayroll;
     state.treasury.quarterSpend.agentCompute += deltaAgentCompute;
     state.treasury.quarterSpend.capexUpkeep += deltaCapexUpkeep;
-    state.treasury.quarterSpend.elasticOpex += deltaElastic;
     if (deltaSecDrag > 0) {
       state.treasury.quarterSpend.incidentLoss =
         (state.treasury.quarterSpend.incidentLoss || 0) + deltaSecDrag;
@@ -334,47 +309,6 @@ export function applyEconomicTick(state, data, dt) {
     enteredOverdraft: !prevOverdraft && state.treasury.overdraftActive,
     insolvent: state.treasury.cash < OVERDRAFT_LIMIT,
   };
-}
-
-export function tickElasticOpexIdle(state, data, dt) {
-  const monthCfg = getMonthConfig(data, state.month);
-  const surgeDepts = monthCfg?.surgeActive ? monthCfg.surgeDepartments || [] : [];
-  const events = [];
-
-  for (const deptId of DEPARTMENTS) {
-    const dept = state.departments[deptId];
-    if (!dept.elasticOpexActive) {
-      dept.elasticIdleSeconds = 0;
-      dept.idleWarning = false;
-      continue;
-    }
-
-    const neededForEvent = Boolean(dept.activeEvent);
-    const neededForSurge = surgeDepts.includes(deptId);
-    const needed = neededForEvent || neededForSurge;
-
-    if (needed) {
-      dept.elasticIdleSeconds = 0;
-      dept.idleWarning = false;
-    } else {
-      const wasWarning = dept.idleWarning;
-      dept.elasticIdleSeconds = Number((dept.elasticIdleSeconds + dt).toFixed(2));
-      if (dept.elasticIdleSeconds > IDLE_OPEX_WARNING_SEC) {
-        dept.idleWarning = true;
-        if (!wasWarning) {
-          const opex = data.opexById.get(dept.elasticOpexId);
-          events.push({
-            type: 'OPEX_IDLE_WARNING',
-            departmentId: deptId,
-            opexId: dept.elasticOpexId,
-            message: opex?.idleHint || `Idle Elastic OpEx in ${deptId}`,
-          });
-        }
-      }
-    }
-  }
-
-  return events;
 }
 
 export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput) {
@@ -566,9 +500,11 @@ export function computeFinalValuation(state, outcomeOverride = null) {
 export function classifyCioArchetype(state, valuationInfo) {
   const { cumulativeSpend } = state.treasury;
   const capexCount = DEPARTMENTS.reduce((sum, d) => sum + state.departments[d].capexOwned.length, 0);
+  const secCapexCount = state.departments.sec.capexOwned.length;
   const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
   const blueUsed = state.incidentHistory.filter((h) => h.usedBlueOption).length;
   const totalExpired = state.incidentHistory.filter((h) => h.autoExpired).length;
+  const missedQ = state.missedQuartersTotal || 0;
 
   if (state.phase === 'defeat') {
     if (state.defeatReason === 'insolvency') {
@@ -585,7 +521,10 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (state.kpis.securityPosture < 40 && (totalExpired >= 2 || state.kpis.productQuality >= 70)) {
+  if (
+    (state.kpis.securityPosture < 52 && state.kpis.productQuality >= state.kpis.securityPosture + 14) ||
+    (state.kpis.securityPosture < 42 && (totalExpired >= 1 || state.kpis.productQuality >= 58))
+  ) {
     return {
       id: 'move_fast_breached',
       title: 'Move Fast & Breached Things',
@@ -593,7 +532,7 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (agentCount >= 3 && cumulativeSpend.agentCompute > cumulativeSpend.payroll * 0.45) {
+  if (agentCount >= 3 && cumulativeSpend.agentCompute > cumulativeSpend.payroll * 0.35) {
     return {
       id: 'agent_gambler',
       title: 'Agent Fleet Gambler',
@@ -601,27 +540,27 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (cumulativeSpend.elasticOpex > Math.max(180000, cumulativeSpend.capex * 1.4)) {
+  if (capexCount <= 2 || (missedQ >= 3 && valuationInfo.healthMultiplier < 0.92)) {
     return {
-      id: 'cloud_bill_victim',
-      title: 'Cloud Bill Victim',
-      tagline: 'Kept burst cloud GPUs humming through calm summer nights like a space heater.',
+      id: 'duct_tape_survivor',
+      title: 'Duct-Tape Survivor',
+      tagline: 'Skipped the roadmap, dodged the board, and kept the servers alive on pure hustle.',
     };
   }
 
-  if (capexCount >= 6 && state.kpis.securityPosture >= 75) {
-    return {
-      id: 'over_engineered_bunker',
-      title: 'Over-Engineered Bunker',
-      tagline: 'Fort Knox for virtual corgis — zero breaches, bulletproof audit vault.',
-    };
-  }
-
-  if (valuationInfo.healthMultiplier >= 1.38 && blueUsed >= 1 && totalExpired === 0) {
+  if (valuationInfo.healthMultiplier >= 1.22 && blueUsed >= 2 && totalExpired === 0 && missedQ <= 1) {
     return {
       id: 'wartime_legend',
       title: 'Wartime Legend',
       tagline: 'Turned crises into non-events while compounding enterprise valuation at machine speed.',
+    };
+  }
+
+  if (secCapexCount >= 3 && state.kpis.securityPosture >= 80 && capexCount >= 6) {
+    return {
+      id: 'over_engineered_bunker',
+      title: 'Over-Engineered Bunker',
+      tagline: 'Fort Knox for virtual corgis — zero breaches, bulletproof audit vault.',
     };
   }
 

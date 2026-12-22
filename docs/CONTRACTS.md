@@ -70,7 +70,7 @@
 - **Product**: **Machine Speed** — playful, 3-minute-readable executive roguelite for **Après Cyber** (Park City, UT). Player is CIO of **AI Pets Co.** across FY26 (12 months), running a **7-room fauxel-art office** paired with a right-hand **Quarterly Board Report** sidebar.
 - **Zero-Dependency Static Stack**: Native HTML5 + Fauxel-Art PNG backdrops + Declarative Inline SVG (characters, AI agents, pets, progress bars, hazards, slide chart) + Modern Vanilla CSS + Modular ES Modules (`type="module"`). Zero build chain, zero npm runtime packages, zero CDN fonts/scripts.
 - **Local Serving**: `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` *(deploy only `public/` on hosted servers — never serve the repository root publicly)*.
-- **Automated Testing**: Zero-dependency Python stdlib meta-tests (`python3 -m unittest discover -s tests -v` via `tests/test_contracts.py`) and pure browser-compatible ES module simulation/balance tests (`tests/runner.html` importing `tests/assert.mjs`). Engine modules (`public/src/engine/*.js`) MUST contain zero DOM/window globals so they run identically in browsers, workers, and any JS runtime.
+- **Automated Testing**: Unified zero-dependency CLI test gate (`python3 scripts/run_tests.py`) running Python stdlib meta-tests (`python3 -m unittest discover -s tests -v` via `tests/test_contracts.py`, `16/16`) and pure ES module simulation/service/balance tests (`tests/runner.mjs` via Node.js or macOS `jsc -m`, and `tests/runner.html` in browsers, `77/77`, importing `tests/assert.mjs` and `tests/loadData.mjs`). Engine modules (`public/src/engine/*.js`) MUST contain zero DOM/window globals so they run identically in browsers, workers, and any JS runtime.
 - **Strict Content Security Policy** (`public/index.html`):
   ```
   default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
@@ -199,7 +199,6 @@ type SpeedSetting = 0 | 1 | 2;
     monthlyPayroll: 0,
     monthlyAgentCompute: 0,
     monthlyCapexUpkeep: 0,
-    monthlyElasticOpex: 0,
     monthlySecurityDrag: 0,
     activeHazardDrainPerSec: 0,
     netMonthlyCashFlow: 0,
@@ -212,7 +211,6 @@ type SpeedSetting = 0 | 1 | 2;
       revenue: 0,
       capex: 0,
       capexUpkeep: 0,
-      elasticOpex: 0,
       payroll: 0,
       agentCompute: 0,
       incidentLoss: 0,
@@ -221,11 +219,9 @@ type SpeedSetting = 0 | 1 | 2;
     cumulativeSpend: {
       capex: 0,
       capexUpkeep: 0,
-      elasticOpex: 0,
       payroll: 0,
       agentCompute: 0,
       incidentLoss: 0,
-      initiativeCost: 0,
       hrFees: 0
     }
   },
@@ -282,7 +278,6 @@ type SpeedSetting = 0 | 1 | 2;
     securityDrainBonus: 0,
     infraCapacityBonus: 0,
     cxTrustBufferBonus: 0,
-    elasticOpexDiscount: 0,
     threatSeverityBonus: 0
   },
 
@@ -316,11 +311,11 @@ type SpeedSetting = 0 | 1 | 2;
   quarterlyResults: [
     // {
     //   quarter, targetProfit, actualProfit, operatingProfit, missed,
-    //   spend: { revenue, capex, capexUpkeep, elasticOpex, payroll, agentCompute, incidentLoss, hrFees },
+    //   spend: { revenue, capex, capexUpkeep, payroll, agentCompute, incidentLoss, hrFees },
     //   kpis: { productQuality, securityPosture, systemUptime, customerTrust },
     //   kpiRates: { productQuality, securityPosture, systemUptime, customerTrust },
     //   revenueFactors: { ... },
-    //   monthlySnapshot: { grossMonthlyRevenue, monthlyPayroll, monthlyAgentCompute, monthlyCapexUpkeep, monthlyElasticOpex, monthlySecurityDrag, netMonthlyCashFlow },
+    //   monthlySnapshot: { grossMonthlyRevenue, monthlyPayroll, monthlyAgentCompute, monthlyCapexUpkeep, monthlySecurityDrag, netMonthlyCashFlow },
     //   endingCash,
     //   driftEvents: []
     // }
@@ -354,7 +349,6 @@ type SpeedSetting = 0 | 1 | 2;
   onboardingFlags: {
     firstSpend: false,
     firstMove: false,
-    firstIdleNudge: false,
     ignitionComplete: false
   },
 
@@ -381,12 +375,7 @@ type SpeedSetting = 0 | 1 | 2;
     }
   ],
   maxConcurrentDeploys: 1,          // derived = count of stationed humans (>0 means can advance)
-  elasticOpexId: 'opex_...',
-  elasticOpexActive: false,
-  elasticIdleSeconds: 0,
-  idleWarning: false,
-  activeEvent: null,                // { id, incidentId, title, room, workRemaining, workTotal, currentSpeed, drainPerMonth, resolutionMemo }
-  activeHazard: null                // retained as null (replaced by activeEvent in Iteration 2)
+  activeEvent: null                 // { id, incidentId, title, room, workRemaining, workTotal, currentSpeed, drainPerMonth, resolutionMemo }
 }
 ```
 
@@ -416,11 +405,9 @@ GrossMonthlyRevenue = BaseRevenue(month) * SeasonalMultiplier(month) * ProductFa
 TotalMonthlyPayroll = Sum(humans.monthlySalary)
 TotalAgentCompute   = Sum(agents.monthlyCompute)
 TotalCapexUpkeep    = Sum(completedAndDeployingTech.monthlyUpkeep)
-TotalElasticOpex    = Sum(activeOpex.monthlyBurn * (1 - modifiers.elasticOpexDiscount))
-MonthlySecurityDrag  = securityPosture < 20 ? ((20 - securityPosture) / 20) * 18000 : 0
+MonthlySecurityDrag = securityPosture < 20 ? ((20 - securityPosture) / 20) * 18000 : 0
 
-NetMonthlyCashFlow   = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalAgentCompute - TotalCapexUpkeep - TotalElasticOpex - MonthlySecurityDrag
-ActiveHazardDrain    = Sum(activeHazards.perSecDrain.cash)
+NetMonthlyCashFlow  = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalAgentCompute - TotalCapexUpkeep - MonthlySecurityDrag
 ```
 
 - **Room Trait Rate (per month, exposed in `state.kpiRates`)**:
@@ -504,7 +491,6 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 - `{ type: 'START_QUARTER', speed?: 1 | 2 }` *(alias: `{ type: 'COMPLETE_QUARTERLY_REVIEW', speed?: 1 | 2 }`)* — Exits `'kickoff'` or `'quarterly_review'` into `'running'` at `speed` (default `1`).
 - `{ type: 'SET_SPEED', speed: 0 | 1 | 2 }`
 - `{ type: 'BUY_TECH', nodeId: string }` *(alias: `BUY_CAPEX`)* — Valid only during `'kickoff'` or `'quarterly_review'`; requires `dept.deployments.length === 0`, prerequisites in `capexOwned`, and sufficient cash. Deducts `capexCost` and starts building the upgrade (`totalSec = up.deploySeconds || UPGRADE_QUARTER_WORK`).
-- `{ type: 'TOGGLE_OPEX', departmentId: DepartmentId, active?: boolean }` *(retained in engine for future iterations; not surfaced in UI during Iteration 1)*
 - `{ type: 'HIRE_CANDIDATE', candidateId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`, including inbound). During `'kickoff'`/`'quarterly_review'`, places hire immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'hr'` doorway (`queuedWhilePaused: true`, `departedFromDoor: true`); otherwise walks out of `'hr'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }` and reports `valid: false` at capacity.
 - `{ type: 'REFRESH_CANDIDATES' }` — Charges current `hr.refreshFee` (stepping through `refreshFeeSchedule` / `HR_REFRESH_FEE_STEPS`: `$10k → $20k → $35k → $50k`), increments `hr.refreshesThisQuarter`, emits `CANDIDATES_REFRESHED` with `{ fee, nextRefreshFee, refreshesThisQuarter, count }`. Resets to `$10k` at quarter rollover.
 - `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if target room is at `ROOM_CAPACITY` (`6/6`). When `'running'` and `speed === 0`, queues at `'hr'` doorway; `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
@@ -520,7 +506,6 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 #### Canonical `SimEvent` Types
 - `'GAME_STARTED'`, `'KICKOFF_STARTED'`, `'QUARTER_STARTED'`, `'SPEED_CHANGED'`
 - `'TECH_QUEUED'`, `'TECH_PAUSED'`, `'TECH_COMPLETED'`, `'CAPEX_PURCHASED'`
-- `'OPEX_TOGGLED'`, `'OPEX_IDLE_WARNING'`
 - `'CANDIDATE_HIRED'`, `'CANDIDATES_REFRESHED'`, `'STAFF_HIRED'`
 - `'AGENT_DEPLOYED'`, `'AGENT_DECOMMISSIONED'`, `'AGENT_DRIFTED'`
 - `'STAFF_DISPATCHED'`, `'STAFF_ARRIVED'`, `'STAFF_MOVE_CANCELLED'`, `'STAFF_DEPARTED'`
@@ -551,7 +536,7 @@ interface RunSummary {
   archetype: { id: string; title: string; tagline: string };
   kpis: { productQuality: number; securityPosture: number; systemUptime: number; customerTrust: number };
   spendBreakdown: {
-    capex: number; capexUpkeep: number; elasticOpex: number;
+    capex: number; capexUpkeep: number;
     payroll: number; agentCompute: number; incidentLoss: number; hrFees: number;
   };
   humanCount: number;
@@ -577,9 +562,9 @@ interface RunSummary {
 
 ## 5. Data Pack JSON Schemas (`public/src/data/*.json`)
 
-- **`fiscalCalendar.json`**: 12 months (`1..12`), `baseMonthlyRevenue: 175000`, `monthDurationSec: 45`, 4 quarters (`1..4`: Q1 `60000` [16/20/24], Q2 `90000` [26/34/30], Q3 `108000` [32/36/40], Q4 `195000` [55/65/75]) with `targetProfit` matching sum of constituent months.
-- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Security capex upgrades carry enterprise revenue payoffs (`+18%` total across 4 upgrades), while leaked non-Security `securityPostureMonthlyDelta` totals `+2.0`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
-- **`agents.json`**: 4-tier AI Agent curve (`0.35–1.10×`: `agent_intern_bot` `$10k/$2.5k` `0.35×` risk `0.8`, `agent_copilot_pro` `$18k/$4.5k` `0.55×` risk `1.4`, `agent_turbo_swarm` `$30k/$6.5k` `0.80×` risk `2.2`, `agent_frontier_oracle` `$45k/$8.5k` `1.10×` risk `3.2`; 1-month compute wind-down fee on decommission).
+- **`fiscalCalendar.json`**: 12 months (`1..12`), `baseMonthlyRevenue: 122000`, `monthDurationSec: 45`, Q1 seasonal `1.14/1.22/1.32`, escalating Q2–Q4 department surges (peaking at all 4 rooms in Nov/Dec), and 4 quarters (`1..4`: Q1 `45000` [12/15/18], Q2 `72000` [21/27/24], Q3 `93000` [28/31/34], Q4 `170000` [48/57/65]) with `targetProfit` matching sum of constituent months.
+- **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`; Elastic OpEx permanently retired). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Completed upgrades compound enterprise revenue (`devRevenueMultiplierDelta`, `+0.06` to `+0.14` each) and primary room trait rates (`+2.0` to `+5.0/mo`), while leaked non-Security `securityPostureMonthlyDelta` totals `+2.0`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
+- **`agents.json`**: 4-tier AI Agent curve (`0.45–1.22×`: `agent_intern_bot` `$8.5k/$2.2k` `0.45×` risk `0.6`, `agent_copilot_pro` `$15k/$3.8k` `0.68×` risk `1.1`, `agent_turbo_swarm` `$26k/$5.8k` `0.94×` risk `1.9`, `agent_frontier_oracle` `$40k/$8.0k` `1.22×` risk `2.9`; balanced quarterly drift; 1-month compute wind-down fee on decommission).
 - **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, `refreshFee: 10000`, `refreshFeeSchedule: [10000, 20000, 35000, 50000]`, `skillBounds: { min: 0.15, max: 2.0 }`, `humanGrowth.perMonthWorked: 0.08`, **10 balanced archetypes** — 2 each for `dev`, `sec`, `infra`, `cx`, `generalist`; specialists `0.62–0.85×`/`0.35–0.50×`, generalists `0.58–0.72×`/`0.55–0.68×`; `hireFee` & `monthlySalary` correlated 80/20 with normalized skill).
 - **`incidents.json`** (`version: 3`): **50 quarter-specific true-dilemma incidents** (`12` Q1, `12` Q2, `13` Q3, `13` Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
   - `id`, `title`, `category`, `severity` (`1..3`), `isOnboarding` (boolean), `quarter` (`1..4`), `minMonth`/`maxMonth` (matching quarter: Q1 `1–3`, Q2 `4–6`, Q3 `7–9`, Q4 `10–12`), `damageProfile` (`'short_term' | 'long_term' | 'both'`), `summary`.
@@ -647,3 +632,8 @@ interface RunSummary {
   - **Accessibility & Touch Ergonomics**: Verified Light + Dark Slate WCAG AA contrast (`>= 4.5:1`) via non-vacuous token/CSS meta-tests, upgraded the room Upgrade Progress Bar to dual-`clipPath` text rendering, enforced `>= 44px` touch targets with clamped `.profile-card` / quarterly-slide bounds, added `Enter`/`Space` keyboard activation to SVG drop zones & upgrade bars, cached per-unit SVG actor `<g>` nodes via `transform` (preserving clicks/focus mid-walk), and wired modal `aria-labelledby`/`inert`/focus restore + `aria-live` feeds + distinct trend-line dash patterns.
   - **Engine, Data & Security Integrity**: Removed wall-clock `completedAt` from pure engine `getRunSummary` (expanded purity meta-test to ban `Date`/`Math.random`/`performance`), fixed Month-12 deferred-alert window seam rot, wired `settings.autoResumeIncidents` (default `true`), recomputed Blue-option unlock live at open/choose time, isolated incident/poach RNG into per-slot deterministic streams, removed per-tick `.toFixed(2)` progress quantization, added monotonic `agentNameCounters`, deducted bot wind-down fees from `monthOperatingProfit`, fixed 4 `incidents.json` `affectedTraits` (+ parity & DAG cycle meta-tests), hardened CSP exact-allowlist + JS XSS sink-ban + `--bind 127.0.0.1` doc checks, wrapped `rAF` in `try/catch/finally`, debug-gated frozen `window.__MACHINE_SPEED__`, and hardened `LocalLeaderboardStore` (victory-first sort, object-identity ranking, valuation/size bounds, quota fallback, `seedSource` tagging).
   - **Dead-Code & Legacy-Asset Purge**: Removed 13 unreferenced legacy assets (`4.3MB → 43KB`, enforced by zero-orphan-assets meta-test), `petsViewport.js`, `initiatives.json`, `#tactical-banner`, `activeHazard`, unreachable defeat branches, 34 unused CSS selectors, and 10 unused tokens. Server-hosted personal-device play is the target model (shared kiosk lockdown out of scope); remaining roadmap tracked in `docs/ACTIVE_PLAN.md`.
+- **2026-12-21 (Phase A — Economic Balance, Archetype Spread, Elastic OpEx Retirement & CLI Test Gate)**:
+  - **Elastic OpEx Permanently Retired**: Removed `elasticOpex` from `upgrades.json`, `TOGGLE_OPEX` / `tickElasticOpexIdle` / `cloud_bill_victim` / `monthlyElasticOpex` / `elasticOpexDiscount` / `firstIdleNudge` across engine, leaderboard schema, UI, and tests (enforced in `tests/test_contracts.py`).
+  - **Economic & Bot Competitiveness Calibration**: Tuned `fiscalCalendar.json` (`baseMonthlyRevenue: 122000`, Q1 seasonal `1.14/1.22/1.32`, escalating Q3–Q4 surges, targets `$45k/$72k/$93k/$170k`), compounded upgrade ROI (`+0.06` revenue multiplier & `+0.5` primary trait delta per upgrade), and rebalanced `agents.json` (`0.45/0.68/0.94/1.22×`, `0.6/1.1/1.9/2.9` Sec drag, balanced drift) so mixed `balanced` (humans + strategic bots) rivals pure `human_only` (`93%` / `$1.88M` vs `95%` / `$2.06M`), `no_upgrades` drops from `98%` / `$1.02M` to `48%` / `$0.16M`, and reckless `bot_spam` collapses (`0%`).
+  - **CIO Archetype Calibration**: Updated `classifyCioArchetype` to 6 reachable Victory archetypes (`wartime_legend`, `over_engineered_bunker`, `agent_gambler`, `move_fast_breached`, `duct_tape_survivor`, `balanced_architect`) + 2 Defeat archetypes (`runway_burner`, `viral_meltdown`).
+  - **Unified CLI Test Gate & Coverage**: Added `tests/loadData.mjs`, dual Browser/Node/`jsc` CLI support in `tests/runner.mjs`, and `scripts/run_tests.py`; added `dt`-chunking invariance, `AudioEngine` fake-`AudioContext`, multi-strategy balance bands, archetype/OpEx-retirement, and `scripts/generate_building_art.py` PNG byte-parity tests (`16/16` Python + `77/77` JS tests).

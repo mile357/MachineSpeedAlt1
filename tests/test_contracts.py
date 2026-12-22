@@ -13,10 +13,12 @@ Validates:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import pathlib
 import re
 import struct
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -114,12 +116,11 @@ class TestDataContracts(unittest.TestCase):
             )
             self.assertEqual(q["targetProfit"], summed)
 
-    def test_tech_trees_dag_and_opex(self) -> None:
+    def test_tech_trees_dag_and_starters(self) -> None:
         capex = self.upgrades["capex"]
-        opex = self.upgrades["elasticOpex"]
         archetypes = self.upgrades["staffArchetypes"]
+        self.assertNotIn("elasticOpex", self.upgrades, "Elastic OpEx is retired and must not exist in upgrades.json")
         self.assertEqual(len(capex), 20)
-        self.assertEqual(len(opex), 4)
         self.assertEqual(len(archetypes), 5)
 
         capex_ids = {item["id"] for item in capex}
@@ -185,9 +186,6 @@ class TestDataContracts(unittest.TestCase):
             3.0,
             f"Total securityPostureMonthlyDelta across non-Security upgrades must be <= 3.0 (got {non_sec_delta_total})",
         )
-
-        opex_depts = {item["department"] for item in opex}
-        self.assertEqual(opex_depts, VALID_ROOMS)
 
         roles = {a["role"] for a in archetypes}
         self.assertEqual(roles, VALID_ROLES)
@@ -481,6 +479,28 @@ class TestDataContracts(unittest.TestCase):
                 (exp_w, exp_h),
                 f"{fname} dimensions {width}x{height} != {exp_w}x{exp_h}",
             )
+
+    def test_building_art_generator_output_parity(self) -> None:
+        gen_path = ROOT / "scripts" / "generate_building_art.py"
+        self.assertTrue(gen_path.exists(), f"Missing art generator: {gen_path}")
+        spec = importlib.util.spec_from_file_location("generate_building_art", gen_path)
+        self.assertIsNotNone(spec)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for dark, fname in ((False, "building_daylight.png"), (True, "building_dark.png")):
+                cv = mod.draw_static_building(dark=dark)
+                tmp_png = pathlib.Path(tmpdir) / fname
+                cv.write_png(str(tmp_png), scale=mod.SCALE)
+                committed = (ASSETS_DIR / fname).read_bytes()
+                generated = tmp_png.read_bytes()
+                self.assertEqual(
+                    generated,
+                    committed,
+                    f"{fname} is out of sync with scripts/generate_building_art.py — rerun generator",
+                )
 
 
 class TestEnginePurity(unittest.TestCase):

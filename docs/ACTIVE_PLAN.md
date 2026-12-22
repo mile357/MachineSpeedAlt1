@@ -19,28 +19,26 @@
 - **2026-12-20 — Server-Hosted Personal Devices (Not Shared Kiosk)**: Optimize for attendees playing on their own laptops (`1280×800`+) and iPads (`1024×768` landscape) against a hosted server. *(Why: eliminates disruptive walk-away resets and kiosk escape hacks while keeping real browser security—exact CSP, zero XSS sinks, debug-gated frozen state, and hardened leaderboard—intact; Rejected: shared kiosk lockdown).*
 - **2026-12-20 — Explicit Play + Empty-Plan Confirmation**: Keyboard shortcuts (`Space`/`1`/`2`) only control speed while `running`; launching a quarter from `kickoff` or `quarterly_review` requires clicking `▶ 1x` / `▶▶ 2x`, with a confirmation modal if the player hasn't hired or queued an upgrade yet. *(Why: prevents accidental Q1 starts during tutorial/planning; Rejected: silent keyboard start).*
 - **2026-12-20 — Dead-Code Purge Before Structural Splits**: Removed 4.3MB of legacy assets (`public/assets/` now `43KB`), `petsViewport.js`, `initiatives.json`, `#tactical-banner`, unreachable defeat paths, and 34 unused CSS classes first (`834c047`), deferring mega-file modularization to Phase C. *(Why: minimizes regression risk while cutting deploy size by 99% and enforcing zero-orphan-assets in CI).*
+- **2026-12-21 — Shared Conference Leaderboard (Python 3 stdlib + SQLite WAL)**: Build a tiny zero-dep Python 3 stdlib + SQLite WAL `/api/leaderboard` server for live Après Cyber conference competition with automatic graceful fallback to `LocalLeaderboardStore` when offline/static. *(Why: shared room energy outweighs casual spoof risk on a fun conference game; keeps zero-dep resilience).*
+- **2026-12-21 — Phase A Before Phase C & Permanent Elastic OpEx Retirement**: Completed Phase A balance tuning, archetype calibration, and the CLI test gate before Phase C structural splits, and permanently retired Elastic OpEx (`TOGGLE_OPEX`, `cloud_bill_victim`, dormant state/data hooks). *(Why: Elastic OpEx was an overlapping mechanic that added dead-code drift; CLI test gate protects all future refactors).*
 
 ---
 
 ## 3. Master Execution Checklist (Dependency Order)
 
-### Phase A — Economic Balance, Archetype Spread & CI Test Gate
-- [ ] **A1. Economic & Bot Competitiveness Tuning** (`public/src/data/agents.json`, `public/src/engine/economics.js`):
-  - Re-run 40-seed 4-strategy simulation matrix (`human_only`, `balanced`, `no_upgrades`, `bot_spam`) and tune so:
-    - `no_upgrades` does not win 85% while missing ~2.8 quarters (currently `34/40`, avg `$862k`).
-    - Mixed `balanced` (humans + AI bots) is genuinely competitive with pure `human_only` (currently `$1.88M` / `87.5%` vs. `$2.33M` / `100%`) by modestly tuning bot `aiRiskPerMonth` or compute/setup cost.
-- [ ] **A2. CIO Archetype Distribution & Cleanup** (`public/src/engine/economics.js`):
-  - Adjust `wartime_legend` and `move_fast_breached` thresholds so victories don't collapse ~97% into `balanced_architect`.
-  - Retire or gate unreachable `cloud_bill_victim` archetype while Elastic OpEx remains excluded from the UI (or decide whether Elastic OpEx is permanently retired).
-- [ ] **A3. CI-Runnable Test Gate & Coverage Blind Spots** (`tests/runner.mjs`, `tests/balance.test.mjs`, `tests/sim.test.mjs`, `tests/test_contracts.py`):
-  - Make `tests/runner.mjs` (or a dedicated zero-dep script) runnable cleanly from CLI with exit codes (adding Node `fs/promises` fallback alongside browser `fetch`, or standardizing a deterministic headless runner script).
-  - Add multi-strategy balance bands (`human_only`, `balanced`, `no_upgrades`, `bot_spam`) to `tests/balance.test.mjs`.
-  - Add `dt`-chunking invariance test (`step(1.0)` vs. `10×0.1` vs. `16ms` frames), `AudioEngine` fake-`AudioContext` test, and `scripts/generate_building_art.py` output-parity meta-test.
+### Phase A — Economic Balance, Archetype Spread & CI Test Gate *(COMPLETE — 2026-12-21)*
+- [x] **A1. Economic & Bot Competitiveness Tuning** (`public/src/data/{agents,fiscalCalendar,upgrades}.json`):
+  - Re-ran 40-seed 7-strategy simulation matrix and tuned so `balanced` (`93%` / `$1.88M`) genuinely competes with `human_only` (`95%` / `$2.06M`), `no_upgrades` drops from `98%` / `$1.02M` to `48%` / `$0.16M`, and reckless `bot_spam` collapses (`0%`).
+- [x] **A2. CIO Archetype Distribution & Elastic OpEx Retirement** (`public/src/engine/{economics,state,sim}.js`, `public/src/data/upgrades.json`, UI & services):
+  - Calibrated all 6 Victory archetypes (`wartime_legend`, `over_engineered_bunker`, `agent_gambler`, `move_fast_breached`, `duct_tape_survivor`, `balanced_architect`) + 2 Defeat archetypes (`runway_burner`, `viral_meltdown`).
+  - Permanently retired Elastic OpEx (`TOGGLE_OPEX`, `cloud_bill_victim`, `elasticOpex` data/state/spend hooks) and enforced absence in `tests/test_contracts.py`.
+- [x] **A3. CI-Runnable Test Gate & Coverage Blind Spots** (`scripts/run_tests.py`, `tests/{loadData,runner,sim.test,balance.test}.mjs`, `tests/test_contracts.py`):
+  - Added unified zero-dep CLI gate (`python3 scripts/run_tests.py`) running `16/16` Python meta-tests + `77/77` ES module tests via Node.js or macOS `jsc -m` (preserving browser `tests/runner.html`).
+  - Added 12-seed 4-strategy balance bands, `dt`-chunking invariance (`1.0s` vs `10×0.1s` vs `60fps`), `AudioEngine` fake-`AudioContext` synthesis test, archetype/OpEx-retirement test, and `scripts/generate_building_art.py` PNG byte-parity meta-test.
 
-### Phase B — Server Hosting, Security Headers & Optional Shared Leaderboard
-- [ ] **B1. Decide Hosting Mode (Static-Only vs. Shared Conference Leaderboard)** *(see Open Questions §4)*:
-  - **Option 1 (Static Deploy)**: Package clean Nginx/Caddy/Docker config serving **only `public/`** with hardened HTTP security headers (`Content-Security-Policy` including `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), screen-wake-lock=(self)`, `Cache-Control: no-cache` on HTML/JS/JSON, HSTS over HTTPS).
-  - **Option 2 (Python 3 stdlib + SQLite WAL Leaderboard Server)**: Serve `public/` plus a minimal `/api/leaderboard` endpoint implementing `LeaderboardAdapter` (`docs/CONTRACTS.md` §4.2) with server-side schema/bounds validation, `seedSource` separation (random vs. custom), optional attendee display handle (strict length/charset validation, zero PII), rate limiting, and `TRUST_PROXY` / `Origin` checks per `SoftwarePrinter/playbooks/python-sqlite-docker.md`.
+### Phase B — Server Hosting, Security Headers & Shared Conference Leaderboard
+- [ ] **B1. Python 3 stdlib + SQLite WAL Conference Leaderboard Server** *(Option 2 approved 2026-12-21)*:
+  - Serve `public/` with hardened HTTP security headers (`Content-Security-Policy` including `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), screen-wake-lock=(self)`, `Cache-Control: no-cache` on HTML/JS/JSON, HSTS behind TLS) plus a minimal `/api/leaderboard` endpoint implementing `LeaderboardAdapter` (`docs/CONTRACTS.md` §4.2) with server-side schema/bounds validation, `seedSource` separation (random-seed shared board), optional sanitized attendee display handle (zero PII), NAT-tolerant rate limiting, `TRUST_PROXY` / `Origin` checks per `SoftwarePrinter/playbooks/python-sqlite-docker.md`, and automatic client fallback to `LocalLeaderboardStore`.
 - [ ] **B2. Deployment Docs & Smoke Check**:
   - Add concise production hosting instructions and an automated pre-deploy smoke check verifying HTTP headers, MIME types (`text/javascript` for `.js`), and zero console/CSP errors.
 
@@ -68,14 +66,21 @@
 
 ---
 
-## 4. Open Questions / Decisions Needed in Next Thread
-1. **Shared Conference Leaderboard (Phase B1)**: Stick with static-only hosting (local browser leaderboard + shareable CIO Report Card screenshot), or add a tiny Python 3 stdlib + SQLite WAL `/api/leaderboard` server so attendees on their own computers compete on a shared conference leaderboard?
-2. **Economic Balance Priority (Phase A1/A2)**: Tune `no_upgrades` win rate, AI bot viability, and archetype spread *before* structural refactors (recommended), or playtest current balance live first?
-3. **Elastic OpEx Disposition (Phase A2/C4)**: Keep Elastic OpEx engine hooks dormant for a possible future return, or permanently remove `TOGGLE_OPEX` / `cloud_bill_victim` to simplify the engine?
+## 4. Open Questions / Decisions Needed
+- *(All Phase A & B architectural decisions resolved on 2026-12-21: Shared Python 3 stdlib + SQLite WAL leaderboard with local fallback, Phase A before Phase C, Elastic OpEx permanently retired.)*
 
 ---
 
 ## 5. Execution Log (Append-Only)
+
+### 2026-12-21 — Phase A Complete (Balance, Archetypes, Elastic OpEx Retirement & CLI Test Gate)
+- **Completed**:
+  - Retired Elastic OpEx permanently across `upgrades.json`, `state.js`, `economics.js`, `sim.js`, `topStrip.js`, `overlays.js`, `layout.css`, `main.js`, `leaderboard.js`, `test_contracts.py`, and `CONTRACTS.md`.
+  - Calibrated `fiscalCalendar.json`, `upgrades.json`, and `agents.json` across 40-seed 7-strategy sweeps (`balanced` `93%` / `$1.88M` rivals `human_only` `95%` / `$2.06M`; `no_upgrades` `48%` / `$0.16M`; reckless `bot_spam` `0%`).
+  - Rebalanced `classifyCioArchetype` across 6 Victory + 2 Defeat archetypes (replacing `cloud_bill_victim` with `duct_tape_survivor`).
+  - Added unified zero-dep CLI test runner (`scripts/run_tests.py`, `tests/loadData.mjs`, dual Browser/Node/`jsc` `tests/runner.mjs`), `dt`-chunking invariance, `AudioEngine` fake-`AudioContext`, multi-strategy balance bands, and `generate_building_art.py` PNG parity meta-test (`16/16` Python + `77/77` JS tests passing in ~2.8s).
+- **Next Action**: Begin **Phase B** (Python 3 stdlib + SQLite WAL conference leaderboard server, HTTP security headers, Docker/deploy docs & pre-deploy smoke check) upon Builder go-ahead.
+- **Blockers / Notes**: Working tree uncommitted for Builder review.
 
 ### 2026-12-20 — Fresh-Eyes 6-Panel Review, P1s, Non-Kiosk P2s & Dead-Code Purge
 - **Completed**:

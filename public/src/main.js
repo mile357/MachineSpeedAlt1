@@ -44,7 +44,6 @@ const EVENT_TO_AUDIO = {
   AGENT_DEPLOYED: 'toggle',
   AGENT_DECOMMISSIONED: 'toggle',
   AGENT_DRIFTED: 'quarter',
-  OPEX_TOGGLED: 'toggle',
   STAFF_DISPATCHED: 'dispatch',
   ALERT_ADDED: 'alert',
   BLUE_OPTION_USED: 'blue_option',
