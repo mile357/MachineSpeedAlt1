@@ -610,7 +610,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
           }
           pushMemo(
             state,
-            `Walked out without a handoff! (${POACHING_MISSED_TRAIT_HIT} room score)`,
+            `Walked out without a handoff! (${POACHING_MISSED_TRAIT_HIT} dept score)`,
             'bad',
             { sender: removed.name, senderKind: 'human' }
           );

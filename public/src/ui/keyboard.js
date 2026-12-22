@@ -8,6 +8,10 @@ export function bindKeyboardShortcuts({
   onActivity,
   onEscape,
   isOverlayBlocked,
+  isTourOpen,
+  onTourNext,
+  onTourBack,
+  onTourSkip,
   getPhase,
   getSpeed,
   onTogglePause,
@@ -16,6 +20,11 @@ export function bindKeyboardShortcuts({
   const onKeyDown = (e) => {
     onActivity?.();
     if (e.key === 'Escape') {
+      if (isTourOpen?.()) {
+        e.preventDefault();
+        onTourSkip?.();
+        return;
+      }
       onEscape?.();
       return;
     }
@@ -24,6 +33,17 @@ export function bindKeyboardShortcuts({
     }
     const target = e.target;
     if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+    if (isTourOpen?.()) {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onTourNext?.();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onTourBack?.();
+      }
+      // Leave Enter/Space native so focused tour buttons activate normally without leaking to play/pause.
       return;
     }
     const overlayBlocksKeys = Boolean(isOverlayBlocked?.());

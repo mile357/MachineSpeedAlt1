@@ -220,6 +220,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
   const dropLabelLayer = el('g', { id: 'layer-drop-labels' }, svgEl);
   const hazardLayer = el('g', { id: 'layer-hazards' }, svgEl);
   const cueLayer = el('g', { id: 'layer-cue' }, svgEl);
+  const tourSpotlightLayer = el('g', { id: 'layer-tour-spotlight' }, svgEl);
   const confMugsLayer = el('g', { id: 'layer-conf-mugs', 'shape-rendering': 'crispEdges' }, ambientLayer);
 
   let builtTheme = null;
@@ -235,6 +236,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
   let lastPetsKey = '';
   let lastEventKey = '';
   let lastMugsKey = '';
+  let lastTourKey = '';
   let lastSelectedStaffId = null;
   const eventBarRefs = {};
 
@@ -1148,7 +1150,74 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
     ct.textContent = activeCue.text;
   }
 
-  function update(state, uiState) {
+  function roundedRectCutoutPath(x, y, w, h, r) {
+    const cr = Math.max(0, Math.min(r, w / 2, h / 2));
+    return [
+      `M${x + cr},${y}`,
+      `H${x + w - cr}`,
+      `A${cr},${cr} 0 0 1 ${x + w},${y + cr}`,
+      `V${y + h - cr}`,
+      `A${cr},${cr} 0 0 1 ${x + w - cr},${y + h}`,
+      `H${x + cr}`,
+      `A${cr},${cr} 0 0 1 ${x},${y + h - cr}`,
+      `V${y + cr}`,
+      `A${cr},${cr} 0 0 1 ${x + cr},${y}`,
+      'Z'
+    ].join(' ');
+  }
+
+  // ── Layer I: Diegetic CEO Spotlight Tour Scrim & Cutout Rings ──
+  function renderTourSpotlightLayer(tourSpotlight, phase) {
+    const targets = Array.isArray(tourSpotlight?.spotlights?.svg)
+      ? tourSpotlight.spotlights.svg
+      : [];
+    const tourKey = tourSpotlight
+      ? `${tourSpotlight.beat?.id || ''}|${phase}|${targets.join(',')}`
+      : '';
+    if (tourKey === lastTourKey) return;
+    lastTourKey = tourKey;
+    tourSpotlightLayer.textContent = '';
+    if (!tourSpotlight) return;
+
+    const holes = [];
+    for (const id of targets) {
+      if (id === 'upgrades') {
+        // Exact match to makeSvgButton({ x: rb.x + rb.w - 100, y: rb.y + 3, w: 92, h: 24 }) padded by 4px
+        for (const meta of OPS_META) {
+          const rb = ROOM_BOUNDS[meta.id];
+          if (!rb) continue;
+          holes.push({ x: rb.x + rb.w - 104, y: rb.y - 1, w: 100, h: 32, r: 10 });
+        }
+      } else if (ROOM_BOUNDS[id]) {
+        const rb = ROOM_BOUNDS[id];
+        holes.push({ x: rb.x - 2, y: rb.y - 2, w: rb.w + 4, h: rb.h + 4, r: 10 });
+      }
+    }
+
+    const parts = ['M0,0 H920 V760 H0 Z'];
+    for (const h of holes) {
+      parts.push(roundedRectCutoutPath(h.x, h.y, h.w, h.h, h.r));
+    }
+    el('path', {
+      class: 'tour-svg-scrim',
+      'fill-rule': 'evenodd',
+      d: parts.join(' '),
+      'data-testid': 'tour-svg-scrim'
+    }, tourSpotlightLayer);
+
+    for (const h of holes) {
+      el('rect', {
+        class: 'tour-svg-ring-halo',
+        x: h.x, y: h.y, width: h.w, height: h.h, rx: h.r
+      }, tourSpotlightLayer);
+      el('rect', {
+        class: 'tour-svg-ring',
+        x: h.x, y: h.y, width: h.w, height: h.h, rx: h.r
+      }, tourSpotlightLayer);
+    }
+  }
+
+  function update(state, uiState, tourSpotlightArg = undefined) {
     if (!state) return;
     const {
       selectedStaffId,
@@ -1157,6 +1226,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       activeCue,
       darkTheme
     } = uiState;
+    const tourSpotlight = tourSpotlightArg !== undefined ? tourSpotlightArg : (uiState.tourSpotlight || null);
     lastSelectedStaffId = selectedStaffId || null;
     const p = darkTheme ? PALETTE.dark : PALETTE.light;
 
@@ -1170,6 +1240,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       lastCueKey = '';
       lastPetsKey = '';
       lastEventKey = '';
+      lastTourKey = '';
     }
 
     if (state.phase === 'title' || state.seed !== lastSeed) {
@@ -1207,6 +1278,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
     }, p);
     renderActiveEventBarsLayer(state, { darkTheme }, p);
     renderCueLayer(activeCue);
+    renderTourSpotlightLayer(tourSpotlight, state.phase);
   }
 
   return {

@@ -69,6 +69,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   // ── 2. Cash on Hand & Monthly Profit Card ──
   const treasuryCard = document.createElement('div');
   treasuryCard.className = 'sb-card';
+  treasuryCard.setAttribute('data-tour-target', 'treasury');
   const tLabel = document.createElement('div');
   tLabel.className = 'sb-card-label';
   tLabel.textContent = 'Cash on Hand';
@@ -102,6 +103,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   // ── 3. FY26 Profit Slide (Inline SVG Chart) ──
   const slideCard = document.createElement('div');
   slideCard.className = 'sb-card is-kickoff-collapsible';
+  slideCard.setAttribute('data-tour-target', 'slide');
   const sLabel = document.createElement('div');
   sLabel.className = 'sb-card-label';
   const sLeft = document.createElement('span');
@@ -172,13 +174,14 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
   slideCard.append(sLabel, sparkSvg);
 
-  // ── 4. Four Uniform Room Trait Bars (Score + Live Increase/Decrease Rate) ──
+  // ── 4. Four Uniform Department Health Bars (Score + Live Increase/Decrease Rate) ──
   const vitalsCard = document.createElement('div');
   vitalsCard.className = 'sb-card';
+  vitalsCard.setAttribute('data-tour-target', 'vitals');
   const vLabel = document.createElement('div');
   vLabel.className = 'sb-card-label';
   const vLeft = document.createElement('span');
-  vLeft.textContent = 'Room Traits';
+  vLeft.textContent = 'Department Health';
   const vRight = document.createElement('span');
   vRight.textContent = 'Score · Rate/mo';
   vLabel.append(vLeft, vRight);
@@ -236,6 +239,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   // ── 6. Team Chat (Chronological Stream + Bottom-Pinned Red Alerts) ──
   const memoCard = document.createElement('div');
   memoCard.className = 'sb-card memo-card';
+  memoCard.setAttribute('data-tour-target', 'chat');
   const mLabel = document.createElement('div');
   mLabel.className = 'sb-card-label';
   const mTitle = document.createElement('span');
@@ -289,6 +293,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
   const cluster = document.createElement('div');
   cluster.className = 'speed-cluster';
+  cluster.setAttribute('data-tour-target', 'speed');
   cluster.setAttribute('role', 'group');
   cluster.setAttribute('aria-label', 'Simulation speed');
 
@@ -418,6 +423,21 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     if (!state) return;
     const expandTeamChat = Boolean(speedOpts?.expandTeamChat);
     sidebarEl.classList.toggle('is-chat-expanded', expandTeamChat);
+
+    const tourSpotlight = speedOpts?.tourSpotlight || null;
+    const tourActive = Boolean(tourSpotlight);
+    const focusSet = new Set(Array.isArray(tourSpotlight?.spotlights?.sidebar) ? tourSpotlight.spotlights.sidebar : []);
+    sidebarEl.classList.toggle('is-tour-active', tourActive);
+    const tourTargets = {
+      treasury: treasuryCard,
+      slide: slideCard,
+      vitals: vitalsCard,
+      chat: memoCard,
+      speed: cluster
+    };
+    for (const [key, node] of Object.entries(tourTargets)) {
+      node.classList.toggle('is-tour-focus', tourActive && focusSet.has(key));
+    }
 
     const tutorialPrompt = speedOpts?.tutorialPrompt || null;
     if (tutorialPrompt) {
@@ -634,7 +654,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       if (visibleChats.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'chat-empty';
-        empty.textContent = 'Team Chat quiet — click HR, AI Lab, or any room to start.';
+        empty.textContent = 'Team Chat quiet — click HR, AI Lab, or any department to start.';
         memoList.appendChild(empty);
       } else {
         for (const item of visibleChats) {

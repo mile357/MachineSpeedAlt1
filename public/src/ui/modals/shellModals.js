@@ -182,9 +182,9 @@ export function renderConfirmStartQuarterModal({ overlayEl, state, pendingStartC
 
   const facts = [`${formatMoney(state.treasury.cash)} cash on hand`];
   if (emptyRooms.length > 0) {
-    facts.push(`${emptyRooms.length} empty ${emptyRooms.length === 1 ? 'room' : 'rooms'} (${emptyRooms.join(', ')})`);
+    facts.push(`${emptyRooms.length} empty ${emptyRooms.length === 1 ? 'department' : 'departments'} (${emptyRooms.join(', ')})`);
   }
-  facts.push(`${activeBuilds}/4 rooms building an upgrade`);
+  facts.push(`${activeBuilds}/4 depts building an upgrade`);
 
   card.appendChild(
     makeEl(

@@ -64,7 +64,7 @@ export function renderQuarterlyStatusModal({ overlayEl, state, callbacks }) {
 
   const actions = document.createElement('div');
   actions.className = 'report-actions';
-  actions.appendChild(makeEl('span', 'option-effects', `Next: Click rooms to pick Q${state.quarter} upgrades, then press ▶ 1x / 2x to start.`));
+  actions.appendChild(makeEl('span', 'option-effects', `Next: Click departments to pick Q${state.quarter} upgrades, then press ▶ 1x / 2x to start.`));
   const nextBtn = document.createElement('button');
   nextBtn.type = 'button';
   nextBtn.className = 'cta-primary';
@@ -81,7 +81,7 @@ function buildKpiTrendPanel(state, lastQ, qNum) {
   const chartPanel = document.createElement('div');
   chartPanel.className = 'report-panel';
   chartPanel.setAttribute('data-testid', 'quarterly-kpi-chart');
-  chartPanel.appendChild(makeEl('div', 'report-stat-label', 'Room Scores Over Time'));
+  chartPanel.appendChild(makeEl('div', 'report-stat-label', 'Department Scores Over Time'));
 
   const kpis = lastQ?.kpis || state.kpis;
   const history = Array.isArray(state.kpiHistory) && state.kpiHistory.length >= 2
@@ -122,7 +122,7 @@ function buildKpiTrendPanel(state, lastQ, qNum) {
     class: 'kpi-trend-svg',
     viewBox: `0 0 ${svgW} ${svgH}`,
     role: 'img',
-    'aria-label': 'Room scores trend over time'
+    'aria-label': 'Department scores trend over time'
   });
 
   for (const yVal of [0, 50, 100]) {
@@ -252,7 +252,7 @@ export function renderReportCardModal({ overlayEl, state, personalBest, conferen
   kpiBox.className = 'report-stat-box tabular';
   kpiBox.append(
     makeEl('div', 'report-stat-label', 'FY26 Office Snapshot'),
-    makeEl('div', 'option-desc', `👤 ${s?.humanCount ?? 0} Humans · 🤖 ${s?.agentCount ?? 0} AI Agents · 🔧 ${s?.techsCompleted ?? 0} Upgrades Live`),
+    makeEl('div', 'option-desc', `👤 ${s?.humanCount ?? 0} Humans · 🤖 ${s?.agentCount ?? 0} AI Bots · 🔧 ${s?.techsCompleted ?? 0} Upgrades Live`),
     makeEl('div', 'option-effects', `Incidents: ${s?.incidentsResolved || 0} · ✦ Blue Options: ${s?.blueOptionsUsed || 0}`)
   );
   if ((s?.burnoutResignations || 0) > 0) {
@@ -325,7 +325,7 @@ export function renderReportCardModal({ overlayEl, state, personalBest, conferen
   spark.className = 'spark-insight';
   spark.textContent = s?.missedBlueOption
     ? `✦ Next-Run Spark: Build "${s.missedBlueOption.upgradeName}" earlier to unlock "${s.missedBlueOption.blueOptionLabel}".`
-    : '✦ Next-Run Spark: Stack two Humans in a room to finish upgrades in half a quarter!';
+    : '✦ Next-Run Spark: Stack two Humans in a department to finish upgrades in half a quarter!';
 
   const actions = document.createElement('div');
   actions.className = 'report-actions';

@@ -79,7 +79,7 @@ export function createProfileCard({ profileCardEl, callbacks }) {
     nm.textContent = u.name;
     const ttl = document.createElement('div');
     ttl.className = 'profile-title';
-    ttl.textContent = u.title || (isAgent ? 'Autonomous AI Agent' : 'Team Member');
+    ttl.textContent = u.title || (isAgent ? 'Autonomous AI Bot' : 'Team Member');
     ident.append(nm, ttl);
     head.append(av, ident);
 
@@ -230,8 +230,8 @@ export function createProfileCard({ profileCardEl, callbacks }) {
       const hint = document.createElement('div');
       hint.className = 'profile-hint';
       hint.textContent = u.targetRoom
-        ? 'Tap origin to cancel · Tap any room to redirect'
-        : 'Tap any room to move';
+        ? 'Tap origin to cancel · Tap any department to redirect'
+        : 'Tap any department to move';
       profileCardEl.appendChild(hint);
     }
 

@@ -99,7 +99,7 @@ export function renderIncidentCallModal({ overlayEl, state, callbacks }) {
 
     const roomCount = (opt.roomImpacts || []).length;
     if (roomCount > 0 || (!isPoaching && !opt.effectHint)) {
-      const scopeLabel = `${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}`;
+      const scopeLabel = `${roomCount} ${roomCount === 1 ? 'department' : 'departments'}`;
       const profileLabel = formatDamageProfile(opt.damageProfile);
       const profileTone = isBlue ? 'is-cobalt-chip' : opt.damageProfile === 'both' ? 'is-bad' : 'is-warn';
       chips.appendChild(makeEl(
@@ -119,7 +119,7 @@ export function renderIncidentCallModal({ overlayEl, state, callbacks }) {
     'div',
     'option-hint',
     isPoaching
-      ? `Time resumes immediately after your retention decision. Ignoring a poaching alert causes an abrupt walkout (${POACHING_MISSED_TRAIT_HIT} room score).`
+      ? `Time resumes immediately after your retention decision. Ignoring a poaching alert causes an abrupt walkout (${POACHING_MISSED_TRAIT_HIT} dept score).`
       : `Exact cost and duration remain uncertain until committed. Ignoring an alert for ${ALERT_TIMEOUT_SEC}s triggers an escalated worst-case hit.`
   ));
   overlayEl.appendChild(card);

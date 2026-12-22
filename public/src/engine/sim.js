@@ -624,7 +624,7 @@ export function getPreview(state, action) {
 
     let valid = true;
     let reason = willPauseForHuman
-      ? 'Needs a Human in room to build'
+      ? 'Needs a Human in department to build'
       : `Builds at ${humanBuildSpeed.toFixed(2)}× (~${(estQuarters * 3).toFixed(1)} mo)`;
 
     if (!inReviewWindow) {
@@ -692,7 +692,7 @@ export function getPreview(state, action) {
     return {
       valid: affordable && !roomFull,
       reason: roomFull
-        ? `Room full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+        ? `Dept full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
         : affordable
           ? `Hire ${cand.name} → ${targetRoom.toUpperCase()}`
           : `Short $${(cand.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
@@ -715,7 +715,7 @@ export function getPreview(state, action) {
     if (!model) {
       return {
         valid: false,
-        reason: 'Unknown AI Agent model',
+        reason: 'Unknown AI Bot model',
         cashDelta: 0,
         newCash: roundMoney(state.treasury.cash),
         monthlyBurnDelta: 0,
@@ -737,7 +737,7 @@ export function getPreview(state, action) {
     return {
       valid: affordable && !roomFull,
       reason: roomFull
-        ? `Room full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+        ? `Dept full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
         : affordable
           ? `Deploy ${model.shortName} → ${targetRoom.toUpperCase()}`
           : `Short $${(model.setupCost - roundMoney(state.treasury.cash)).toLocaleString()}`,
@@ -783,7 +783,7 @@ export function getPreview(state, action) {
     return {
       valid: affordable && !roomFull,
       reason: roomFull
-        ? `Room full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
+        ? `Dept full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
         : affordable
           ? `Hire ${arch.shortLabel}`
           : `Short $${(arch.hireFee - roundMoney(state.treasury.cash)).toLocaleString()}`,
@@ -839,7 +839,7 @@ function handleStartQuarter({ next, action, events, reject }) {
   pushMemo(
     next,
     fromPhase === 'kickoff'
-      ? 'Q1 is live! Keep rooms above 1.0× to grow scores and finish upgrades.'
+      ? 'Q1 is live! Keep departments above 1.0× to grow scores and finish upgrades.'
       : `Q${next.quarter} is underway! Great board meeting — back to desks!`,
     'info',
     { sender: 'CEO', senderKind: 'exec' }
@@ -1093,7 +1093,7 @@ function handleDeployAgent({ next, data, action, events, reject }) {
   }
   const model = data.agentById.get(action.modelId);
   if (!model) {
-    return reject('UNKNOWN_AGENT', `Unknown AI agent model: ${action.modelId}`);
+    return reject('UNKNOWN_AGENT', `Unknown AI Bot model: ${action.modelId}`);
   }
   const slot = findFirstFreeStation(next, action.targetRoom);
   if (slot === -1) {
@@ -1173,7 +1173,7 @@ function handleDecommissionAgent({ next, action, events, reject }) {
   if (over) return over;
   const idx = next.staff.findIndex((u) => u.id === action.agentId && u.kind === 'agent');
   if (idx === -1) {
-    return reject('AGENT_NOT_FOUND', `AI Agent not found: ${action.agentId}`);
+    return reject('AGENT_NOT_FOUND', `AI Bot not found: ${action.agentId}`);
   }
   const [removed] = next.staff.splice(idx, 1);
   const terminationFee = roundMoney(removed.monthlyCompute || removed.monthlySalary || 0);

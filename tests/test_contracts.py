@@ -715,6 +715,9 @@ class TestSecurityAndAccessibility(unittest.TestCase):
             ".tech-deploy-btn",
             ".tutorial-next-btn",
             ".tutorial-skip-btn",
+            ".tour-next-btn",
+            ".tour-back-btn",
+            ".tour-skip-btn",
             ".handle-input",
             ".scores-scope-btn",
         )

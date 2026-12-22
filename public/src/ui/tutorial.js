@@ -1,46 +1,146 @@
 /**
- * Diegetic CEO Tutorial & Live Coaching (tutorial.js)
- * Pure zero-DOM ES module — zero window/document/localStorage references
- * so it can be imported directly by tests/sim.test.mjs.
+ * Diegetic CEO Spotlight Tour & Live Coaching (tutorial.js)
+ * Pure zero-DOM ES module — zero forbidden browser/time/random globals
+ * so it can be imported directly by tests/tutorial.test.mjs.
  */
 
 export const KICKOFF_TUTORIAL_BEATS = [
   {
     id: 'kickoff_1',
-    title: 'Welcome, CIO',
-    text: 'Welcome aboard, CIO! You start FY26 with $320k cash and 2 starter Humans (Alice & Marcus). Your goal: maximize Year-End Valuation = Cash + H2 profit run-rate × Health. Room scores drive revenue, so click any person or bot to move them — an empty room bleeds -4.0/mo, and you\'ll need 1.5× in 🔥 Surges!',
+    stepNum: 1,
+    totalSteps: 5,
+    badge: '1/5 · Your Goal',
+    title: 'Welcome aboard, CIO',
+    lead: 'You have $320k and 4 departments — 2 start empty right now.',
+    bullets: [
+      { icon: '●', tone: 'neutral', text: 'Departments: Product / Dev · Security · Servers & Cloud · Help Desk' },
+      { icon: '●', tone: 'emerald', text: 'Win: Maximize Cash + H2 Profit Run-Rate × Health' },
+      { icon: '▲', tone: 'crimson', text: 'Early Loss: Cash below -$50k or 0% Customers' },
+    ],
+    nextLabel: 'Next: People →',
+    spotlights: {
+      svg: ['dev', 'sec', 'infra', 'cx'],
+      sidebar: ['treasury', 'vitals'],
+      cardPos: 'top',
+    },
+    sender: 'CEO',
+    senderKind: 'ceo',
+    isTutorial: true,
+    tone: 'tutorial',
+    text: 'You have $320k and 4 departments — 2 start empty right now. Departments: Product / Dev · Security · Servers & Cloud · Help Desk. Win: Maximize Cash + H2 Profit Run-Rate × Health. Early Loss: Cash below -$50k or 0% Customers.',
   },
   {
     id: 'kickoff_2',
-    title: 'HR Office · Humans',
-    text: 'Click the HR Office (top-left) to hire Humans. Staff every room so no score bleeds -4.0/mo. Humans grow +0.08×/mo in their active room and are the ONLY ones who can build upgrades — but crisis burnout at 100% triggers a resignation!',
+    stepNum: 2,
+    totalSteps: 5,
+    badge: '2/5 · People',
+    title: 'Hire People in HR Office',
+    lead: 'Your steady builders — Alice & Marcus already cover 2 departments.',
+    bullets: [
+      { icon: '✓', tone: 'emerald', text: 'Grow stronger every month (+0.08×/mo)' },
+      { icon: '✓', tone: 'emerald', text: 'Only ones who build Department Upgrades' },
+      { icon: '⚠', tone: 'amber', text: 'Cost more · can burn out or get poached' },
+    ],
+    nextLabel: 'Next: AI Bots →',
+    spotlights: {
+      svg: ['hr'],
+      sidebar: [],
+      cardPos: 'bottom',
+    },
+    sender: 'CEO',
+    senderKind: 'ceo',
+    isTutorial: true,
+    tone: 'tutorial',
+    text: 'Your steady builders — Alice & Marcus already cover 2 departments. Grow stronger every month (+0.08×/mo). Only ones who build Department Upgrades. Cost more · can burn out or get poached.',
   },
   {
     id: 'kickoff_3',
-    title: 'AI Lab · AI Bots',
-    text: 'Click the AI Lab (top-right) to spin up AI Bots. They fill rooms fast with burnout-free output to lift room scores, but they cannot build upgrades, drag Security down every month, and drift in skill each quarter.',
+    stepNum: 3,
+    totalSteps: 5,
+    badge: '3/5 · AI Bots',
+    title: 'Deploy AI Bots in AI Lab',
+    lead: 'Fast, tireless backup to fill gaps — with real trade-offs.',
+    bullets: [
+      { icon: '✓', tone: 'emerald', text: 'Cheaper & instant · zero burnout or poaching' },
+      { icon: '⚠', tone: 'amber', text: 'Drag Security down every month' },
+      { icon: '⚠', tone: 'amber', text: 'Drift quarterly · never build Upgrades' },
+    ],
+    nextLabel: 'Next: Upgrades →',
+    spotlights: {
+      svg: ['ai_lab'],
+      sidebar: [],
+      cardPos: 'bottom',
+    },
+    sender: 'CEO',
+    senderKind: 'ceo',
+    isTutorial: true,
+    tone: 'tutorial',
+    text: 'Fast, tireless backup to fill gaps — with real trade-offs. Cheaper & instant · zero burnout or poaching. Drag Security down every month. Drift quarterly · never build Upgrades.',
   },
   {
     id: 'kickoff_4',
-    title: 'Upgrades & Launch',
-    text: 'Click any of the 4 operating rooms now (or at Quarterly Reviews) to queue an upgrade — it builds at Human speed and unlocks ✦ Blue Options for crises. When you\'re ready to start Q1, click ▶ 1x or ▶▶ 2x below!',
+    stepNum: 4,
+    totalSteps: 5,
+    badge: '4/5 · Upgrades',
+    title: 'Start Department Upgrades',
+    lead: 'Click + Upgrade on any department to invest in lasting power.',
+    bullets: [
+      { icon: '✓', tone: 'emerald', text: 'Boost scores, revenue & crisis ✦ Blue Options' },
+      { icon: '●', tone: 'cobalt', text: 'Built by People (~1 quarter at 1.0×; crises pause builds)' },
+      { icon: '●', tone: 'neutral', text: 'Unfinished upgrades carry over into next quarter' },
+    ],
+    nextLabel: 'Next: Timing →',
+    spotlights: {
+      svg: ['upgrades'],
+      sidebar: [],
+      cardPos: 'top',
+    },
+    sender: 'CEO',
+    senderKind: 'ceo',
+    isTutorial: true,
+    tone: 'tutorial',
+    text: 'Click + Upgrade on any department to invest in lasting power. Boost scores, revenue & crisis ✦ Blue Options. Built by People (~1 quarter at 1.0×; crises pause builds). Unfinished upgrades carry over into next quarter.',
+  },
+  {
+    id: 'kickoff_5',
+    stepNum: 5,
+    totalSteps: 5,
+    badge: '5/5 · Timing',
+    title: 'Know the Timing Rule',
+    lead: 'What you can do anytime vs. only between quarters:',
+    bullets: [
+      { icon: '●', tone: 'emerald', text: 'Anytime: Hire People, deploy AI Bots, move staff' },
+      { icon: '◆', tone: 'cobalt', text: 'Kickoff & Quarterly Reviews only: Start new Upgrades' },
+      { icon: '●', tone: 'neutral', text: 'Ready? Press ▶ 1x or ▶▶ 2x to launch Q1' },
+    ],
+    nextLabel: 'Start Planning',
+    spotlights: {
+      svg: [],
+      sidebar: ['speed'],
+      cardPos: 'center',
+    },
+    sender: 'CEO',
+    senderKind: 'ceo',
+    isTutorial: true,
+    tone: 'tutorial',
+    text: 'What you can do anytime vs. only between quarters: Anytime: Hire People, deploy AI Bots, move staff. Kickoff & Quarterly Reviews only: Start new Upgrades. Ready? Press ▶ 1x or ▶▶ 2x to launch Q1.',
   },
 ];
 
 export const TUTORIAL_COACHING = {
   firstIncident(title) {
     const label = title ? ` "${title}"` : '';
-    return `Heads up — our first Red Alert${label} just landed! I auto-paused the clock so its 20s countdown is frozen while you read. Click the red alert card below to weigh the dilemmas (or trigger a ✦ Blue Option if unlocked). Ignoring an alert triggers an escalated hit!`;
+    return `Red Alert${label}! Clock auto-paused — click the red card below to choose. Ignoring it triggers a harsher hit.`;
   },
   firstPoaching(title) {
     const label = title ? ` (${title})` : '';
-    return `Rival poaching alert${label}! Competitors target your highest-skill Humans. I auto-paused the clock — click the red alert card below to inspect their Target Profile Card and pick a bonus, raise, or let them walk. Ignoring it causes an abrupt -4 room-score walkout!`;
+    return `Poaching alert${label}! Clock auto-paused — check their profile below to match the offer or let them walk (-4 dept score if ignored).`;
   },
   firstReview(nextQuarter) {
-    return `Q${nextQuarter} planning is open! Click any of the 4 operating rooms to pick an upgrade. Only Humans build upgrades (stacking more builds faster; AI Bots don't help), active room crises pause builds, and unfinished builds carry over. Press ▶ 1x or ▶▶ 2x when you're ready!`;
+    return `Q${nextQuarter} planning is open! Queue Upgrades on your open departments (People build them; AI Bots don't; crises pause builds), then press ▶ 1x / 2x.`;
   },
   laterReview(nextQuarter) {
-    return `Q${nextQuarter} is up next — check any open operating rooms to queue fresh upgrades before pressing ▶ 1x or ▶▶ 2x!`;
+    return `Q${nextQuarter} planning is open — queue any open department Upgrades before pressing ▶ 1x / 2x.`;
   },
 };
 
@@ -52,8 +152,12 @@ export function createTutorialState({ enabled = true } = {}) {
   return {
     enabled: Boolean(enabled),
     kickoffIndex: -1,
+    kickoffStep: -1,
+    kickoffActive: false,
     kickoffDone: false,
+    kickoffSkipped: false,
     kickoffExpanded: false,
+    kickoffWrapUpSent: false,
     seenFirstIncident: false,
     seenFirstPoaching: false,
     seenFirstReview: false,
@@ -72,8 +176,12 @@ export function resetTutorialForRun(tut, { enabled } = {}) {
     tut.enabled = enabled;
   }
   tut.kickoffIndex = -1;
+  tut.kickoffStep = -1;
+  tut.kickoffActive = false;
   tut.kickoffDone = false;
+  tut.kickoffSkipped = false;
   tut.kickoffExpanded = false;
+  tut.kickoffWrapUpSent = false;
   tut.seenFirstIncident = false;
   tut.seenFirstPoaching = false;
   tut.seenFirstReview = false;
@@ -83,88 +191,180 @@ export function resetTutorialForRun(tut, { enabled } = {}) {
 }
 
 function makeKickoffMessage(index) {
+  const beat = KICKOFF_TUTORIAL_BEATS[index];
   return {
+    id: beat.id,
+    stepNum: beat.stepNum,
+    totalSteps: beat.totalSteps,
     sender: 'CEO',
     senderKind: 'ceo',
     isTutorial: true,
     tone: 'tutorial',
-    badge: `${index + 1}/${KICKOFF_TUTORIAL_BEATS.length}`,
-    text: KICKOFF_TUTORIAL_BEATS[index].text,
+    badge: beat.badge,
+    title: beat.title,
+    lead: beat.lead,
+    bullets: beat.bullets,
+    nextLabel: beat.nextLabel,
+    spotlights: beat.spotlights,
+    text: beat.text,
   };
 }
 
 /**
- * Start the 4-beat kickoff tutorial if enabled.
+ * Start the 5-beat kickoff CEO Spotlight Tour if enabled.
  * @param {object} tut
  */
 export function startKickoffTutorial(tut) {
   if (!tut.enabled) {
+    tut.kickoffActive = false;
     tut.kickoffDone = true;
+    tut.kickoffSkipped = false;
     tut.kickoffExpanded = false;
     return null;
   }
   tut.kickoffIndex = 0;
+  tut.kickoffStep = 0;
+  tut.kickoffActive = true;
   tut.kickoffDone = false;
-  tut.kickoffExpanded = true;
+  tut.kickoffSkipped = false;
+  tut.kickoffExpanded = false;
+  tut.kickoffWrapUpSent = false;
   return makeKickoffMessage(0);
 }
 
 /**
- * Advance to the next kickoff tutorial beat, or mark done while keeping tips expanded.
+ * Advance to the next kickoff tutorial beat, or mark the spotlight tour done.
  * @param {object} tut
  */
 export function advanceKickoffTutorial(tut) {
-  if (!tut.enabled || tut.kickoffDone || tut.kickoffIndex < 0) {
+  if (!tut?.enabled || !tut.kickoffActive || tut.kickoffDone || tut.kickoffSkipped || tut.kickoffStep < 0) {
     return { done: true, message: null };
   }
-  if (tut.kickoffIndex + 1 < KICKOFF_TUTORIAL_BEATS.length) {
-    tut.kickoffIndex += 1;
-    return { done: false, message: makeKickoffMessage(tut.kickoffIndex) };
+  if (tut.kickoffStep + 1 < KICKOFF_TUTORIAL_BEATS.length) {
+    tut.kickoffStep += 1;
+    tut.kickoffIndex = tut.kickoffStep;
+    return { done: false, message: makeKickoffMessage(tut.kickoffStep) };
   }
+  tut.kickoffActive = false;
   tut.kickoffDone = true;
-  tut.kickoffExpanded = true;
+  tut.kickoffExpanded = false;
   return { done: true, message: null };
 }
 
 /**
- * Skip and collapse the kickoff tutorial.
+ * Step backward 1 beat in the kickoff spotlight tour (silent, no chime).
+ * @param {object} tut
+ */
+export function stepBackKickoffTutorial(tut) {
+  if (!tut?.enabled || !tut.kickoffActive || tut.kickoffDone || tut.kickoffSkipped || tut.kickoffStep <= 0) {
+    return null;
+  }
+  tut.kickoffStep -= 1;
+  tut.kickoffIndex = tut.kickoffStep;
+  return { beat: KICKOFF_TUTORIAL_BEATS[tut.kickoffStep], chime: false };
+}
+
+/**
+ * Skip and dismiss the kickoff spotlight tour.
  * @param {object} tut
  */
 export function skipKickoffTutorial(tut) {
+  tut.kickoffActive = false;
   tut.kickoffDone = true;
+  tut.kickoffSkipped = true;
   tut.kickoffExpanded = false;
   return tut;
 }
 
 /**
- * Re-enable and restart the kickoff tutorial from beat 0.
+ * Re-enable and restart the kickoff spotlight tour from beat 0.
  * @param {object} tut
  */
 export function replayKickoffTutorial(tut) {
   tut.enabled = true;
   tut.kickoffIndex = 0;
+  tut.kickoffStep = 0;
+  tut.kickoffActive = true;
   tut.kickoffDone = false;
-  tut.kickoffExpanded = true;
+  tut.kickoffSkipped = false;
+  tut.kickoffExpanded = false;
+  tut.kickoffWrapUpSent = false;
   return makeKickoffMessage(0);
 }
 
 /**
+ * Return the active CEO Spotlight Tour overlay descriptor, or null if inactive.
+ * @param {object} tut
+ * @param {string} phase
+ */
+export function getActiveSpotlight(tut, phase) {
+  if (
+    !tut ||
+    !tut.enabled ||
+    phase !== 'kickoff' ||
+    !tut.kickoffActive ||
+    tut.kickoffDone ||
+    tut.kickoffSkipped
+  ) {
+    return null;
+  }
+  const totalSteps = KICKOFF_TUTORIAL_BEATS.length;
+  const stepIndex = tut.kickoffStep;
+  if (typeof stepIndex !== 'number' || stepIndex < 0 || stepIndex >= totalSteps) {
+    return null;
+  }
+  const beat = KICKOFF_TUTORIAL_BEATS[stepIndex];
+  return {
+    beat,
+    stepIndex,
+    stepNum: beat.stepNum,
+    totalSteps,
+    canBack: stepIndex > 0,
+    isLast: stepIndex >= totalSteps - 1,
+    spotlights: beat.spotlights,
+  };
+}
+
+/**
+ * Return a single concise CEO Team Chat cheat-sheet message after finishing or skipping
+ * the spotlight tour (deduplicated via tut.kickoffWrapUpSent).
+ * @param {object} tut
+ */
+export function getKickoffWrapUpMessage(tut) {
+  if (!tut || !tut.enabled || tut.kickoffWrapUpSent) return null;
+  tut.kickoffWrapUpSent = true;
+  return {
+    id: 'ceo_kickoff_wrapup',
+    sender: 'CEO',
+    senderKind: 'ceo',
+    isTutorial: true,
+    tone: 'tutorial',
+    badge: 'CEO',
+    month: 1,
+    text: 'FY26 is yours! Hire & move anytime, queue Upgrades before starting Q1, and press ▶ 1x / 2x when ready. (💬 CEO Tips replays this tour.)',
+  };
+}
+
+/**
  * Get the active kickoff prompt UI state, or null if no kickoff prompt should show.
+ * Team Chat never expands during kickoff so the sidebar keeps stable coordinates,
+ * and the inline reply bar stays hidden while the Spotlight overlay handles stepping.
  * @param {object} tut
  * @param {string} phase
  */
 export function getKickoffPromptState(tut, phase) {
-  if (phase !== 'kickoff' || !tut?.enabled || tut.kickoffDone || tut.kickoffIndex < 0) {
+  const spotlight = getActiveSpotlight(tut, phase);
+  if (!spotlight) {
     return null;
   }
-  const total = KICKOFF_TUTORIAL_BEATS.length;
-  const step = tut.kickoffIndex + 1;
-  const isLast = tut.kickoffIndex >= total - 1;
   return {
-    step,
-    total,
-    isLast,
-    primaryLabel: isLast ? 'Got it · Ready to Plan' : `Got it (${step}/${total}) →`,
+    step: spotlight.stepNum,
+    total: spotlight.totalSteps,
+    isLast: spotlight.isLast,
+    primaryLabel: spotlight.beat.nextLabel,
+    expandTeamChat: false,
+    showReplyBar: false,
+    showSpotlight: true,
   };
 }
 

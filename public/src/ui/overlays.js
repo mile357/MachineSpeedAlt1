@@ -85,7 +85,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     badge.setAttribute('data-testid', 'paused-banner-badge');
     let msgText;
     if (inKickoff) {
-      msgText = `Q1 Kickoff · Hire & pick upgrades (${queuedCount}/4 rooms) · Press ▶ 1x / 2x to start`;
+      msgText = `Q1 Kickoff · Hire & pick upgrades (${queuedCount}/4 depts) · Press ▶ 1x / 2x to start`;
     } else if (inReview) {
       msgText = `Q${doneQ} Review · Pick Q${state.quarter} upgrades (${queuedCount}/4 active) · Press ▶ 1x / 2x to start`;
     } else if (isManualPause && tutorialAutoPause === 'first_incident') {

@@ -22,8 +22,11 @@ import {
   resetTutorialForRun,
   startKickoffTutorial,
   advanceKickoffTutorial,
+  stepBackKickoffTutorial,
   skipKickoffTutorial,
   replayKickoffTutorial,
+  getActiveSpotlight,
+  getKickoffWrapUpMessage,
   getKickoffPromptState,
   getAlertCoaching,
   getQuarterlyReviewCoaching,
@@ -75,57 +78,129 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.equal(s1.speed, 1, 'Must resume at 1x fallback');
   });
 
-  test('Kickoff 4-beat progression, skip, and replay state transitions', () => {
-    assert.equal(KICKOFF_TUTORIAL_BEATS.length, 4);
+  test('Kickoff 5-beat spotlight progression, step-back, skip, wrap-up, and replay state transitions', () => {
+    assert.equal(KICKOFF_TUTORIAL_BEATS.length, 5);
+    const expectedBadges = [
+      '1/5 · Your Goal',
+      '2/5 · People',
+      '3/5 · AI Bots',
+      '4/5 · Upgrades',
+      '5/5 · Timing',
+    ];
+    for (let i = 0; i < KICKOFF_TUTORIAL_BEATS.length; i += 1) {
+      const beat = KICKOFF_TUTORIAL_BEATS[i];
+      assert.equal(beat.id, `kickoff_${i + 1}`);
+      assert.equal(beat.stepNum, i + 1);
+      assert.equal(beat.totalSteps, 5);
+      assert.equal(beat.badge, expectedBadges[i]);
+      assert.ok(beat.title && beat.lead && beat.nextLabel && beat.text);
+      assert.equal(beat.bullets.length, 3);
+      assert.ok(Array.isArray(beat.spotlights.svg) && Array.isArray(beat.spotlights.sidebar));
+      assert.ok(['top', 'bottom', 'center'].includes(beat.spotlights.cardPos));
+      assert.equal(beat.sender, 'CEO');
+      assert.equal(beat.senderKind, 'ceo');
+      assert.equal(beat.isTutorial, true);
+      assert.equal(beat.tone, 'tutorial');
+    }
+
     const tut = createTutorialState({ enabled: true });
+    assert.equal(getActiveSpotlight(tut, 'kickoff'), null);
 
     const first = startKickoffTutorial(tut);
     assert.ok(first && first.isTutorial && first.senderKind === 'ceo' && first.tone === 'tutorial');
-    assert.equal(first.badge, '1/4');
-    assert.equal(tut.kickoffExpanded, true);
+    assert.equal(first.badge, '1/5 · Your Goal');
+    assert.equal(tut.kickoffActive, true);
+    assert.equal(tut.kickoffStep, 0);
+    assert.equal(tut.kickoffExpanded, false, 'Team Chat must not expand during kickoff');
     assert.equal(tut.kickoffDone, false);
+    assert.equal(tut.kickoffSkipped, false);
+
+    // Step back from beat 0 returns null
+    assert.equal(stepBackKickoffTutorial(tut), null);
+
+    let spot = getActiveSpotlight(tut, 'kickoff');
+    assert.ok(spot && spot.stepIndex === 0 && spot.stepNum === 1 && spot.totalSteps === 5);
+    assert.equal(spot.canBack, false);
+    assert.equal(spot.isLast, false);
+    assert.equal(getActiveSpotlight(tut, 'running'), null);
 
     let prompt = getKickoffPromptState(tut, 'kickoff');
-    assert.ok(prompt && prompt.step === 1 && prompt.total === 4 && prompt.isLast === false);
+    assert.ok(prompt && prompt.step === 1 && prompt.total === 5 && prompt.isLast === false);
+    assert.equal(prompt.expandTeamChat, false);
+    assert.equal(prompt.showReplyBar, false);
+    assert.equal(prompt.showSpotlight, true);
+    assert.equal(prompt.primaryLabel, 'Next: People →');
     assert.equal(getKickoffPromptState(tut, 'running'), null);
 
-    // 3 advances reach beat 4 (isLast: true)
+    // Advance to beat 2, verify stepBack moves back silently (chime: false), then advance through beat 5
     const adv2 = advanceKickoffTutorial(tut);
     assert.equal(adv2.done, false);
-    assert.equal(adv2.message.badge, '2/4');
+    assert.equal(adv2.message.badge, '2/5 · People');
+    spot = getActiveSpotlight(tut, 'kickoff');
+    assert.equal(spot.canBack, true);
 
-    const adv3 = advanceKickoffTutorial(tut);
-    assert.equal(adv3.done, false);
-    assert.equal(adv3.message.badge, '3/4');
+    const back1 = stepBackKickoffTutorial(tut);
+    assert.ok(back1 && back1.chime === false && back1.beat.id === 'kickoff_1');
+    assert.equal(tut.kickoffStep, 0);
 
-    const adv4 = advanceKickoffTutorial(tut);
-    assert.equal(adv4.done, false);
-    assert.equal(adv4.message.badge, '4/4');
+    assert.equal(advanceKickoffTutorial(tut).message.badge, '2/5 · People');
+    assert.equal(advanceKickoffTutorial(tut).message.badge, '3/5 · AI Bots');
+    assert.equal(advanceKickoffTutorial(tut).message.badge, '4/5 · Upgrades');
+    const adv5 = advanceKickoffTutorial(tut);
+    assert.equal(adv5.done, false);
+    assert.equal(adv5.message.badge, '5/5 · Timing');
+
+    spot = getActiveSpotlight(tut, 'kickoff');
+    assert.ok(spot && spot.stepIndex === 4 && spot.stepNum === 5 && spot.isLast === true && spot.canBack === true);
+    assert.equal(spot.spotlights.cardPos, 'center');
 
     prompt = getKickoffPromptState(tut, 'kickoff');
-    assert.ok(prompt && prompt.step === 4 && prompt.total === 4 && prompt.isLast === true);
+    assert.ok(prompt && prompt.step === 5 && prompt.total === 5 && prompt.isLast === true);
+    assert.equal(prompt.primaryLabel, 'Start Planning');
+    assert.equal(prompt.expandTeamChat, false);
+    assert.equal(prompt.showReplyBar, false);
+    assert.equal(prompt.showSpotlight, true);
 
-    // 4th advance marks kickoffDone: true while keeping kickoffExpanded: true
+    // 5th advance marks kickoffDone: true, kickoffActive: false, kickoffExpanded: false
     const finalAdv = advanceKickoffTutorial(tut);
     assert.equal(finalAdv.done, true);
     assert.equal(finalAdv.message, null);
-    assert.equal(tut.kickoffDone, true);
-    assert.equal(tut.kickoffExpanded, true);
-    assert.equal(getKickoffPromptState(tut, 'kickoff'), null);
-
-    // Skip collapses expanded Team Chat
-    skipKickoffTutorial(tut);
+    assert.equal(tut.kickoffActive, false);
     assert.equal(tut.kickoffDone, true);
     assert.equal(tut.kickoffExpanded, false);
+    assert.equal(getActiveSpotlight(tut, 'kickoff'), null);
+    assert.equal(getKickoffPromptState(tut, 'kickoff'), null);
 
-    // Replay re-enables and restarts from beat 0
+    // Wrap-up cheat-sheet posts once and deduplicates
+    const wrap1 = getKickoffWrapUpMessage(tut);
+    assert.ok(wrap1 && wrap1.isTutorial && wrap1.sender === 'CEO' && wrap1.badge === 'CEO' && wrap1.month === 1);
+    assert.equal(wrap1.id, 'ceo_kickoff_wrapup');
+    assert.ok(wrap1.text.includes('FY26 is yours!'));
+    assert.equal(getKickoffWrapUpMessage(tut), null, 'Wrap-up message must deduplicate via kickoffWrapUpSent');
+
+    // Skip marks skipped & inactive, keeps kickoffExpanded false
+    replayKickoffTutorial(tut);
+    skipKickoffTutorial(tut);
+    assert.equal(tut.kickoffActive, false);
+    assert.equal(tut.kickoffDone, true);
+    assert.equal(tut.kickoffSkipped, true);
+    assert.equal(tut.kickoffExpanded, false);
+    assert.equal(getActiveSpotlight(tut, 'kickoff'), null);
+
+    // Replay re-enables and restarts from beat 0, clearing wrap-up & skipped flags
     tut.enabled = false;
     const replayed = replayKickoffTutorial(tut);
     assert.equal(tut.enabled, true);
+    assert.equal(tut.kickoffActive, true);
+    assert.equal(tut.kickoffStep, 0);
     assert.equal(tut.kickoffIndex, 0);
     assert.equal(tut.kickoffDone, false);
-    assert.equal(tut.kickoffExpanded, true);
-    assert.ok(replayed && replayed.badge === '1/4' && replayed.isTutorial);
+    assert.equal(tut.kickoffSkipped, false);
+    assert.equal(tut.kickoffExpanded, false);
+    assert.equal(tut.kickoffWrapUpSent, false);
+    assert.ok(replayed && replayed.badge === '1/5 · Your Goal' && replayed.isTutorial);
+    assert.ok(getActiveSpotlight(tut, 'kickoff'));
+    assert.ok(getKickoffWrapUpMessage(tut), 'Replay must allow wrap-up message again');
   });
 
   test('mid-run coaching deduplicates first incident, first poaching, and quarterly reminders', () => {
@@ -136,6 +211,7 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.ok(inc1 && inc1.shouldPause === true && inc1.reason === 'first_incident');
     assert.equal(inc1.message.isTutorial, true);
     assert.equal(inc1.message.badge, 'ALERT TIP');
+    assert.ok(inc1.message.text.includes('Red Alert') && inc1.message.text.includes('harsher hit'));
     assert.equal(tut.autoPauseReason, 'first_incident');
     assert.equal(getAlertCoaching(tut, { kind: 'incident', title: 'Second Incident' }), null);
 
@@ -144,29 +220,35 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.ok(poach1 && poach1.shouldPause === true && poach1.reason === 'first_poaching');
     assert.equal(poach1.message.isTutorial, true);
     assert.equal(poach1.message.badge, 'POACHING TIP');
+    assert.ok(poach1.message.text.includes('Poaching alert') && poach1.message.text.includes('-4 dept score'));
     assert.equal(tut.autoPauseReason, 'first_poaching');
     assert.equal(getAlertCoaching(tut, { kind: 'poaching', title: 'Poaching Alert: Marcus' }), null);
 
     // Quarterly review coaching: full tip for Q2, dedupe Q2, short reminders for Q3 and Q4
     const q2 = getQuarterlyReviewCoaching(tut, 2);
     assert.ok(q2 && q2.isTutorial && q2.badge === 'UPGRADE TIP');
-    assert.ok(q2.text.includes('Q2'));
+    assert.ok(q2.text.includes('Q2') && q2.text.includes('departments') && q2.text.includes('AI Bots'));
     assert.equal(getQuarterlyReviewCoaching(tut, 2), null);
 
     const q3 = getQuarterlyReviewCoaching(tut, 3);
     assert.ok(q3 && q3.isTutorial && q3.badge === 'Q3 TIP');
+    assert.ok(q3.text.includes('department Upgrades'));
     assert.ok(q3.text.length < q2.text.length, 'Q3 reminder should be shorter than first review tip');
 
     const q4 = getQuarterlyReviewCoaching(tut, 4);
     assert.ok(q4 && q4.isTutorial && q4.badge === 'Q4 TIP');
+    assert.ok(q4.text.includes('department Upgrades'));
     assert.ok(q4.text.length < q2.text.length, 'Q4 reminder should be shorter than first review tip');
   });
 
   test('enabled: false gates tutorial & onboarding cues; resetTutorialForRun preserves enabled', () => {
     const tut = createTutorialState({ enabled: false });
     assert.equal(startKickoffTutorial(tut), null);
+    assert.equal(tut.kickoffActive, false);
     assert.equal(tut.kickoffDone, true);
     assert.equal(tut.kickoffExpanded, false);
+    assert.equal(getActiveSpotlight(tut, 'kickoff'), null);
+    assert.equal(getKickoffWrapUpMessage(tut), null);
     assert.equal(getKickoffPromptState(tut, 'kickoff'), null);
     assert.equal(getAlertCoaching(tut, { kind: 'incident', title: 'Test' }), null);
     assert.equal(getAlertCoaching(tut, { kind: 'poaching', title: 'Test' }), null);
@@ -196,11 +278,17 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     tut.lastReviewQuarterCoached = 3;
     tut.autoPauseReason = 'first_incident';
     tut.kickoffDone = true;
+    tut.kickoffSkipped = true;
+    tut.kickoffWrapUpSent = true;
     resetTutorialForRun(tut);
     assert.equal(tut.enabled, false, 'resetTutorialForRun must preserve enabled: false');
     assert.equal(tut.kickoffIndex, -1);
+    assert.equal(tut.kickoffStep, -1);
+    assert.equal(tut.kickoffActive, false);
     assert.equal(tut.kickoffDone, false);
+    assert.equal(tut.kickoffSkipped, false);
     assert.equal(tut.kickoffExpanded, false);
+    assert.equal(tut.kickoffWrapUpSent, false);
     assert.equal(tut.seenFirstIncident, false);
     assert.equal(tut.seenFirstPoaching, false);
     assert.equal(tut.seenFirstReview, false);

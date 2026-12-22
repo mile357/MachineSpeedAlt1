@@ -16,6 +16,7 @@ import { createOverlays } from './ui/overlays.js';
 import { createChatStream } from './ui/chatStream.js';
 import { createProfileCard } from './ui/profileCard.js';
 import { createQuarterTransition } from './ui/quarterTransition.js';
+import { createTourOverlay } from './ui/tourOverlay.js';
 import { bindKeyboardShortcuts } from './ui/keyboard.js';
 import { resolveActiveCue } from './ui/onboarding.js';
 import {
@@ -23,8 +24,11 @@ import {
   resetTutorialForRun,
   startKickoffTutorial,
   advanceKickoffTutorial,
+  stepBackKickoffTutorial,
   skipKickoffTutorial,
   replayKickoffTutorial,
+  getActiveSpotlight,
+  getKickoffWrapUpMessage,
   getKickoffPromptState,
   getAlertCoaching,
   getQuarterlyReviewCoaching
@@ -134,6 +138,7 @@ async function boot() {
   const profileCardEl = document.getElementById('unit-profile-card');
   const quarterBannerEl = document.getElementById('quarter-banner');
   const overlayEl = document.getElementById('overlay-layer');
+  const tourLayerEl = document.getElementById('tour-layer');
   const memoToastEl = document.getElementById('board-memo-toast');
 
   const chat = createChatStream({ barks: data.barks?.barks || [], audio });
@@ -149,6 +154,60 @@ async function boot() {
     return quarterTransition.isBlocking();
   }
 
+  function isOverlayBlockingTour(victoryReportReady = quarterTransition.isVictoryReportReady()) {
+    return (
+      ui.showSeedModal
+      || ui.showScoresModal
+      || state.phase === 'title'
+      || (state.phase === 'incident_call' && Boolean(state.activeIncident))
+      || state.phase === 'defeat'
+      || (state.phase === 'victory' && victoryReportReady)
+      || Boolean(ui.pendingStartConfirm)
+      || ui.activeModal !== 'none'
+      || (state.phase === 'quarterly_review' && ui.quarterlySlideOpen)
+    );
+  }
+
+  function computeTourSpotlight(victoryReportReady = quarterTransition.isVictoryReportReady()) {
+    if (isQuarterBlocking() || isOverlayBlockingTour(victoryReportReady)) return null;
+    return getActiveSpotlight(ui.tutorial, state.phase);
+  }
+
+  function handleTourNext() {
+    lastActivityMs = performance.now();
+    const res = advanceKickoffTutorial(ui.tutorial);
+    if (res.done) {
+      const wrapUp = getKickoffWrapUpMessage(ui.tutorial);
+      if (wrapUp) chat.pushTutorialChat(state, wrapUp);
+      else audio.playChime('select');
+    } else {
+      audio.playChime('select');
+    }
+    renderAll();
+  }
+
+  function handleTourBack() {
+    lastActivityMs = performance.now();
+    const res = stepBackKickoffTutorial(ui.tutorial);
+    if (res) renderAll();
+  }
+
+  function handleTourSkip() {
+    lastActivityMs = performance.now();
+    skipKickoffTutorial(ui.tutorial);
+    const wrapUp = getKickoffWrapUpMessage(ui.tutorial);
+    if (wrapUp) chat.pushTutorialChat(state, wrapUp);
+    else audio.playChime('select');
+    renderAll();
+  }
+
+  const tourOverlay = createTourOverlay({
+    layerEl: tourLayerEl,
+    onNext: handleTourNext,
+    onBack: handleTourBack,
+    onSkip: handleTourSkip
+  });
+
   function isSpeedControlLocked() {
     return (
       state.phase === 'title'
@@ -160,6 +219,7 @@ async function boot() {
       || ui.showScoresModal
       || Boolean(ui.pendingStartConfirm)
       || (state.phase === 'quarterly_review' && ui.quarterlySlideOpen)
+      || Boolean(getActiveSpotlight(ui.tutorial, state.phase))
     );
   }
 
@@ -370,11 +430,11 @@ async function boot() {
         showToast(`↩ ${ev.name || 'Teammate'} staying in ${DEPT_NAMES[ev.room] || ev.room}`);
       }
       else if (ev.type === 'ACTION_REJECTED' && ev.code === 'ROOM_FULL') {
-        showToast(ev.reason || `That room is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
+        showToast(ev.reason || `That department is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
       }
       else if (ev.type === 'TECH_COMPLETED') showToast(`✓ ${ev.shortName || ev.name || 'Upgrade'} is now live!`);
       else if (ev.type === 'TECH_PAUSED' && ev.reason === 'needs_human') showToast(`⚠ ${ev.shortName || 'Upgrade'} paused — send a Human to build!`);
-      else if (ev.type === 'TECH_PAUSED' && ev.reason === 'active_event') showToast(`🔥 ${ev.shortName || 'Upgrade'} paused — clear the room crisis to resume!`);
+      else if (ev.type === 'TECH_PAUSED' && ev.reason === 'active_event') showToast(`🔥 ${ev.shortName || 'Upgrade'} paused — clear the department crisis to resume!`);
       else if (ev.type === 'AGENT_DRIFTED' && ev.message) showToast(ev.message);
 
       if (ev.type === 'KICKOFF_STARTED') {
@@ -388,7 +448,7 @@ async function boot() {
           chat.stripInitialWelcome();
         }
         const firstBeat = startKickoffTutorial(ui.tutorial);
-        if (firstBeat) chat.pushTutorialChat(state, firstBeat);
+        if (firstBeat) audio.playChime('tutorial');
       }
       if (ev.type === 'QUARTERLY_REVIEW_STARTED') {
         ui.quarterlySlideOpen = false;
@@ -403,6 +463,7 @@ async function boot() {
       }
       if (ev.type === 'QUARTER_STARTED') {
         quarterTransition.clear();
+        ui.tutorial.kickoffActive = false;
         ui.tutorial.kickoffDone = true;
         ui.tutorial.kickoffExpanded = false;
         ui.tutorial.autoPauseReason = null;
@@ -499,7 +560,7 @@ async function boot() {
     return res;
   }
 
-  function updateReportSidebar() {
+  function updateReportSidebar(tourSpotlight = null) {
     const speedLocked = isSpeedControlLocked();
     const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
     const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
@@ -508,7 +569,8 @@ async function boot() {
       canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
       chatFeed: chat.getFeed(),
       expandTeamChat,
-      tutorialPrompt
+      tutorialPrompt: tutorialPrompt?.showReplyBar ? tutorialPrompt : null,
+      tourSpotlight
     });
   }
 
@@ -547,22 +609,16 @@ async function boot() {
         sendAction({ type: 'OPEN_ALERT', alertId, resumeSpeed: ui.lastRunSpeed || 1 });
       },
       onTutorialNext() {
-        lastActivityMs = performance.now();
-        const res = advanceKickoffTutorial(ui.tutorial);
-        if (res.message) chat.pushTutorialChat(state, res.message);
-        else audio.playChime('select');
-        renderAll();
+        handleTourNext();
       },
       onTutorialSkip() {
-        lastActivityMs = performance.now();
-        skipKickoffTutorial(ui.tutorial);
-        audio.playChime('select');
-        renderAll();
+        handleTourSkip();
       },
       onToggleTutorial() {
         lastActivityMs = performance.now();
         ui.tutorial.enabled = !ui.tutorial.enabled;
         if (!ui.tutorial.enabled) {
+          ui.tutorial.kickoffActive = false;
           ui.tutorial.kickoffDone = true;
           ui.tutorial.kickoffExpanded = false;
           ui.tutorial.autoPauseReason = null;
@@ -821,9 +877,12 @@ async function boot() {
         renderAll();
       },
       onReplayKickoffTutorial() {
+        ui.menuOpen = false;
         closeModals();
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
         const msg = replayKickoffTutorial(ui.tutorial);
-        if (msg) chat.pushTutorialChat(state, msg);
+        if (msg) audio.playChime('tutorial');
         renderAll();
       },
       onCloseQuarterlySlide() {
@@ -944,11 +1003,11 @@ async function boot() {
       || (state.phase === 'running' && state.speed === 0);
     officeTipEl.classList.toggle('hidden', planningBarShowing);
     if (state.phase === 'kickoff') {
-      setText(officeTipEl, 'Kickoff: Hire in HR/AI Lab · Click rooms for Q1 upgrades · Press ▶ 1x / 2x to start');
+      setText(officeTipEl, 'Kickoff: Hire in HR/AI Lab · Click departments for Q1 upgrades · Press ▶ 1x / 2x to start');
     } else if (state.phase === 'quarterly_review') {
-      setText(officeTipEl, 'Quarterly Review: Click any room to choose its next upgrade, then press ▶ 1x / 2x to start');
+      setText(officeTipEl, 'Quarterly Review: Click any department to choose its next upgrade, then press ▶ 1x / 2x to start');
     } else {
-      setText(officeTipEl, 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds room score steady');
+      setText(officeTipEl, 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds dept score steady');
     }
   }
 
@@ -959,6 +1018,7 @@ async function boot() {
     const activeCue = resolveActiveCue(state, { tutorialEnabled: ui.tutorial.enabled });
     const wantGather = quarterTransition.computeWantGather(state, ui.quarterlySlideOpen);
     const blockingQuarter = isQuarterBlocking();
+    const tourSpotlight = computeTourSpotlight();
     quarterTransition.renderBanner();
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
@@ -969,7 +1029,8 @@ async function boot() {
       hideReviewPicks: blockingQuarter,
       darkTheme: ui.darkTheme,
       reduceMotion: ui.reduceMotion,
-      dtVisual
+      dtVisual,
+      tourSpotlight
     });
   }
 
@@ -995,15 +1056,19 @@ async function boot() {
     const wantGather = quarterTransition.computeWantGather(state, ui.quarterlySlideOpen);
     const blockingQuarter = isQuarterBlocking();
     const victoryReportReady = quarterTransition.isVictoryReportReady();
+    const tourSpotlight = computeTourSpotlight(victoryReportReady);
+    const modalWasOpen = !overlayEl.classList.contains('hidden');
+    const tourWasOpen = tourOverlay.isOpen();
+    const focusBeforeRender = document.activeElement;
 
     updateOfficeTip();
-    updateReportSidebar();
+    updateReportSidebar(tourSpotlight);
     renderMenu();
     quarterTransition.renderBanner();
     const cardRes = profileCard.render(state, {
       selectedStaffId: ui.selectedStaffId,
       hoveredRoomId: ui.hoveredRoomId,
-      blocking: blockingQuarter
+      blocking: blockingQuarter || Boolean(tourSpotlight)
     });
     if (cardRes.missingUnit) {
       ui.selectedStaffId = null;
@@ -1018,10 +1083,9 @@ async function boot() {
       hideReviewPicks: blockingQuarter,
       darkTheme: ui.darkTheme,
       reduceMotion: ui.reduceMotion,
-      dtVisual
+      dtVisual,
+      tourSpotlight
     });
-    const modalWasOpen = !overlayEl.classList.contains('hidden');
-    const focusBeforeRender = document.activeElement;
     overlays.render({
       state,
       activeModal: ui.activeModal,
@@ -1042,25 +1106,36 @@ async function boot() {
       playerHandle: leaderboard.getRawHandle(),
       personalBest: localLeaderboardEntries[0] || leaderboardEntries[0] || null
     });
-    syncModalInert(modalWasOpen, focusBeforeRender);
+    tourOverlay.update(tourSpotlight);
+    syncModalInert(modalWasOpen, tourWasOpen, focusBeforeRender);
   }
 
-  function syncModalInert(modalWasOpen, focusBeforeRender) {
+  function syncModalInert(modalWasOpen, tourWasOpen, focusBeforeRender) {
     const modalOpen = !overlayEl.classList.contains('hidden');
+    const tourOpen = tourOverlay.isOpen();
     const stageEl = document.querySelector('.office-stage');
     const sidebarRegionEl = document.querySelector('.report-sidebar');
     // Quarterly status slide sits over the lower office only and the sidebar's ▶ Start controls must stay usable.
-    const sidebarBlocked = modalOpen && !overlayEl.classList.contains('is-quarterly');
-    if (stageEl) stageEl.inert = modalOpen;
+    const sidebarBlocked = (modalOpen && !overlayEl.classList.contains('is-quarterly')) || tourOpen;
+    if (stageEl) {
+      stageEl.inert = modalOpen || tourOpen;
+      stageEl.classList.toggle('is-tour-active', tourOpen && !modalOpen);
+    }
     if (sidebarRegionEl) sidebarRegionEl.inert = sidebarBlocked;
-    if (modalOpen && !modalWasOpen) {
+
+    const anyWasOpen = modalWasOpen || tourWasOpen;
+    const anyOpen = modalOpen || tourOpen;
+    if (anyOpen && !anyWasOpen) {
       lastFocusedBeforeModal = focusBeforeRender && focusBeforeRender !== document.body ? focusBeforeRender : null;
-    } else if (!modalOpen && modalWasOpen) {
+    } else if (!anyOpen && anyWasOpen) {
       const target = lastFocusedBeforeModal;
       lastFocusedBeforeModal = null;
       if (target && target.isConnected && typeof target.focus === 'function' && !target.closest('[inert]')) {
         target.focus();
       }
+    }
+    if (tourOpen && !tourWasOpen) {
+      tourOverlay.focusPrimary();
     }
   }
 
@@ -1085,6 +1160,18 @@ async function boot() {
     },
     isOverlayBlocked() {
       return isSpeedControlLocked() || ui.menuOpen || ui.activeModal !== 'none';
+    },
+    isTourOpen() {
+      return tourOverlay.isOpen();
+    },
+    onTourNext() {
+      handleTourNext();
+    },
+    onTourBack() {
+      handleTourBack();
+    },
+    onTourSkip() {
+      handleTourSkip();
     },
     getPhase() {
       return state.phase;
