@@ -1,0 +1,53 @@
+/**
+ * Global Keyboard Shortcuts Controller (keyboard.js)
+ * Enforces explicit-play guardrails: Space/1/2 only control speed while running,
+ * never hijack focused buttons/menus/inputs, and never leak through open modals.
+ */
+
+export function bindKeyboardShortcuts({
+  onActivity,
+  onEscape,
+  isOverlayBlocked,
+  getPhase,
+  getSpeed,
+  onTogglePause,
+  onSetSpeed
+}) {
+  const onKeyDown = (e) => {
+    onActivity?.();
+    if (e.key === 'Escape') {
+      onEscape?.();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    }
+    const target = e.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+    const overlayBlocksKeys = Boolean(isOverlayBlocked?.());
+    if (overlayBlocksKeys) {
+      return;
+    }
+    if (e.code === 'Space') {
+      if (target && target.closest && target.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]')) {
+        return;
+      }
+      if (getPhase?.() === 'running') {
+        e.preventDefault();
+        onTogglePause?.(getSpeed?.());
+      }
+      return;
+    }
+    if (e.key === '1' || e.key === '2') {
+      if (getPhase?.() === 'running') {
+        const spd = e.key === '2' ? 2 : 1;
+        onSetSpeed?.(spd);
+      }
+    }
+  };
+
+  document.addEventListener('keydown', onKeyDown);
+  return () => document.removeEventListener('keydown', onKeyDown);
+}

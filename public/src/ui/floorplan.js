@@ -7,22 +7,79 @@
  * pixel-flame Hazard Containment rings, and Selection-IS-Preview floor overlays.
  */
 
-import { formatMoney } from './topStrip.js';
+import {
+  svgEl as el,
+  ROOM_CAPACITY,
+  DEPT_SHORT,
+  OPS_META,
+  getRoomOccupancy,
+  getUnitSkill,
+  classifyKpi
+} from './shared.js';
+import {
+  drawPixelBot,
+  drawPixelHuman,
+  getHumanAppearance,
+  renderUnitAvatarSvg
+} from './avatar.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function el(tag, attrs = {}, parent = null) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v !== null && v !== undefined) node.setAttribute(k, String(v));
-  }
-  if (parent) parent.appendChild(node);
-  return node;
-}
+export { getHumanAppearance, renderUnitAvatarSvg, getUnitSkill };
 
 const BUILDING_ASSETS = {
   light: './assets/building_daylight.png',
   dark: './assets/building_dark.png'
+};
+
+// Centralized theme palette replacing scattered darkTheme ? '...' : '...' hex ternaries
+const PALETTE = {
+  light: {
+    labelBg: '#FFFFFF',
+    labelFg: '#0F172A',
+    wall: '#1E293B',
+    btnBg: '#EFF6FF',
+    btnStroke: '#1D4ED8',
+    btnFg: '#1D4ED8',
+    occFull: { bg: '#FEF2F2', fg: '#B91C1C', bd: '#B91C1C' },
+    occNear: { bg: '#FFFBEB', fg: '#B45309', bd: '#B45309' },
+    occNorm: { bg: '#F1F5F9', fg: '#334155', bd: '#1E293B' },
+    surge: { bg: '#FFFBEB', stroke: '#B45309', fg: '#92400E' },
+    crowd: { bg: '#FFFBEB', stroke: '#B45309', fg: '#92400E' },
+    picked: { bg: '#ECFDF5', stroke: '#047857', fg: '#047857' },
+    inProg: { bg: '#FFFBEB', stroke: '#B45309', fg: '#92400E' },
+    ownedTone: '#047857',
+    upCrisis: { frameFill: '#FEF2F2', frameStroke: '#B91C1C', trackFill: '#FEE2E2', progFill: '#B91C1C', trackText: '#7F1D1D', fillText: '#FFFFFF' },
+    upPaused: { frameFill: '#FFFBEB', frameStroke: '#B45309', trackFill: '#FEF3C7', progFill: '#B45309', trackText: '#78350F', fillText: '#FFFFFF' },
+    upActive: { frameFill: '#FFFFFF', frameStroke: '#1D4ED8', trackFill: '#DBEAFE', progFill: '#1D4ED8', trackText: '#0F172A', fillText: '#FFFFFF' },
+    plateDest: { fill: '#EFF6FF', stroke: '#1D4ED8', fg: '#1D4ED8' },
+    plateAgent: { stroke: '#1D4ED8', fg: '#1D4ED8' },
+    eventFrameFill: '#FEF2F2',
+    eventTrackFill: '#FEE2E2',
+    eventBgText: '#991B1B'
+  },
+  dark: {
+    labelBg: '#0F172A',
+    labelFg: '#F8FAFC',
+    wall: '#475569',
+    btnBg: '#172554',
+    btnStroke: '#60A5FA',
+    btnFg: '#93C5FD',
+    occFull: { bg: '#450A0A', fg: '#F87171', bd: '#DC2626' },
+    occNear: { bg: '#451A03', fg: '#FCD34D', bd: '#D97706' },
+    occNorm: { bg: '#1E293B', fg: '#CBD5E1', bd: '#475569' },
+    surge: { bg: '#451A03', stroke: '#F59E0B', fg: '#FCD34D' },
+    crowd: { bg: '#451A03', stroke: '#D97706', fg: '#FCD34D' },
+    picked: { bg: '#064E3B', stroke: '#34D399', fg: '#34D399' },
+    inProg: { bg: '#451A03', stroke: '#FBBF24', fg: '#FCD34D' },
+    ownedTone: '#34D399',
+    upCrisis: { frameFill: '#450A0A', frameStroke: '#F87171', trackFill: '#450A0A', progFill: '#991B1B', trackText: '#FEE2E2', fillText: '#FFFFFF' },
+    upPaused: { frameFill: '#451A03', frameStroke: '#F59E0B', trackFill: '#451A03', progFill: '#92400E', trackText: '#FDE68A', fillText: '#FEF3C7' },
+    upActive: { frameFill: '#0F172A', frameStroke: '#60A5FA', trackFill: '#1E293B', progFill: '#1D4ED8', trackText: '#F8FAFC', fillText: '#FFFFFF' },
+    plateDest: { fill: '#172554', stroke: '#60A5FA', fg: '#93C5FD' },
+    plateAgent: { stroke: '#60A5FA', fg: '#93C5FD' },
+    eventFrameFill: '#450A0A',
+    eventTrackFill: '#450A0A',
+    eventBgText: '#FEE2E2'
+  }
 };
 
 // Exact 1-to-1 coordinate blueprint (virtual 230×190 × 4 = 920×760)
@@ -38,9 +95,6 @@ const ROOM_BOUNDS = {
 
 // Stations aligned to desks/racks with comfortable clearance above BOTH
 // Red Event Progress Bar (rb.y + rb.h - 46) AND Blue Upgrade Progress Bar (rb.y + rb.h - 24)
-const ROOM_CAPACITY = 6;
-const DEPT_SHORT = { dev: 'Dev', sec: 'Sec', infra: 'Srv', cx: 'Help' };
-
 const STATIONS = {
   hr: [
     { x: 162, y: 186, pose: 'standing_idle' },
@@ -97,44 +151,17 @@ const DOOR_QUEUES = {
   ai_lab: [[758, 196], [738, 192], [778, 192], [718, 196], [798, 196], [758, 178]]
 };
 
-function getRoomOccupancy(state, deptId) {
-  if (state.roomOccupancy && typeof state.roomOccupancy[deptId] === 'number') {
-    return state.roomOccupancy[deptId];
-  }
-  return state.staff.filter((u) => (!u.targetRoom && u.room === deptId) || u.targetRoom === deptId).length;
-}
-
-const OPS_META = [
-  { id: 'dev',   title: 'Product / Dev',   kpiKey: 'productQuality',  kpiLabel: 'Prod' },
-  { id: 'sec',   title: 'Security',        kpiKey: 'securityPosture', kpiLabel: 'Sec'  },
-  { id: 'infra', title: 'Servers & Cloud', kpiKey: 'systemUptime',    kpiLabel: 'Up'   },
-  { id: 'cx',    title: 'Help Desk',       kpiKey: 'customerTrust',   kpiLabel: 'Cust' }
+// Visual-only Conference Room Gather / Return choreography (8 most senior humans ONLY!)
+const CONF_SEATS = [
+  { x: 390, y: 100, mug: [390, 112], pose: 'standing_idle' },
+  { x: 460, y: 100, mug: [460, 112], pose: 'standing_idle' },
+  { x: 530, y: 100, mug: [530, 112], pose: 'standing_idle' },
+  { x: 390, y: 176, mug: [390, 154], pose: 'seated_desk' },
+  { x: 460, y: 176, mug: [460, 154], pose: 'seated_desk' },
+  { x: 530, y: 176, mug: [530, 154], pose: 'seated_desk' },
+  { x: 356, y: 132, mug: [382, 128], pose: 'standing_idle' },
+  { x: 562, y: 132, mug: [536, 128], pose: 'standing_idle' }
 ];
-
-const ROLE_PALETTE = {
-  dev:        { mid: '#0D9488', hi: '#2DD4BF', dk: '#0F766E' },
-  sec:        { mid: '#047857', hi: '#34D399', dk: '#065F46' },
-  infra:      { mid: '#EA580C', hi: '#FB923C', dk: '#9A3412' },
-  cx:         { mid: '#7C3AED', hi: '#A78BFA', dk: '#5B21B6' },
-  generalist: { mid: '#334155', hi: '#64748B', dk: '#1E293B' }
-};
-
-const HAIR_PALETTES = [
-  { mid: '#7C4A2D', hi: '#B07A50', dk: '#4A2C1B' },
-  { mid: '#1E293B', hi: '#475569', dk: '#0F172A' },
-  { mid: '#92400E', hi: '#D97706', dk: '#451A03' },
-  { mid: '#3F3F46', hi: '#71717A', dk: '#18181B' },
-  { mid: '#2A1C16', hi: '#5C3D2E', dk: '#140D0A' }
-];
-
-const SKIN_TONES = ['#F2C9AC', '#E6B89C', '#C6865A', '#8D5524', '#F5D0B5'];
-
-export function getUnitSkill(unit, deptId) {
-  if (!unit) return 1.0;
-  if (unit.kind === 'agent') return Number(unit.skill ?? 1.0);
-  if (unit.skills && typeof unit.skills[deptId] === 'number') return unit.skills[deptId];
-  return unit.role === deptId ? 0.75 : (unit.role === 'generalist' ? 0.62 : 0.42);
-}
 
 function buildTransitPath(originRoom, targetRoom, startPt, endPt) {
   const src = ROOM_BOUNDS[originRoom] || ROOM_BOUNDS.hr;
@@ -174,119 +201,7 @@ function pointAlongPolyline(pts, t) {
   return pts[pts.length - 1];
 }
 
-export function getHumanAppearance(unitOrCand) {
-  const key = String(unitOrCand?.avatarId || unitOrCand?.portraitId || unitOrCand?.name || unitOrCand?.id || 'default');
-  const hash = Array.from(key).reduce((acc, ch, i) => acc + ch.charCodeAt(0) * (i + 3), 0);
-  const role = unitOrCand?.primaryRole || unitOrCand?.role || 'generalist';
-  return {
-    skin: SKIN_TONES[hash % SKIN_TONES.length],
-    hair: HAIR_PALETTES[(hash * 3 + 1) % HAIR_PALETTES.length],
-    shirt: ROLE_PALETTE[role] || ROLE_PALETTE.generalist
-  };
-}
-
-export function renderUnitAvatarSvg(unitOrCand) {
-  const isAgent = unitOrCand?.kind === 'agent';
-  const svg = el('svg', {
-    class: 'unit-avatar-svg',
-    viewBox: '-20 -33 40 48',
-    'shape-rendering': 'crispEdges',
-    'aria-hidden': 'true'
-  });
-  if (isAgent) {
-    drawPixelBot(svg, 0, 2, unitOrCand, false);
-  } else {
-    drawPixelHuman(svg, 0, 2, unitOrCand, 'standing_idle', 0);
-  }
-  return svg;
-}
-
-function drawPixelBot(parent, x, y, unit, isWalking = false) {
-  const accent = unit.color || '#0EA5E9';
-  const wrap = el('g', { transform: `translate(${Math.round(x)},${Math.round(y)})` }, parent);
-  const g = el('g', { class: isWalking ? 'anim-walk' : 'anim-bot-hover', 'shape-rendering': 'crispEdges' }, wrap);
-
-  el('ellipse', { cx: 0, cy: 13, rx: 11, ry: 3, fill: 'rgba(15,23,42,0.28)' }, g);
-  el('rect', { x: -1, y: -26, width: 2, height: 6, fill: '#1E293B' }, g);
-  el('rect', { x: -3, y: -29, width: 6, height: 4, fill: '#FBBF24', stroke: '#1E293B', 'stroke-width': 1 }, g);
-  el('rect', { x: -2, y: -28, width: 2, height: 2, fill: '#FEF08A' }, g);
-  el('rect', { x: -14, y: 1, width: 3, height: 9, fill: '#475569', stroke: '#1E293B', 'stroke-width': 1 }, g);
-  el('rect', { x: 11, y: 1, width: 3, height: 9, fill: '#475569', stroke: '#1E293B', 'stroke-width': 1 }, g);
-  el('rect', { x: -12, y: -20, width: 24, height: 20, fill: '#F8FAFC', stroke: '#1E293B', 'stroke-width': 2 }, g);
-  el('rect', { x: -10, y: -18, width: 20, height: 3, fill: '#FFFFFF' }, g);
-  el('rect', { x: -10, y: -4, width: 20, height: 2, fill: '#BAE6FD' }, g);
-  el('rect', { x: 8, y: -16, width: 2, height: 14, fill: '#CBD5E1' }, g);
-  el('rect', { x: -9, y: -15, width: 18, height: 9, fill: '#0F172A' }, g);
-  el('rect', { x: -7, y: -13, width: 5, height: 5, fill: '#38BDF8', class: 'anim-led-a' }, g);
-  el('rect', { x: 2, y: -13, width: 5, height: 5, fill: '#38BDF8', class: 'anim-led-b' }, g);
-  el('rect', { x: -6, y: -12, width: 2, height: 2, fill: '#E0F2FE' }, g);
-  el('rect', { x: 3, y: -12, width: 2, height: 2, fill: '#E0F2FE' }, g);
-  el('rect', { x: -10, y: 0, width: 20, height: 9, fill: accent, stroke: '#1E293B', 'stroke-width': 2 }, g);
-  el('rect', { x: -8, y: 2, width: 16, height: 2, fill: 'rgba(255,255,255,0.35)' }, g);
-  el('rect', { x: -5, y: 4, width: 3, height: 3, fill: '#34D399' }, g);
-  el('rect', { x: 2, y: 4, width: 3, height: 3, fill: '#FBBF24' }, g);
-}
-
-function drawPixelHuman(parent, x, y, unit, pose = 'standing_idle', stride = 0) {
-  const { skin, hair, shirt } = getHumanAppearance(unit);
-  const isSeated = pose === 'seated_desk' || pose === 'seated_headset';
-
-  const wrap = el('g', { transform: `translate(${Math.round(x)},${Math.round(y)})` }, parent);
-  const animCls = isSeated ? 'anim-type' : (pose === 'walk' ? 'anim-walk' : (pose === 'standing_server' || pose === 'standing_radar' ? 'anim-work' : ''));
-  const g = el('g', { class: animCls, 'shape-rendering': 'crispEdges' }, wrap);
-
-  if (isSeated) {
-    el('rect', { x: -10, y: -14, width: 4, height: 4, fill: skin }, g);
-    el('rect', { x: 6, y: -14, width: 4, height: 4, fill: skin }, g);
-    el('rect', { x: -13, y: -9, width: 26, height: 15, fill: shirt.mid, stroke: '#1E293B', 'stroke-width': 2 }, g);
-    el('rect', { x: -11, y: -7, width: 22, height: 3, fill: shirt.hi }, g);
-    el('rect', { x: -11, y: -4, width: 3, height: 8, fill: shirt.dk }, g);
-    el('rect', { x: 8, y: -4, width: 3, height: 8, fill: shirt.dk }, g);
-    el('rect', { x: -6, y: -9, width: 12, height: 6, fill: shirt.dk }, g);
-    el('rect', { x: -4, y: -7, width: 8, height: 3, fill: shirt.mid }, g);
-    el('rect', { x: -11, y: -26, width: 22, height: 18, fill: hair.mid, stroke: '#1E293B', 'stroke-width': 2 }, g);
-    el('rect', { x: -8, y: -24, width: 10, height: 4, fill: hair.hi }, g);
-    el('rect', { x: -9, y: -13, width: 18, height: 3, fill: hair.dk }, g);
-    el('rect', { x: -13, y: -17, width: 3, height: 4, fill: skin }, g);
-    el('rect', { x: 10, y: -17, width: 3, height: 4, fill: skin }, g);
-  } else {
-    el('ellipse', { cx: 0, cy: 13, rx: 10, ry: 3, fill: 'rgba(15,23,42,0.26)' }, g);
-    const lOff = pose === 'walk' ? (stride ? -2 : 2) : 0;
-    const rOff = pose === 'walk' ? (stride ? 2 : -2) : 0;
-    el('rect', { x: -7, y: 5 + lOff, width: 5, height: 9, fill: '#1E293B' }, g);
-    el('rect', { x: 2, y: 5 + rOff, width: 5, height: 9, fill: '#1E293B' }, g);
-    el('rect', { x: -11, y: -8, width: 22, height: 14, fill: shirt.mid, stroke: '#1E293B', 'stroke-width': 2 }, g);
-    el('rect', { x: -9, y: -6, width: 18, height: 3, fill: shirt.hi }, g);
-    el('rect', { x: -9, y: -3, width: 3, height: 7, fill: shirt.dk }, g);
-    el('rect', { x: -14, y: -6, width: 4, height: 10, fill: skin, stroke: '#1E293B', 'stroke-width': 1.5 }, g);
-    el('rect', { x: 10, y: -6, width: 4, height: 10, fill: skin, stroke: '#1E293B', 'stroke-width': 1.5 }, g);
-    if (pose === 'standing_server') {
-      el('rect', { x: 13, y: -15, width: 4, height: 12, fill: '#94A3B8', stroke: '#1E293B', 'stroke-width': 1.2, class: 'anim-wrench' }, g);
-      el('rect', { x: 12, y: -18, width: 6, height: 4, fill: '#CBD5E1', stroke: '#1E293B', 'stroke-width': 1 }, g);
-    }
-    el('rect', { x: -10, y: -25, width: 20, height: 17, fill: skin, stroke: '#1E293B', 'stroke-width': 2 }, g);
-    el('rect', { x: -11, y: -28, width: 22, height: 8, fill: hair.mid, stroke: '#1E293B', 'stroke-width': 1.8 }, g);
-    el('rect', { x: -8, y: -26, width: 9, height: 3, fill: hair.hi }, g);
-    el('rect', { x: -5, y: -17, width: 3, height: 4, fill: '#1E293B' }, g);
-    el('rect', { x: 2, y: -17, width: 3, height: 4, fill: '#1E293B' }, g);
-    el('rect', { x: -4, y: -17, width: 1, height: 1, fill: '#FFFFFF' }, g);
-    el('rect', { x: 3, y: -17, width: 1, height: 1, fill: '#FFFFFF' }, g);
-    el('rect', { x: -3, y: -11, width: 6, height: 2, fill: '#9A3412' }, g);
-  }
-
-  if (pose === 'seated_headset') {
-    el('rect', { x: -13, y: -20, width: 3, height: 6, fill: '#0F172A' }, g);
-    el('rect', { x: 10, y: -20, width: 3, height: 6, fill: '#0F172A' }, g);
-  }
-
-  if ((unit.burnout || 0) > 50) {
-    el('rect', { x: 7, y: -30, width: 10, height: 10, fill: '#F59E0B', stroke: '#1E293B', 'stroke-width': 1.5 }, g);
-    const ex = el('text', { x: 12, y: -22, 'text-anchor': 'middle', 'font-size': '8', 'font-weight': '900', fill: '#1E293B' }, g);
-    ex.textContent = '!';
-  }
-}
-
-export function createOfficeFloorplan({ svgEl, data, callbacks }) {
+export function createOfficeFloorplan({ svgEl, callbacks }) {
   const bgImage = el('image', {
     class: 'building-bitmap',
     x: 0, y: 0, width: 920, height: 760,
@@ -305,9 +220,10 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   const dropLabelLayer = el('g', { id: 'layer-drop-labels' }, svgEl);
   const hazardLayer = el('g', { id: 'layer-hazards' }, svgEl);
   const cueLayer = el('g', { id: 'layer-cue' }, svgEl);
+  const confMugsLayer = el('g', { id: 'layer-conf-mugs', 'shape-rendering': 'crispEdges' }, ambientLayer);
 
   let builtTheme = null;
-  const actorNodes = new Map(); // u.id -> { g, key, hit }
+  const actorNodes = new Map(); // u.id -> { g, key }
   let lastSeed = null;
   let selectedHit = null; // { id, rect }
   let lastChromeKey = '';
@@ -325,30 +241,49 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
   const lastRenderedPositions = new Map();
   const lastDoorPositions = new Map();
   const gatherStarts = new Map();
+  const gatherState = { mode: 'office', progress: 0, lastWantGather: false };
 
   // Clicking empty hallway / office background deselects active staff member
   svgEl.addEventListener('click', () => {
     if (lastSelectedStaffId) callbacks.onDeselectStaff?.();
   });
 
-  // Visual-only Conference Room Gather / Return choreography (8 most senior humans ONLY!)
-  const CONF_SEATS = [
-    { x: 390, y: 100, mug: [390, 112], pose: 'standing_idle' },
-    { x: 460, y: 100, mug: [460, 112], pose: 'standing_idle' },
-    { x: 530, y: 100, mug: [530, 112], pose: 'standing_idle' },
-    { x: 390, y: 176, mug: [390, 154], pose: 'seated_desk' },
-    { x: 460, y: 176, mug: [460, 154], pose: 'seated_desk' },
-    { x: 530, y: 176, mug: [530, 154], pose: 'seated_desk' },
-    { x: 356, y: 132, mug: [382, 128], pose: 'standing_idle' },
-    { x: 562, y: 132, mug: [536, 128], pose: 'standing_idle' }
-  ];
-  const confMugsLayer = el('g', { id: 'layer-conf-mugs', 'shape-rendering': 'crispEdges' }, ambientLayer);
-  const gatherState = {
-    mode: 'office',
-    progress: 0,
-    lastWantGather: false
-  };
+  function bindActivate(node, handler) {
+    node.addEventListener('click', handler);
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handler(e);
+      }
+    });
+  }
 
+  function makeSvgButton({ x, y, w, h, label, bg, stroke, textColor, testId, onClick }) {
+    const g = el('g', {
+      class: 'svg-btn',
+      role: 'button',
+      tabindex: '0',
+      'data-testid': testId,
+      'aria-label': label
+    });
+    const hitW = Math.max(w + 12, 58);
+    const hitH = Math.max(h + 32, 58);
+    el('rect', {
+      x: x - (hitW - w) / 2,
+      y: y - (hitH - h) / 2,
+      width: hitW,
+      height: hitH,
+      rx: 10,
+      fill: 'transparent'
+    }, g);
+    el('rect', { class: 'svg-btn-bg', x, y, width: w, height: h, rx: 7, fill: bg, stroke, 'stroke-width': 2 }, g);
+    const t = el('text', { class: 'svg-btn-text', x: x + w / 2, y: y + h / 2 + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: textColor }, g);
+    t.textContent = label;
+    bindActivate(g, (e) => { e.stopPropagation(); onClick(); });
+    return g;
+  }
+
+  // ── Layer A: Ambient Building LEDs & Coffee Steam ──
   function buildAmbientAnimations() {
     ambientLayer.textContent = '';
 
@@ -372,7 +307,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     lastMugsKey = '';
   }
 
-  function updatePetsPen(frozen, productScore, productFactor, month) {
+  // ── Layer B: AI Pets Habitat Pen ──
+  function renderPetsPenLayer(frozen, productScore, productFactor, month) {
     const petCount = month >= 8 || productScore >= 80 ? 4 : month >= 4 || productScore >= 68 ? 3 : month >= 2 || productScore >= 58 ? 2 : 1;
     const key = `${frozen}|${petCount}|${productFactor.toFixed(2)}`;
     if (key === lastPetsKey) return;
@@ -440,96 +376,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     t.textContent = frozen ? 'Safe Mode · Incident' : `${petCount} AI ${petCount === 1 ? 'Pet' : 'Pets'} · ${productFactor.toFixed(2)}× Rev`;
   }
 
-  function bindActivate(node, handler) {
-    node.addEventListener('click', handler);
-    node.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        handler(e);
-      }
-    });
-  }
-
-  function makeSvgButton({ x, y, w, h, label, bg, stroke, textColor, testId, onClick }) {
-    const g = el('g', {
-      class: 'svg-btn',
-      role: 'button',
-      tabindex: '0',
-      'data-testid': testId,
-      'aria-label': label
-    });
-    const hitW = Math.max(w + 12, 58);
-    const hitH = Math.max(h + 32, 58);
-    el('rect', {
-      x: x - (hitW - w) / 2,
-      y: y - (hitH - h) / 2,
-      width: hitW,
-      height: hitH,
-      rx: 10,
-      fill: 'transparent'
-    }, g);
-    el('rect', { class: 'svg-btn-bg', x, y, width: w, height: h, rx: 7, fill: bg, stroke, 'stroke-width': 2 }, g);
-    const t = el('text', { class: 'svg-btn-text', x: x + w / 2, y: y + h / 2 + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: textColor }, g);
-    t.textContent = label;
-    bindActivate(g, (e) => { e.stopPropagation(); onClick(); });
-    return g;
-  }
-
-  function update(state, uiState) {
-    if (!state) return;
-    const {
-      selectedStaffId,
-      selectedPreview,
-      hoveredRoomId,
-      activeCue,
-      darkTheme
-    } = uiState;
-    lastSelectedStaffId = selectedStaffId || null;
-    const labelBg = darkTheme ? '#0F172A' : '#FFFFFF';
-    const labelFg = darkTheme ? '#F8FAFC' : '#0F172A';
-    const wall = darkTheme ? '#475569' : '#1E293B';
-    const btnBg = darkTheme ? '#172554' : '#EFF6FF';
-    const btnStroke = darkTheme ? '#60A5FA' : '#1D4ED8';
-    const btnFg = darkTheme ? '#93C5FD' : '#1D4ED8';
-
-    if (builtTheme !== darkTheme) {
-      builtTheme = darkTheme;
-      bgImage.setAttribute('href', darkTheme ? BUILDING_ASSETS.dark : BUILDING_ASSETS.light);
-      buildAmbientAnimations();
-      lastChromeKey = '';
-      lastReviewPickKey = '';
-      lastDropKey = '';
-      lastCueKey = '';
-      lastPetsKey = '';
-      lastEventKey = '';
-    }
-
-    // Fresh run / restart: drop stale choreography so starters never replay a phantom conference return
-    if (state.phase === 'title' || state.seed !== lastSeed) {
-      lastSeed = state.seed;
-      gatherState.mode = 'office';
-      gatherState.progress = 0;
-      gatherState.lastWantGather = false;
-      gatherStarts.clear();
-      lastRenderedPositions.clear();
-      lastDoorPositions.clear();
-    }
-    {
-      const activeIds = new Set(state.staff.map((u) => u.id));
-      for (const id of [...lastRenderedPositions.keys()]) if (!activeIds.has(id)) lastRenderedPositions.delete(id);
-      for (const id of [...lastDoorPositions.keys()]) if (!activeIds.has(id)) lastDoorPositions.delete(id);
-    }
-
-    const anyEvent = Object.values(state.departments).some((d) => Boolean(d.activeEvent));
-    const prodFactor = state.treasury?.revenueFactors?.productFactor ?? 1.15;
-    updatePetsPen(anyEvent, state.kpis?.productQuality ?? 55, prodFactor, state.month);
-
-    const isKickoff = state.phase === 'kickoff';
-    const isReview = state.phase === 'quarterly_review';
-    const inPlanningWindow = isKickoff || isReview;
-    const hideReviewPicks = Boolean(uiState.hideReviewPicks);
-
-    // ── 0. Whole-Room Clickable Upgrade Pickers during Kickoff / Quarterly Review ──
+  // ── Layer C: Whole-Room Clickable Upgrade Pickers (Kickoff / Quarterly Review) ──
+  function renderReviewPicksLayer(state, { inPlanningWindow, selectedStaffId, hideReviewPicks }) {
     const reviewPickKey = inPlanningWindow && !selectedStaffId && !hideReviewPicks
       ? `${state.phase}|${OPS_META.map((m) => {
           const d = state.departments[m.id];
@@ -538,60 +386,58 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         }).join(',')}`
       : 'off';
 
-    if (reviewPickKey !== lastReviewPickKey) {
-      lastReviewPickKey = reviewPickKey;
-      reviewPickLayer.textContent = '';
+    if (reviewPickKey === lastReviewPickKey) return;
+    lastReviewPickKey = reviewPickKey;
+    reviewPickLayer.textContent = '';
 
-      if (inPlanningWindow && !selectedStaffId && !hideReviewPicks) {
-        for (const meta of OPS_META) {
-          const rb = ROOM_BOUNDS[meta.id];
-          const dept = state.departments[meta.id];
-          const hasDep = (dept.deployments || []).length > 0;
-          const pickedHere = (state.reviewPickedRooms || []).includes(meta.id);
-          const strokeClr = pickedHere ? '#047857' : hasDep ? '#B45309' : '#1D4ED8';
-          const fillClr = pickedHere ? '#047857' : hasDep ? '#F59E0B' : '#1D4ED8';
+    if (!inPlanningWindow || selectedStaffId || hideReviewPicks) return;
 
-          const rg = el('g', {
-            class: 'svg-review-room',
-            role: 'button',
-            tabindex: '0',
-            'data-testid': `pick-room-${meta.id}`,
-            'aria-label': `Choose upgrade for ${meta.title}`
-          }, reviewPickLayer);
-          el('rect', {
-            class: 'svg-review-tint',
-            x: rb.x + 3, y: rb.y + 3, width: rb.w - 6, height: rb.h - 6, rx: 5,
-            fill: fillClr,
-            'fill-opacity': hasDep ? '0.07' : '0.11',
-            stroke: strokeClr,
-            'stroke-width': hasDep ? '2.5' : '3',
-            'stroke-dasharray': hasDep ? '6 4' : '8 4'
-          }, rg);
+    for (const meta of OPS_META) {
+      const rb = ROOM_BOUNDS[meta.id];
+      const dept = state.departments[meta.id];
+      const hasDep = (dept.deployments || []).length > 0;
+      const pickedHere = (state.reviewPickedRooms || []).includes(meta.id);
+      const strokeClr = pickedHere ? '#047857' : hasDep ? '#B45309' : '#1D4ED8';
+      const fillClr = pickedHere ? '#047857' : hasDep ? '#F59E0B' : '#1D4ED8';
 
-          if (!hasDep) {
-            const cx = rb.x + rb.w / 2;
-            const cy = rb.y + rb.h - 16;
-            el('rect', { x: cx - 86, y: cy - 11, width: 172, height: 22, rx: 11, fill: '#1D4ED8', stroke: '#FFFFFF', 'stroke-width': 2 }, rg);
-            const pt = el('text', { x: cx, y: cy + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#FFFFFF' }, rg);
-            pt.textContent = '+ Click to Choose Upgrade';
-          }
+      const rg = el('g', {
+        class: 'svg-review-room',
+        role: 'button',
+        tabindex: '0',
+        'data-testid': `pick-room-${meta.id}`,
+        'aria-label': `Choose upgrade for ${meta.title}`
+      }, reviewPickLayer);
+      el('rect', {
+        class: 'svg-review-tint',
+        x: rb.x + 3, y: rb.y + 3, width: rb.w - 6, height: rb.h - 6, rx: 5,
+        fill: fillClr,
+        'fill-opacity': hasDep ? '0.07' : '0.11',
+        stroke: strokeClr,
+        'stroke-width': hasDep ? '2.5' : '3',
+        'stroke-dasharray': hasDep ? '6 4' : '8 4'
+      }, rg);
 
-          rg.addEventListener('click', (e) => {
-            e.stopPropagation();
-            callbacks.onOpenUpgrades(meta.id);
-          });
-          rg.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); }
-          });
-        }
+      if (!hasDep) {
+        const cx = rb.x + rb.w / 2;
+        const cy = rb.y + rb.h - 16;
+        el('rect', { x: cx - 86, y: cy - 11, width: 172, height: 22, rx: 11, fill: '#1D4ED8', stroke: '#FFFFFF', 'stroke-width': 2 }, rg);
+        const pt = el('text', { x: cx, y: cy + 3.5, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '800', fill: '#FFFFFF' }, rg);
+        pt.textContent = '+ Click to Choose Upgrade';
       }
-    }
 
-    // ── 1. Room Signs, Trait Badges, Live Multiplier Pills & Bottom Upgrade Progress Bars ──
+      bindActivate(rg, (e) => {
+        e.stopPropagation();
+        callbacks.onOpenUpgrades(meta.id);
+      });
+    }
+  }
+
+  // ── Layer D: Room Signs, Trait Badges, Live Multiplier Pills & Bottom Upgrade Progress Bars ──
+  function renderRoomChromeLayer(state, { isKickoff, isReview, inPlanningWindow, darkTheme }, p) {
     const hrCount = state.hr?.candidates?.length ?? 3;
     const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
-
     const activeSurges = Array.isArray(state.activeSurges) ? state.activeSurges : [];
+
     const chromeKeyParts = [hrCount, agentCount, state.phase, state.quarter, darkTheme ? 1 : 0, activeSurges.join(',')];
     for (const meta of OPS_META) {
       const d = state.departments[meta.id];
@@ -610,283 +456,199 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       );
     }
     const chromeKey = chromeKeyParts.join('|');
-    if (chromeKey !== lastChromeKey) {
-      lastChromeKey = chromeKey;
-      supportZoneLayer.textContent = '';
-      chromeLayer.textContent = '';
+    if (chromeKey === lastChromeKey) return;
+    lastChromeKey = chromeKey;
+    supportZoneLayer.textContent = '';
+    chromeLayer.textContent = '';
 
-      // Support wing interactive zones (tint behind actors so door-queued avatars stay clickable!) + crisp corner signs
-      const supportDefs = [
-        { id: 'hr', x: 20, y: 16, w: 272, h: 208, title: 'HR Office', pill: `Hire (${hrCount})`, pillBg: '#1D4ED8', pillFg: '#FFFFFF' },
-        { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : (state.quarter >= 4 ? 'Year-End Board' : `Q${state.quarter} Review`), pillBg: isReview ? '#B45309' : labelBg, pillFg: isReview ? '#FFFFFF' : labelFg },
-        { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: `${agentCount} ${agentCount === 1 ? 'Bot' : 'Bots'}`, pillBg: agentCount > 0 ? '#047857' : '#1D4ED8', pillFg: '#FFFFFF' }
-      ];
-      for (const sr of supportDefs) {
-        const bgHit = el('g', {
-          class: 'svg-room-btn',
-          'aria-hidden': 'true'
-        }, supportZoneLayer);
-        el('rect', { class: 'svg-room-tint', x: sr.x, y: sr.y, width: sr.w, height: sr.h, fill: sr.id === 'conference' && isReview ? '#F59E0B' : '#1D4ED8', opacity: sr.id === 'conference' && isReview ? '0.16' : '0' }, bgHit);
-        bgHit.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); });
+    // Support wing interactive zones + crisp corner signs
+    const supportDefs = [
+      { id: 'hr', x: 20, y: 16, w: 272, h: 208, title: 'HR Office', pill: `Hire (${hrCount})`, pillBg: '#1D4ED8', pillFg: '#FFFFFF' },
+      { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : (state.quarter >= 4 ? 'Year-End Board' : `Q${state.quarter} Review`), pillBg: isReview ? '#B45309' : p.labelBg, pillFg: isReview ? '#FFFFFF' : p.labelFg },
+      { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: `${agentCount} ${agentCount === 1 ? 'Bot' : 'Bots'}`, pillBg: agentCount > 0 ? '#047857' : '#1D4ED8', pillFg: '#FFFFFF' }
+    ];
+    for (const sr of supportDefs) {
+      const bgHit = el('g', { class: 'svg-room-btn', 'aria-hidden': 'true' }, supportZoneLayer);
+      el('rect', { class: 'svg-room-tint', x: sr.x, y: sr.y, width: sr.w, height: sr.h, fill: sr.id === 'conference' && isReview ? '#F59E0B' : '#1D4ED8', opacity: sr.id === 'conference' && isReview ? '0.16' : '0' }, bgHit);
+      bgHit.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); });
 
-        const rg = el('g', {
-          class: 'svg-room-btn',
-          role: 'button',
-          tabindex: '0',
-          'data-testid': `room-${sr.id}`,
-          'aria-label': `${sr.title}: ${sr.pill}`
-        }, chromeLayer);
-        rg.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); });
-        rg.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); }
-        });
+      const rg = el('g', {
+        class: 'svg-room-btn',
+        role: 'button',
+        tabindex: '0',
+        'data-testid': `room-${sr.id}`,
+        'aria-label': `${sr.title}: ${sr.pill}`
+      }, chromeLayer);
+      bindActivate(rg, (e) => { e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); });
 
-        el('rect', { x: sr.x + 8, y: sr.y + sr.h - 28, width: 118, height: 22, rx: 6, fill: labelBg, stroke: wall, 'stroke-width': 1.8 }, rg);
-        const st = el('text', { x: sr.x + 16, y: sr.y + sr.h - 13, 'font-size': '10.5', 'font-weight': '800', fill: labelFg }, rg);
-        st.textContent = sr.title;
+      el('rect', { x: sr.x + 8, y: sr.y + sr.h - 28, width: 118, height: 22, rx: 6, fill: p.labelBg, stroke: p.wall, 'stroke-width': 1.8 }, rg);
+      const st = el('text', { x: sr.x + 16, y: sr.y + sr.h - 13, 'font-size': '10.5', 'font-weight': '800', fill: p.labelFg }, rg);
+      st.textContent = sr.title;
 
-        el('rect', { x: sr.x + sr.w - 92, y: sr.y + sr.h - 29, width: 84, height: 24, rx: 7, fill: sr.pillBg, stroke: wall, 'stroke-width': 1.8 }, rg);
-        const pt = el('text', { x: sr.x + sr.w - 50, y: sr.y + sr.h - 13, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: sr.pillFg }, rg);
-        pt.textContent = sr.pill;
-      }
-
-      // Operating rooms: clean top band + bottom-of-room Upgrade Building Progress Bar
-      for (const meta of OPS_META) {
-        const rb = ROOM_BOUNDS[meta.id];
-        const dept = state.departments[meta.id];
-        const kpiVal = state.kpis?.[meta.kpiKey] ?? 0;
-        const kpiState = classifyKpi(kpiVal);
-        const kpiTxt = `${Math.round(kpiVal)}%`;
-
-        // Top band pill layout (fits cleanly inside 408px with 26px clearance before + Upgrade)
-        const titleW = 102;
-        el('rect', { x: rb.x + 8, y: rb.y + 4, width: titleW, height: 22, rx: 6, fill: labelBg, stroke: wall, 'stroke-width': 1.6 }, chromeLayer);
-        const rt = el('text', { x: rb.x + 14, y: rb.y + 18.5, 'font-size': meta.id === 'infra' ? '9.0' : '9.8', 'font-weight': '800', fill: labelFg }, chromeLayer);
-        rt.textContent = meta.title;
-
-        // Room Occupancy Counter Pill (x/6)
-        const occ = getRoomOccupancy(state, meta.id);
-        const occTone = occ >= ROOM_CAPACITY
-          ? { bg: darkTheme ? '#450A0A' : '#FEF2F2', fg: darkTheme ? '#F87171' : '#B91C1C', bd: darkTheme ? '#DC2626' : '#B91C1C' }
-          : occ === ROOM_CAPACITY - 1
-            ? { bg: darkTheme ? '#451A03' : '#FFFBEB', fg: darkTheme ? '#FCD34D' : '#B45309', bd: darkTheme ? '#D97706' : '#B45309' }
-            : { bg: darkTheme ? '#1E293B' : '#F1F5F9', fg: darkTheme ? '#CBD5E1' : '#334155', bd: wall };
-        const capX = rb.x + 8 + titleW + 4;
-        const capG = el('g', { 'data-testid': `room-cap-${meta.id}` }, chromeLayer);
-        el('rect', { x: capX, y: rb.y + 4, width: 34, height: 22, rx: 11, fill: occTone.bg, stroke: occTone.bd, 'stroke-width': 1.4 }, capG);
-        const ct = el('text', { x: capX + 17, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: occTone.fg }, capG);
-        ct.textContent = `${occ}/${ROOM_CAPACITY}`;
-
-        // Room Trait Pill
-        const kpiX = capX + 34 + 4;
-        el('rect', { x: kpiX, y: rb.y + 4, width: 78, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
-        const kt = el('text', { x: kpiX + 39, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
-        kt.textContent = `${kpiState.glyph} ${meta.kpiLabel} ${kpiTxt}`;
-
-        // Live Combined Room Multiplier Pill (1.0x normally, 1.5x during seasonal Surge)
-        const isSurged = activeSurges.includes(meta.id);
-        const breakEven = isSurged ? 1.5 : 1.0;
-        const roomMult = state.roomMultipliers?.[meta.id] ?? 0;
-        const multState = roomMult > breakEven + 0.01
-          ? { bg: '#ECFDF5', fg: '#047857', arrow: '▲' }
-          : roomMult < breakEven - 0.01
-            ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
-            : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
-        const multX = kpiX + 78 + 4;
-        el('rect', { x: multX, y: rb.y + 4, width: 56, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
-        const mt = el('text', { x: multX + 28, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: multState.fg }, chromeLayer);
-        mt.textContent = `${multState.arrow} ${roomMult.toFixed(1)}×`;
-
-        // Seasonal Surge badge cleanly below room title (zero header crowding)
-        if (isSurged) {
-          const sg = el('g', { 'data-testid': `surge-badge-${meta.id}` }, chromeLayer);
-          el('rect', {
-            x: rb.x + 8, y: rb.y + 30, width: 92, height: 20, rx: 10,
-            fill: darkTheme ? '#451A03' : '#FFFBEB',
-            stroke: darkTheme ? '#F59E0B' : '#B45309',
-            'stroke-width': 1.5
-          }, sg);
-          const sTxt = el('text', {
-            x: rb.x + 54, y: rb.y + 43.5, 'text-anchor': 'middle',
-            'font-size': '9.2', 'font-weight': '800',
-            fill: darkTheme ? '#FCD34D' : '#92400E'
-          }, sg);
-          sTxt.textContent = '🔥 Surge · 1.5×';
-        }
-
-        // Crowding badge cleanly on sub-row when >= 3 stationed units occupy the room
-        if (state.roomCrowdingActive?.[meta.id]) {
-          const crowdX = isSurged ? rb.x + 106 : rb.x + 8;
-          const cg = el('g', { 'data-testid': `crowd-badge-${meta.id}` }, chromeLayer);
-          el('rect', {
-            x: crowdX, y: rb.y + 30, width: 94, height: 20, rx: 10,
-            fill: darkTheme ? '#451A03' : '#FFFBEB',
-            stroke: darkTheme ? '#D97706' : '#B45309',
-            'stroke-width': 1.2
-          }, cg);
-          const cTxt = el('text', {
-            x: crowdX + 47, y: rb.y + 43.5, 'text-anchor': 'middle',
-            'font-size': '8.8', 'font-weight': '800',
-            fill: darkTheme ? '#FCD34D' : '#92400E'
-          }, cg);
-          cTxt.textContent = '👥 Crowded (3rd+)';
-        }
-
-        // Right header action/status badge
-        const ownedCount = (dept.capexOwned || []).length;
-        const deps = dept.deployments || [];
-        const pickedHere = (state.reviewPickedRooms || []).includes(meta.id);
-
-        if (inPlanningWindow) {
-          const btnLabel = pickedHere
-            ? '✓ Queued'
-            : deps.length > 0
-              ? '⏳ In Progress'
-              : '+ Upgrade';
-          chromeLayer.appendChild(makeSvgButton({
-            x: rb.x + rb.w - 100,
-            y: rb.y + 3,
-            w: 92,
-            h: 24,
-            label: btnLabel,
-            bg: pickedHere
-              ? (darkTheme ? '#064E3B' : '#ECFDF5')
-              : deps.length > 0
-                ? (darkTheme ? '#451A03' : '#FFFBEB')
-                : btnBg,
-            stroke: pickedHere
-              ? (darkTheme ? '#34D399' : '#047857')
-              : deps.length > 0
-                ? (darkTheme ? '#FBBF24' : '#B45309')
-                : btnStroke,
-            textColor: pickedHere
-              ? (darkTheme ? '#34D399' : '#047857')
-              : deps.length > 0
-                ? (darkTheme ? '#FCD34D' : '#92400E')
-                : btnFg,
-            testId: `tech-btn-${meta.id}`,
-            onClick: () => callbacks.onOpenUpgrades(meta.id)
-          }));
-        } else if (ownedCount > 0) {
-          const ownedTone = darkTheme ? '#34D399' : '#047857';
-          el('rect', { x: rb.x + rb.w - 80, y: rb.y + 4, width: 72, height: 22, rx: 11, fill: labelBg, stroke: ownedTone, 'stroke-width': 1.4 }, chromeLayer);
-          const ot = el('text', { x: rb.x + rb.w - 44, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: ownedTone }, chromeLayer);
-          ot.textContent = `✓ ${ownedCount} Live`;
-        }
-
-        // Bottom-of-Room "Upgrade Building" Progress Bar
-        if (deps.length > 0) {
-          const d0 = deps[0];
-          const pct = Math.max(0, Math.min(100, Math.round((d0.progressSec / Math.max(1, d0.totalSec)) * 100)));
-          const speed = Number(d0.currentSpeed || 0);
-          const crisisPaused = d0.pausedReason === 'active_event';
-          const paused = crisisPaused || d0.status === 'paused' || speed <= 0;
-          const barX = rb.x + 8;
-          const barY = rb.y + rb.h - 24;
-          const barW = rb.w - 16;
-          const barH = 19;
-          const innerW = barW - 4;
-          const fillX = barX + 2;
-          const fillW = Math.max(pct > 0 ? 4 : 0, (innerW * pct) / 100);
-
-          const bgAttrs = {
-            class: inPlanningWindow ? 'svg-btn' : '',
-            'data-testid': `upgrade-bar-${meta.id}`
-          };
-          if (inPlanningWindow) {
-            bgAttrs.role = 'button';
-            bgAttrs.tabindex = '0';
-            bgAttrs['aria-label'] = `Manage upgrades for ${meta.title}`;
-          }
-          const bgG = el('g', bgAttrs, chromeLayer);
-
-          if (inPlanningWindow) {
-            el('rect', {
-              x: barX, y: barY - 38, width: barW, height: 57, rx: 8,
-              fill: 'transparent'
-            }, bgG);
-          }
-
-          const frameFill = crisisPaused
-            ? (darkTheme ? '#450A0A' : '#FEF2F2')
-            : paused
-              ? (darkTheme ? '#451A03' : '#FFFBEB')
-              : (darkTheme ? '#0F172A' : '#FFFFFF');
-          const frameStroke = crisisPaused
-            ? (darkTheme ? '#F87171' : '#B91C1C')
-            : paused
-              ? (darkTheme ? '#F59E0B' : '#B45309')
-              : (darkTheme ? '#60A5FA' : '#1D4ED8');
-          const trackFill = crisisPaused
-            ? (darkTheme ? '#450A0A' : '#FEE2E2')
-            : paused
-              ? (darkTheme ? '#451A03' : '#FEF3C7')
-              : (darkTheme ? '#1E293B' : '#DBEAFE');
-          const progFill = crisisPaused
-            ? (darkTheme ? '#991B1B' : '#B91C1C')
-            : paused
-              ? (darkTheme ? '#92400E' : '#B45309')
-              : '#1D4ED8';
-
-          // Dual clipPaths guarantee >= 5.0:1 AA contrast across both filled & unfilled bar regions
-          const fillClipId = `upgrade-fill-clip-${meta.id}`;
-          const bgClipId = `upgrade-bg-clip-${meta.id}`;
-          const defs = el('defs', {}, bgG);
-          const fillClip = el('clipPath', { id: fillClipId }, defs);
-          el('rect', { x: fillX, y: barY, width: fillW.toFixed(1), height: barH }, fillClip);
-          const bgClip = el('clipPath', { id: bgClipId }, defs);
-          el('rect', { x: (fillX + fillW).toFixed(1), y: barY, width: Math.max(0, innerW - fillW + 2).toFixed(1), height: barH }, bgClip);
-
-          // Outer frame
-          el('rect', {
-            x: barX, y: barY, width: barW, height: barH, rx: 6,
-            fill: frameFill,
-            stroke: frameStroke,
-            'stroke-width': 1.8
-          }, bgG);
-          // Track + Progress Fill
-          el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: trackFill }, bgG);
-          if (fillW > 0) {
-            el('rect', { x: fillX, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: progFill }, bgG);
-          }
-
-          const leftLabel = crisisPaused
-            ? `🔥 ${d0.shortName} · Paused (Crisis)`
-            : paused
-              ? `⚠ ${d0.shortName} · Needs Human`
-              : `🔧 ${d0.shortName}`;
-          const rightLabel = paused ? `${pct}% · 0.0×` : `${pct}% · ${speed.toFixed(1)}×`;
-
-          const trackTextColor = crisisPaused
-            ? (darkTheme ? '#FEE2E2' : '#7F1D1D')
-            : paused
-              ? (darkTheme ? '#FDE68A' : '#78350F')
-              : (darkTheme ? '#F8FAFC' : '#0F172A');
-          const fillTextColor = paused && darkTheme ? '#FEF3C7' : '#FFFFFF';
-
-          const bgTextGroup = el('g', { 'clip-path': `url(#${bgClipId})`, 'pointer-events': 'none' }, bgG);
-          const bgLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: trackTextColor }, bgTextGroup);
-          bgLeftTxt.textContent = leftLabel;
-          const bgRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: trackTextColor }, bgTextGroup);
-          bgRightTxt.textContent = rightLabel;
-
-          const fillTextGroup = el('g', { 'clip-path': `url(#${fillClipId})`, 'pointer-events': 'none', 'aria-hidden': 'true' }, bgG);
-          const fillLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: fillTextColor }, fillTextGroup);
-          fillLeftTxt.textContent = leftLabel;
-          const fillRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: fillTextColor }, fillTextGroup);
-          fillRightTxt.textContent = rightLabel;
-
-          if (inPlanningWindow) {
-            bindActivate(bgG, (e) => { e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); });
-          }
-        }
-      }
+      el('rect', { x: sr.x + sr.w - 92, y: sr.y + sr.h - 29, width: 84, height: 24, rx: 7, fill: sr.pillBg, stroke: p.wall, 'stroke-width': 1.8 }, rg);
+      const pt = el('text', { x: sr.x + sr.w - 50, y: sr.y + sr.h - 13, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: sr.pillFg }, rg);
+      pt.textContent = sr.pill;
     }
 
-    // ── 2. Full-Room Drop-Zone Overlay (above actors so clicking ANYWHERE in target room works!) ──
+    // Operating rooms: top header band + bottom-of-room Upgrade Building Progress Bar
+    for (const meta of OPS_META) {
+      const rb = ROOM_BOUNDS[meta.id];
+      const dept = state.departments[meta.id];
+      const kpiVal = state.kpis?.[meta.kpiKey] ?? 0;
+      const kpiState = classifyKpi(kpiVal);
+      const kpiTxt = `${Math.round(kpiVal)}%`;
+
+      const titleW = 102;
+      el('rect', { x: rb.x + 8, y: rb.y + 4, width: titleW, height: 22, rx: 6, fill: p.labelBg, stroke: p.wall, 'stroke-width': 1.6 }, chromeLayer);
+      const rt = el('text', { x: rb.x + 14, y: rb.y + 18.5, 'font-size': meta.id === 'infra' ? '9.0' : '9.8', 'font-weight': '800', fill: p.labelFg }, chromeLayer);
+      rt.textContent = meta.title;
+
+      const occ = getRoomOccupancy(state, meta.id);
+      const occTone = occ >= ROOM_CAPACITY ? p.occFull : occ === ROOM_CAPACITY - 1 ? p.occNear : p.occNorm;
+      const capX = rb.x + 8 + titleW + 4;
+      const capG = el('g', { 'data-testid': `room-cap-${meta.id}` }, chromeLayer);
+      el('rect', { x: capX, y: rb.y + 4, width: 34, height: 22, rx: 11, fill: occTone.bg, stroke: occTone.bd, 'stroke-width': 1.4 }, capG);
+      const ct = el('text', { x: capX + 17, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: occTone.fg }, capG);
+      ct.textContent = `${occ}/${ROOM_CAPACITY}`;
+
+      const kpiX = capX + 34 + 4;
+      el('rect', { x: kpiX, y: rb.y + 4, width: 78, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
+      const kt = el('text', { x: kpiX + 39, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
+      kt.textContent = `${kpiState.glyph} ${meta.kpiLabel} ${kpiTxt}`;
+
+      const isSurged = activeSurges.includes(meta.id);
+      const breakEven = isSurged ? 1.5 : 1.0;
+      const roomMult = state.roomMultipliers?.[meta.id] ?? 0;
+      const multState = roomMult > breakEven + 0.01
+        ? { bg: '#ECFDF5', fg: '#047857', arrow: '▲' }
+        : roomMult < breakEven - 0.01
+          ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
+          : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
+      const multX = kpiX + 78 + 4;
+      el('rect', { x: multX, y: rb.y + 4, width: 56, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
+      const mt = el('text', { x: multX + 28, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: multState.fg }, chromeLayer);
+      mt.textContent = `${multState.arrow} ${roomMult.toFixed(1)}×`;
+
+      if (isSurged) {
+        const sg = el('g', { 'data-testid': `surge-badge-${meta.id}` }, chromeLayer);
+        el('rect', { x: rb.x + 8, y: rb.y + 30, width: 92, height: 20, rx: 10, fill: p.surge.bg, stroke: p.surge.stroke, 'stroke-width': 1.5 }, sg);
+        const sTxt = el('text', { x: rb.x + 54, y: rb.y + 43.5, 'text-anchor': 'middle', 'font-size': '9.2', 'font-weight': '800', fill: p.surge.fg }, sg);
+        sTxt.textContent = '🔥 Surge · 1.5×';
+      }
+
+      if (state.roomCrowdingActive?.[meta.id]) {
+        const crowdX = isSurged ? rb.x + 106 : rb.x + 8;
+        const cg = el('g', { 'data-testid': `crowd-badge-${meta.id}` }, chromeLayer);
+        el('rect', { x: crowdX, y: rb.y + 30, width: 94, height: 20, rx: 10, fill: p.crowd.bg, stroke: p.crowd.stroke, 'stroke-width': 1.2 }, cg);
+        const cTxt = el('text', { x: crowdX + 47, y: rb.y + 43.5, 'text-anchor': 'middle', 'font-size': '8.8', 'font-weight': '800', fill: p.crowd.fg }, cg);
+        cTxt.textContent = '👥 Crowded (3rd+)';
+      }
+
+      const ownedCount = (dept.capexOwned || []).length;
+      const deps = dept.deployments || [];
+      const pickedHere = (state.reviewPickedRooms || []).includes(meta.id);
+
+      if (inPlanningWindow) {
+        const btnLabel = pickedHere ? '✓ Queued' : deps.length > 0 ? '⏳ In Progress' : '+ Upgrade';
+        const btnTone = pickedHere ? p.picked : deps.length > 0 ? p.inProg : { bg: p.btnBg, stroke: p.btnStroke, fg: p.btnFg };
+        chromeLayer.appendChild(makeSvgButton({
+          x: rb.x + rb.w - 100,
+          y: rb.y + 3,
+          w: 92,
+          h: 24,
+          label: btnLabel,
+          bg: btnTone.bg,
+          stroke: btnTone.stroke,
+          textColor: btnTone.fg,
+          testId: `tech-btn-${meta.id}`,
+          onClick: () => callbacks.onOpenUpgrades(meta.id)
+        }));
+      } else if (ownedCount > 0) {
+        el('rect', { x: rb.x + rb.w - 80, y: rb.y + 4, width: 72, height: 22, rx: 11, fill: p.labelBg, stroke: p.ownedTone, 'stroke-width': 1.4 }, chromeLayer);
+        const ot = el('text', { x: rb.x + rb.w - 44, y: rb.y + 19, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '800', fill: p.ownedTone }, chromeLayer);
+        ot.textContent = `✓ ${ownedCount} Live`;
+      }
+
+      if (deps.length > 0) {
+        renderUpgradeProgressBar(meta, rb, deps[0], inPlanningWindow, p);
+      }
+    }
+  }
+
+  function renderUpgradeProgressBar(meta, rb, d0, inPlanningWindow, p) {
+    const pct = Math.max(0, Math.min(100, Math.round((d0.progressSec / Math.max(1, d0.totalSec)) * 100)));
+    const speed = Number(d0.currentSpeed || 0);
+    const crisisPaused = d0.pausedReason === 'active_event';
+    const paused = crisisPaused || d0.status === 'paused' || speed <= 0;
+    const barX = rb.x + 8;
+    const barY = rb.y + rb.h - 24;
+    const barW = rb.w - 16;
+    const barH = 19;
+    const innerW = barW - 4;
+    const fillX = barX + 2;
+    const fillW = Math.max(pct > 0 ? 4 : 0, (innerW * pct) / 100);
+    const tone = crisisPaused ? p.upCrisis : paused ? p.upPaused : p.upActive;
+
+    const bgAttrs = {
+      class: inPlanningWindow ? 'svg-btn' : '',
+      'data-testid': `upgrade-bar-${meta.id}`
+    };
+    if (inPlanningWindow) {
+      bgAttrs.role = 'button';
+      bgAttrs.tabindex = '0';
+      bgAttrs['aria-label'] = `Manage upgrades for ${meta.title}`;
+    }
+    const bgG = el('g', bgAttrs, chromeLayer);
+
+    if (inPlanningWindow) {
+      el('rect', { x: barX, y: barY - 38, width: barW, height: 57, rx: 8, fill: 'transparent' }, bgG);
+    }
+
+    // Dual clipPaths guarantee >= 5.0:1 AA contrast across both filled & unfilled bar regions
+    const fillClipId = `upgrade-fill-clip-${meta.id}`;
+    const bgClipId = `upgrade-bg-clip-${meta.id}`;
+    const defs = el('defs', {}, bgG);
+    const fillClip = el('clipPath', { id: fillClipId }, defs);
+    el('rect', { x: fillX, y: barY, width: fillW.toFixed(1), height: barH }, fillClip);
+    const bgClip = el('clipPath', { id: bgClipId }, defs);
+    el('rect', { x: (fillX + fillW).toFixed(1), y: barY, width: Math.max(0, innerW - fillW + 2).toFixed(1), height: barH }, bgClip);
+
+    el('rect', { x: barX, y: barY, width: barW, height: barH, rx: 6, fill: tone.frameFill, stroke: tone.frameStroke, 'stroke-width': 1.8 }, bgG);
+    el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: tone.trackFill }, bgG);
+    if (fillW > 0) {
+      el('rect', { x: fillX, y: barY + 2, width: fillW.toFixed(1), height: barH - 4, rx: 4, fill: tone.progFill }, bgG);
+    }
+
+    const leftLabel = crisisPaused
+      ? `🔥 ${d0.shortName} · Paused (Crisis)`
+      : paused
+        ? `⚠ ${d0.shortName} · Needs Human`
+        : `🔧 ${d0.shortName}`;
+    const rightLabel = paused ? `${pct}% · 0.0×` : `${pct}% · ${speed.toFixed(1)}×`;
+
+    const bgTextGroup = el('g', { 'clip-path': `url(#${bgClipId})`, 'pointer-events': 'none' }, bgG);
+    const bgLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: tone.trackText }, bgTextGroup);
+    bgLeftTxt.textContent = leftLabel;
+    const bgRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: tone.trackText }, bgTextGroup);
+    bgRightTxt.textContent = rightLabel;
+
+    const fillTextGroup = el('g', { 'clip-path': `url(#${fillClipId})`, 'pointer-events': 'none', 'aria-hidden': 'true' }, bgG);
+    const fillLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: tone.fillText }, fillTextGroup);
+    fillLeftTxt.textContent = leftLabel;
+    const fillRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: tone.fillText }, fillTextGroup);
+    fillRightTxt.textContent = rightLabel;
+
+    if (inPlanningWindow) {
+      bindActivate(bgG, (e) => { e.stopPropagation(); callbacks.onOpenUpgrades(meta.id); });
+    }
+  }
+
+  // ── Layer E: Full-Room Drop-Zone Overlay (above actors so clicking ANYWHERE in target room works) ──
+  function renderDropZonesLayer(state, { selectedStaffId, selectedPreview, hoveredRoomId }) {
     const selectedUnit = selectedStaffId ? state.staff.find((u) => u.id === selectedStaffId) : null;
     const dropOccKey = OPS_META.map((m) => getRoomOccupancy(state, m.id)).join(',');
     const dropKey = `${selectedStaffId || ''}|${selectedPreview?.valid ? 1 : 0}|${selectedUnit?.room || ''}|${selectedUnit?.targetRoom || ''}|${selectedUnit?.originRoom || ''}|${dropOccKey}`;
+
     if (dropKey !== lastDropKey) {
       lastDropKey = dropKey;
       lastDropHoverKey = '';
@@ -914,11 +676,8 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
 
           const handlePick = (e) => {
             e.stopPropagation();
-            if (isCurrent || isQueuedTarget) {
-              callbacks.onSelectStaff(selectedStaffId);
-            } else {
-              callbacks.onRoomClick(meta.id);
-            }
+            if (isCurrent || isQueuedTarget) callbacks.onSelectStaff(selectedStaffId);
+            else callbacks.onRoomClick(meta.id);
           };
 
           const dg = el('g', {
@@ -927,7 +686,7 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
             role: 'button',
             tabindex: '0',
             'aria-label': isFull
-              ? `${meta.title}: Full (6/6)`
+              ? `${meta.title}: Full (${ROOM_CAPACITY}/${ROOM_CAPACITY})`
               : isQueuedTarget
                 ? `${meta.title}: Queued Destination`
                 : isOriginRoom
@@ -965,63 +724,57 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     }
 
     const dropHoverKey = `${dropKey}|${hoveredRoomId || ''}`;
-    if (dropHoverKey !== lastDropHoverKey) {
-      lastDropHoverKey = dropHoverKey;
-      dropLabelLayer.textContent = '';
-      for (const meta of OPS_META) {
-        const ref = dropZoneRefs[meta.id];
-        if (!ref) continue;
-        const isHovered = hoveredRoomId === meta.id;
-        const active = isHovered && !ref.isCurrent;
-        ref.rect.setAttribute('fill', active ? ref.color : ref.baseFill);
-        ref.rect.setAttribute('fill-opacity', active ? (ref.isFull ? '0.16' : '0.22') : ref.baseFillOp);
-        ref.rect.setAttribute('stroke', active ? ref.color : ref.baseStroke);
-        ref.rect.setAttribute('stroke-opacity', active ? '1' : ref.baseStrokeOp);
-        ref.rect.setAttribute('stroke-width', active ? '4.5' : ref.baseStrokeW);
-        ref.rect.setAttribute('stroke-dasharray', active ? '10 5' : (ref.isQueuedTarget ? '8 4' : '6 5'));
+    if (dropHoverKey === lastDropHoverKey) return;
+    lastDropHoverKey = dropHoverKey;
+    dropLabelLayer.textContent = '';
 
-        const showPill = active || ref.isQueuedTarget;
-        if (showPill) {
-          const { rb, prev, color } = ref;
-          const dept = state.departments[meta.id];
-          const hasUpgradeBar = (dept?.deployments || []).length > 0;
-          const hasEventBar = Boolean(dept?.activeEvent);
-          const pillY = hasEventBar && hasUpgradeBar ? rb.y + rb.h - 76 : (hasEventBar || hasUpgradeBar) ? rb.y + rb.h - 52 : rb.y + rb.h - 36;
-          const text = ref.isQueuedTarget
-            ? '→ Queued Destination'
-            : ref.isOriginRoom
-              ? 'Click to cancel move · Stay here'
-              : ref.isFull
-                ? `Full · ${ROOM_CAPACITY}/${ROOM_CAPACITY}`
-                : `Click to move here · ${prev.multiplier.toFixed(2)}×`;
-          const pw = Math.max(136, text.length * 6.5 + 24);
-          const lg = el('g', { 'pointer-events': 'none' }, dropLabelLayer);
-          el('rect', { x: rb.x + rb.w / 2 - pw / 2, y: pillY, width: pw, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
-          const lt = el('text', { x: rb.x + rb.w / 2, y: pillY + 17, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: '#FFFFFF' }, lg);
-          lt.textContent = text;
-        }
+    for (const meta of OPS_META) {
+      const ref = dropZoneRefs[meta.id];
+      if (!ref) continue;
+      const isHovered = hoveredRoomId === meta.id;
+      const active = isHovered && !ref.isCurrent;
+      ref.rect.setAttribute('fill', active ? ref.color : ref.baseFill);
+      ref.rect.setAttribute('fill-opacity', active ? (ref.isFull ? '0.16' : '0.22') : ref.baseFillOp);
+      ref.rect.setAttribute('stroke', active ? ref.color : ref.baseStroke);
+      ref.rect.setAttribute('stroke-opacity', active ? '1' : ref.baseStrokeOp);
+      ref.rect.setAttribute('stroke-width', active ? '4.5' : ref.baseStrokeW);
+      ref.rect.setAttribute('stroke-dasharray', active ? '10 5' : (ref.isQueuedTarget ? '8 4' : '6 5'));
+
+      if (active || ref.isQueuedTarget) {
+        const { rb, prev, color } = ref;
+        const dept = state.departments[meta.id];
+        const hasUpgradeBar = (dept?.deployments || []).length > 0;
+        const hasEventBar = Boolean(dept?.activeEvent);
+        const pillY = hasEventBar && hasUpgradeBar ? rb.y + rb.h - 76 : (hasEventBar || hasUpgradeBar) ? rb.y + rb.h - 52 : rb.y + rb.h - 36;
+        const text = ref.isQueuedTarget
+          ? '→ Queued Destination'
+          : ref.isOriginRoom
+            ? 'Click to cancel move · Stay here'
+            : ref.isFull
+              ? `Full · ${ROOM_CAPACITY}/${ROOM_CAPACITY}`
+              : `Click to move here · ${prev.multiplier.toFixed(2)}×`;
+        const pw = Math.max(136, text.length * 6.5 + 24);
+        const lg = el('g', { 'pointer-events': 'none' }, dropLabelLayer);
+        el('rect', { x: rb.x + rb.w / 2 - pw / 2, y: pillY, width: pw, height: 26, rx: 13, fill: color, stroke: '#FFFFFF', 'stroke-width': 2.5 }, lg);
+        const lt = el('text', { x: rb.x + rb.w / 2, y: pillY + 17, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: '#FFFFFF' }, lg);
+        lt.textContent = text;
       }
     }
+  }
 
-    // ── 3. Living Shaded Pixel-Art Characters + Persistent Desks + Door Queues + 8-Human Gather ──
-    const wantGather = Boolean(uiState.wantGather);
-    const dtVisual = Math.min(0.1, Math.max(0, uiState.dtVisual || 0));
-    const reduceMotion = Boolean(uiState.reduceMotion);
-
+  // ── Layer F: Living Shaded Pixel-Art Characters + Persistent Desks + Door Queues + 8-Human Gather ──
+  function renderActorsLayer(state, { selectedStaffId, wantGather, dtVisual, reduceMotion, darkTheme }, p) {
     const seniorHumans = state.staff.filter((u) => u.kind === 'human').slice(0, 8);
     const gatherSeatById = new Map();
     seniorHumans.forEach((u, idx) => gatherSeatById.set(u.id, idx));
 
-    // Precompute deterministic station coordinates using persistent u.stationIndex
     const usedFallback = new Map();
     const unitCoords = new Map();
     for (const u of state.staff) {
       if (u.targetRoom && u.originRoom) continue;
       const r = u.room in STATIONS ? u.room : 'dev';
       const list = STATIONS[r];
-      let idx = Number.isInteger(u.stationIndex) && u.stationIndex >= 0 && u.stationIndex < list.length
-        ? u.stationIndex
-        : -1;
+      let idx = Number.isInteger(u.stationIndex) && u.stationIndex >= 0 && u.stationIndex < list.length ? u.stationIndex : -1;
       if (idx === -1) {
         if (!usedFallback.has(r)) usedFallback.set(r, new Set());
         const seen = usedFallback.get(r);
@@ -1037,7 +790,6 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       unitCoords.set(u.id, { x: st.x, y: st.y, pose: st.pose, room: r });
     }
 
-    // Precompute paused door queues deterministically in state.staff order
     const queueCounters = {};
     const doorQueueMap = new Map();
     for (const u of state.staff) {
@@ -1112,188 +864,181 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       }
     }
 
-    {
-      const renderItems = [];
-      state.staff.forEach((u, uIdx) => {
-        let x, y, pose = 'standing_idle', stride = 0, isQueued = false, isWalking = false;
-        const seatIdx = gatherSeatById.get(u.id);
-        const inGatherChoreo = gatherState.mode !== 'office' && seatIdx !== undefined;
+    const renderItems = [];
+    state.staff.forEach((u, uIdx) => {
+      let x, y, pose = 'standing_idle', stride = 0, isQueued = false, isWalking = false;
+      const seatIdx = gatherSeatById.get(u.id);
+      const inGatherChoreo = gatherState.mode !== 'office' && seatIdx !== undefined;
 
-        if (inGatherChoreo) {
-          const seat = CONF_SEATS[seatIdx];
-          if (gatherState.mode === 'gathered') {
-            x = seat.x;
-            y = seat.y;
-            pose = seat.pose;
+      if (inGatherChoreo) {
+        const seat = CONF_SEATS[seatIdx];
+        if (gatherState.mode === 'gathered') {
+          x = seat.x;
+          y = seat.y;
+          pose = seat.pose;
+        } else {
+          const start = gatherStarts.get(u.id);
+          const homeRoom = u.room in ROOM_BOUNDS ? u.room : 'dev';
+          const homeInfo = unitCoords.get(u.id) || { x: STATIONS[homeRoom][0].x, y: STATIONS[homeRoom][0].y, pose: STATIONS[homeRoom][0].pose };
+          if (gatherState.mode === 'gathering') {
+            const sRoom = start?.room || homeRoom;
+            const sPt = start ? [start.x, start.y] : [homeInfo.x, homeInfo.y];
+            const path = buildTransitPath(sRoom, 'conference', sPt, [seat.x, seat.y]);
+            [x, y] = pointAlongPolyline(path, gatherState.progress);
           } else {
-            const start = gatherStarts.get(u.id);
-            const homeRoom = u.room in ROOM_BOUNDS ? u.room : 'dev';
-            const homeInfo = unitCoords.get(u.id) || { x: STATIONS[homeRoom][0].x, y: STATIONS[homeRoom][0].y, pose: STATIONS[homeRoom][0].pose };
-            if (gatherState.mode === 'gathering') {
-              const sRoom = start?.room || homeRoom;
-              const sPt = start ? [start.x, start.y] : [homeInfo.x, homeInfo.y];
-              const path = buildTransitPath(sRoom, 'conference', sPt, [seat.x, seat.y]);
-              [x, y] = pointAlongPolyline(path, gatherState.progress);
-            } else {
-              const sPt = start ? [start.x, start.y] : [seat.x, seat.y];
-              const path = buildTransitPath('conference', homeRoom, sPt, [homeInfo.x, homeInfo.y]);
-              [x, y] = pointAlongPolyline(path, gatherState.progress);
-            }
-            pose = 'walk';
-            isWalking = true;
-            stride = Math.floor(gatherState.progress * 14) % 2;
+            const sPt = start ? [start.x, start.y] : [seat.x, seat.y];
+            const path = buildTransitPath('conference', homeRoom, sPt, [homeInfo.x, homeInfo.y]);
+            [x, y] = pointAlongPolyline(path, gatherState.progress);
           }
-        } else if (doorQueueMap.has(u.id)) {
-          const q = doorQueueMap.get(u.id);
-          x = q.x;
-          y = q.y;
-          pose = 'standing_idle';
-          isQueued = true;
-        } else if (u.targetRoom && u.originRoom) {
-          let startPt;
-          if (u.departedFromDoor) {
-            const remembered = lastDoorPositions.get(u.id);
-            startPt = remembered || (DOOR_QUEUES[u.originRoom]?.[0] || ROOM_BOUNDS[u.originRoom]?.door || [460, 260]);
-          } else {
-            const origList = STATIONS[u.originRoom] || [];
-            const origIdx = Number.isInteger(u.originStationIndex) && origList[u.originStationIndex] ? u.originStationIndex : 0;
-            const srcSt = origList[origIdx] || { x: ROOM_BOUNDS[u.originRoom].door[0], y: ROOM_BOUNDS[u.originRoom].door[1] - 24 };
-            startPt = [srcSt.x, srcSt.y];
-          }
-          const dstList = STATIONS[u.targetRoom] || [];
-          const dstIdx = Number.isInteger(u.targetStationIndex) && dstList[u.targetStationIndex] ? u.targetStationIndex : 0;
-          const dstSt = dstList[dstIdx] || { x: ROOM_BOUNDS[u.targetRoom].door[0], y: ROOM_BOUNDS[u.targetRoom].door[1] + 24 };
-          const path = buildTransitPath(u.originRoom, u.targetRoom, startPt, [dstSt.x, dstSt.y]);
-          [x, y] = pointAlongPolyline(path, u.transitProgress || 0);
           pose = 'walk';
           isWalking = true;
-          stride = Math.floor((u.transitProgress || 0) * 16) % 2;
+          stride = Math.floor(gatherState.progress * 14) % 2;
+        }
+      } else if (doorQueueMap.has(u.id)) {
+        const q = doorQueueMap.get(u.id);
+        x = q.x;
+        y = q.y;
+        pose = 'standing_idle';
+        isQueued = true;
+      } else if (u.targetRoom && u.originRoom) {
+        let startPt;
+        if (u.departedFromDoor) {
+          const remembered = lastDoorPositions.get(u.id);
+          startPt = remembered || (DOOR_QUEUES[u.originRoom]?.[0] || ROOM_BOUNDS[u.originRoom]?.door || [460, 260]);
         } else {
-          const info = unitCoords.get(u.id);
-          x = info.x;
-          y = info.y;
-          pose = info.pose;
+          const origList = STATIONS[u.originRoom] || [];
+          const origIdx = Number.isInteger(u.originStationIndex) && origList[u.originStationIndex] ? u.originStationIndex : 0;
+          const srcSt = origList[origIdx] || { x: ROOM_BOUNDS[u.originRoom].door[0], y: ROOM_BOUNDS[u.originRoom].door[1] - 24 };
+          startPt = [srcSt.x, srcSt.y];
         }
-
-        lastRenderedPositions.set(u.id, [x, y]);
-        const isSel = u.id === selectedStaffId;
-        const zOrder = isSel ? 3 : isQueued ? 2 : isWalking ? 1 : 0;
-        renderItems.push({ u, uIdx, x, y, pose, stride, isQueued, isWalking, isSel, zOrder });
-      });
-
-      renderItems.sort((a, b) => a.zOrder - b.zOrder || a.uIdx - b.uIdx);
-
-      // Drop nodes for departed staff
-      const liveIds = new Set(state.staff.map((u) => u.id));
-      for (const [id, rec] of actorNodes) {
-        if (!liveIds.has(id)) {
-          rec.g.remove();
-          actorNodes.delete(id);
-        }
+        const dstList = STATIONS[u.targetRoom] || [];
+        const dstIdx = Number.isInteger(u.targetStationIndex) && dstList[u.targetStationIndex] ? u.targetStationIndex : 0;
+        const dstSt = dstList[dstIdx] || { x: ROOM_BOUNDS[u.targetRoom].door[0], y: ROOM_BOUNDS[u.targetRoom].door[1] + 24 };
+        const path = buildTransitPath(u.originRoom, u.targetRoom, startPt, [dstSt.x, dstSt.y]);
+        [x, y] = pointAlongPolyline(path, u.transitProgress || 0);
+        pose = 'walk';
+        isWalking = true;
+        stride = Math.floor((u.transitProgress || 0) * 16) % 2;
+      } else {
+        const info = unitCoords.get(u.id);
+        x = info.x;
+        y = info.y;
+        pose = info.pose;
       }
 
-      renderItems.forEach((item, i) => {
-        const { u, x, y, pose, stride, isQueued, isWalking, isSel } = item;
-        const showDest = Boolean(u.targetRoom && (isQueued || isWalking) && gatherState.mode === 'office');
-        const drift = u.kind === 'agent' ? (u.lastDriftDelta || 0) : 0;
-        const shortName = u.kind === 'agent' ? u.name.split(' ')[0].slice(0, 8) : u.name.split(' ')[0];
-        const sk = getUnitSkill(u, u.targetRoom || u.room);
-        const plateTxt = showDest
-          ? `${shortName} → ${DEPT_SHORT[u.targetRoom] || u.targetRoom}`
-          : `${shortName} ${sk.toFixed(1)}×${drift > 0 ? '▲' : drift < 0 ? '▼' : ''}`;
-        const ariaSkill = getUnitSkill(u, u.room).toFixed(1);
-        const structKey = [
-          u.kind, u.name, u.avatarId || '', u.primaryRole || u.role || '', u.color || '',
-          isSel ? 1 : 0, showDest ? 1 : 0, plateTxt, pose, stride, darkTheme ? 1 : 0, drift,
-          (u.burnout || 0) > 50 ? 1 : 0, ariaSkill
-        ].join('|');
+      lastRenderedPositions.set(u.id, [x, y]);
+      const isSel = u.id === selectedStaffId;
+      const zOrder = isSel ? 3 : isQueued ? 2 : isWalking ? 1 : 0;
+      renderItems.push({ u, uIdx, x, y, pose, stride, isQueued, isWalking, isSel, zOrder });
+    });
 
-        let rec = actorNodes.get(u.id);
-        if (!rec) {
-          const g = el('g', { class: 'svg-actor', role: 'button', tabindex: '0', 'data-testid': `actor-${u.id}` });
-          const uid = u.id;
-          g.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onSelectStaff(uid); });
-          g.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); callbacks.onSelectStaff(uid); }
-          });
-          rec = { g, key: null };
-          actorNodes.set(u.id, rec);
-        }
-        const ag = rec.g;
+    renderItems.sort((a, b) => a.zOrder - b.zOrder || a.uIdx - b.uIdx);
 
-        if (rec.key !== structKey) {
-          rec.key = structKey;
-          ag.textContent = '';
-          ag.setAttribute('class', `svg-actor${isSel ? ' is-selected' : ''}`);
-          ag.setAttribute('aria-label', `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${ariaSkill}x`);
-
-          el('rect', { x: -29, y: -32, width: 58, height: 60, rx: 10, fill: 'transparent' }, ag);
-          el('circle', {
-            class: 'svg-actor-ring',
-            cx: 0, cy: -6, r: 23,
-            fill: isSel ? 'rgba(29,78,216,0.14)' : 'rgba(96,165,250,0.12)',
-            stroke: isSel ? '#1D4ED8' : '#60A5FA',
-            'stroke-width': isSel ? 3 : 2,
-            opacity: isSel ? '1' : '0'
-          }, ag);
-
-          if (u.kind === 'agent') drawPixelBot(ag, 0, -4, u, pose === 'walk');
-          else drawPixelHuman(ag, 0, 0, u, pose, stride);
-
-          const plateW = Math.max(62, plateTxt.length * 6.0 + 12);
-          const plateTop = 9;
-          const plateFill = showDest ? (darkTheme ? '#172554' : '#EFF6FF') : labelBg;
-          const plateStroke = showDest
-            ? (darkTheme ? '#60A5FA' : '#1D4ED8')
-            : (u.kind === 'agent'
-                ? (darkTheme ? '#60A5FA' : '#1D4ED8')
-                : (drift > 0 ? '#047857' : drift < 0 ? '#B91C1C' : wall));
-          const plateFg = showDest
-            ? (darkTheme ? '#93C5FD' : '#1D4ED8')
-            : (u.kind === 'agent' ? (darkTheme ? '#93C5FD' : '#1D4ED8') : labelFg);
-          el('rect', { x: -plateW / 2, y: plateTop, width: plateW, height: 16, rx: 8, fill: plateFill, stroke: plateStroke, 'stroke-width': showDest ? 1.8 : 1.4 }, ag);
-          const nt = el('text', { x: 0, y: plateTop + 12, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: plateFg }, ag);
-          nt.textContent = plateTxt;
-        }
-
-        ag.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
-
-        // Keep z-order without needlessly detaching (and blurring) unchanged nodes
-        if (actorsLayer.children[i] !== ag) actorsLayer.insertBefore(ag, actorsLayer.children[i] || null);
-
-        if (isSel) {
-          if (!selectedHit || selectedHit.id !== u.id) {
-            selectedHitLayer.textContent = '';
-            const uid = u.id;
-            const hit = el('rect', {
-              x: x - 29, y: y - 32, width: 58, height: 60, rx: 10,
-              fill: 'transparent',
-              class: 'svg-actor',
-              role: 'button',
-              tabindex: '-1',
-              'aria-label': `Deselect ${u.name}`
-            }, selectedHitLayer);
-            hit.addEventListener('click', (e) => {
-              e.stopPropagation();
-              callbacks.onSelectStaff(uid);
-            });
-            selectedHit = { id: u.id, rect: hit };
-          }
-          selectedHit.rect.setAttribute('x', (x - 29).toFixed(1));
-          selectedHit.rect.setAttribute('y', (y - 32).toFixed(1));
-        }
-      });
-
-      // Trim any stray trailing children
-      while (actorsLayer.children.length > renderItems.length) actorsLayer.lastElementChild.remove();
-
-      if (!renderItems.some((it) => it.isSel) && selectedHit) {
-        selectedHitLayer.textContent = '';
-        selectedHit = null;
+    const liveIds = new Set(state.staff.map((u) => u.id));
+    for (const [id, rec] of actorNodes) {
+      if (!liveIds.has(id)) {
+        rec.g.remove();
+        actorNodes.delete(id);
       }
     }
 
-    // ── 4. Active Room Event Red Progress Bars (stacked cleanly above Upgrade Bar if present) ──
+    renderItems.forEach((item, i) => {
+      const { u, x, y, pose, stride, isQueued, isWalking, isSel } = item;
+      const showDest = Boolean(u.targetRoom && (isQueued || isWalking) && gatherState.mode === 'office');
+      const drift = u.kind === 'agent' ? (u.lastDriftDelta || 0) : 0;
+      const shortName = u.kind === 'agent' ? u.name.split(' ')[0].slice(0, 8) : u.name.split(' ')[0];
+      const sk = getUnitSkill(u, u.targetRoom || u.room);
+      const plateTxt = showDest
+        ? `${shortName} → ${DEPT_SHORT[u.targetRoom] || u.targetRoom}`
+        : `${shortName} ${sk.toFixed(1)}×${drift > 0 ? '▲' : drift < 0 ? '▼' : ''}`;
+      const ariaSkill = getUnitSkill(u, u.room).toFixed(1);
+      const structKey = [
+        u.kind, u.name, u.avatarId || '', u.primaryRole || u.role || '', u.color || '',
+        isSel ? 1 : 0, showDest ? 1 : 0, plateTxt, pose, stride, darkTheme ? 1 : 0, drift,
+        (u.burnout || 0) > 50 ? 1 : 0, ariaSkill
+      ].join('|');
+
+      let rec = actorNodes.get(u.id);
+      if (!rec) {
+        const g = el('g', { class: 'svg-actor', role: 'button', tabindex: '0', 'data-testid': `actor-${u.id}` });
+        const uid = u.id;
+        bindActivate(g, (e) => { e.stopPropagation(); callbacks.onSelectStaff(uid); });
+        rec = { g, key: null };
+        actorNodes.set(u.id, rec);
+      }
+      const ag = rec.g;
+
+      if (rec.key !== structKey) {
+        rec.key = structKey;
+        ag.textContent = '';
+        ag.setAttribute('class', `svg-actor${isSel ? ' is-selected' : ''}`);
+        ag.setAttribute('aria-label', `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${ariaSkill}x`);
+
+        el('rect', { x: -29, y: -32, width: 58, height: 60, rx: 10, fill: 'transparent' }, ag);
+        el('circle', {
+          class: 'svg-actor-ring',
+          cx: 0, cy: -6, r: 23,
+          fill: isSel ? 'rgba(29,78,216,0.14)' : 'rgba(96,165,250,0.12)',
+          stroke: isSel ? '#1D4ED8' : '#60A5FA',
+          'stroke-width': isSel ? 3 : 2,
+          opacity: isSel ? '1' : '0'
+        }, ag);
+
+        if (u.kind === 'agent') drawPixelBot(ag, 0, -4, u, pose === 'walk');
+        else drawPixelHuman(ag, 0, 0, u, pose, stride);
+
+        const plateW = Math.max(62, plateTxt.length * 6.0 + 12);
+        const plateTop = 9;
+        const plateFill = showDest ? p.plateDest.fill : p.labelBg;
+        const plateStroke = showDest
+          ? p.plateDest.stroke
+          : (u.kind === 'agent'
+              ? p.plateAgent.stroke
+              : (drift > 0 ? '#047857' : drift < 0 ? '#B91C1C' : p.wall));
+        const plateFg = showDest
+          ? p.plateDest.fg
+          : (u.kind === 'agent' ? p.plateAgent.fg : p.labelFg);
+        el('rect', { x: -plateW / 2, y: plateTop, width: plateW, height: 16, rx: 8, fill: plateFill, stroke: plateStroke, 'stroke-width': showDest ? 1.8 : 1.4 }, ag);
+        const nt = el('text', { x: 0, y: plateTop + 12, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: plateFg }, ag);
+        nt.textContent = plateTxt;
+      }
+
+      ag.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (actorsLayer.children[i] !== ag) actorsLayer.insertBefore(ag, actorsLayer.children[i] || null);
+
+      if (isSel) {
+        if (!selectedHit || selectedHit.id !== u.id) {
+          selectedHitLayer.textContent = '';
+          const uid = u.id;
+          const hit = el('rect', {
+            x: x - 29, y: y - 32, width: 58, height: 60, rx: 10,
+            fill: 'transparent',
+            class: 'svg-actor',
+            role: 'button',
+            tabindex: '-1',
+            'aria-label': `Deselect ${u.name}`
+          }, selectedHitLayer);
+          hit.addEventListener('click', (e) => {
+            e.stopPropagation();
+            callbacks.onSelectStaff(uid);
+          });
+          selectedHit = { id: u.id, rect: hit };
+        }
+        selectedHit.rect.setAttribute('x', (x - 29).toFixed(1));
+        selectedHit.rect.setAttribute('y', (y - 32).toFixed(1));
+      }
+    });
+
+    while (actorsLayer.children.length > renderItems.length) actorsLayer.lastElementChild.remove();
+
+    if (!renderItems.some((it) => it.isSel) && selectedHit) {
+      selectedHitLayer.textContent = '';
+      selectedHit = null;
+    }
+  }
+
+  // ── Layer G: Active Room Event Red Progress Bars (stacked cleanly above Upgrade Bar if present) ──
+  function renderActiveEventBarsLayer(state, { darkTheme }, p) {
     const eventKey = OPS_META.map((m) => {
       const d = state.departments[m.id];
       const hasDep = (d.deployments || []).length > 0 ? 1 : 0;
@@ -1334,72 +1079,28 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
         const bgClip = el('clipPath', { id: bgClipId }, defs);
         const bgClipRect = el('rect', { x: barX + barW, y: barY, width: 0, height: barH }, bgClip);
 
-        el('rect', {
-          x: barX, y: barY - 38, width: barW, height: 57, rx: 8,
-          fill: 'transparent'
-        }, eg);
+        el('rect', { x: barX, y: barY - 38, width: barW, height: 57, rx: 8, fill: 'transparent' }, eg);
+        el('rect', { class: 'svg-event-frame', x: barX, y: barY, width: barW, height: barH, rx: 6, fill: p.eventFrameFill, stroke: '#B91C1C', 'stroke-width': 1.8 }, eg);
+        el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: p.eventTrackFill }, eg);
+        const fillRect = el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: '#B91C1C' }, eg);
 
-        el('rect', {
-          class: 'svg-event-frame',
-          x: barX, y: barY, width: barW, height: barH, rx: 6,
-          fill: darkTheme ? '#450A0A' : '#FEF2F2',
-          stroke: '#B91C1C',
-          'stroke-width': 1.8
-        }, eg);
-        el('rect', {
-          x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4,
-          fill: darkTheme ? '#450A0A' : '#FEE2E2'
-        }, eg);
-        const fillRect = el('rect', {
-          x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4,
-          fill: '#B91C1C'
-        }, eg);
-
-        const bgTextClr = darkTheme ? '#FEE2E2' : '#991B1B';
         const bgTextGroup = el('g', { 'clip-path': `url(#${bgClipId})`, 'pointer-events': 'none' }, eg);
-        const bgLeftTxt = el('text', {
-          x: barX + 8, y: barY + 13,
-          'font-size': '9.5', 'font-weight': '800', fill: bgTextClr
-        }, bgTextGroup);
-        const bgRightTxt = el('text', {
-          x: barX + barW - 8, y: barY + 13,
-          'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: bgTextClr
-        }, bgTextGroup);
+        const bgLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: p.eventBgText }, bgTextGroup);
+        const bgRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: p.eventBgText }, bgTextGroup);
 
         const fillTextGroup = el('g', { 'clip-path': `url(#${fillClipId})`, 'pointer-events': 'none', 'aria-hidden': 'true' }, eg);
-        const fillLeftTxt = el('text', {
-          x: barX + 8, y: barY + 13,
-          'font-size': '9.5', 'font-weight': '800', fill: '#FFFFFF'
-        }, fillTextGroup);
-        const fillRightTxt = el('text', {
-          x: barX + barW - 8, y: barY + 13,
-          'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: '#FFFFFF'
-        }, fillTextGroup);
+        const fillLeftTxt = el('text', { x: barX + 8, y: barY + 13, 'font-size': '9.5', 'font-weight': '800', fill: '#FFFFFF' }, fillTextGroup);
+        const fillRightTxt = el('text', { x: barX + barW - 8, y: barY + 13, 'text-anchor': 'end', 'font-size': '9.5', 'font-weight': '800', fill: '#FFFFFF' }, fillTextGroup);
 
-        eg.addEventListener('click', (e) => {
+        bindActivate(eg, (e) => {
           e.stopPropagation();
           callbacks.onEventBarClick(meta.id);
         });
-        eg.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            e.stopPropagation();
-            callbacks.onEventBarClick(meta.id);
-          }
-        });
 
         eventBarRefs[meta.id] = {
-          fillRect,
-          fillClipRect,
-          bgClipRect,
-          bgLeftTxt,
-          bgRightTxt,
-          fillLeftTxt,
-          fillRightTxt,
-          barX,
-          barW,
-          fillX,
-          innerW
+          fillRect, fillClipRect, bgClipRect,
+          bgLeftTxt, bgRightTxt, fillLeftTxt, fillRightTxt,
+          barX, barW, fillX, innerW
         };
       }
     }
@@ -1430,21 +1131,82 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
       ref.bgRightTxt.textContent = rightLabel;
       ref.fillRightTxt.textContent = rightLabel;
     }
+  }
 
-    // ── 5. Self-Retiring Onboarding Speech Bubble (centered in clear Main Hallway) ──
+  // ── Layer H: Self-Retiring Onboarding Speech Bubble ──
+  function renderCueLayer(activeCue) {
     const cueKey = activeCue ? `${activeCue.id}:${activeCue.room}:${activeCue.text}` : '';
-    if (cueKey !== lastCueKey) {
-      lastCueKey = cueKey;
-      cueLayer.textContent = '';
-      if (activeCue) {
-        const cw = 436;
-        const cx = 460 - cw / 2;
-        const cy = 246;
-        el('rect', { x: cx, y: cy, width: cw, height: 28, rx: 14, fill: '#1D4ED8', stroke: '#FFFFFF', 'stroke-width': 2 }, cueLayer);
-        const ct = el('text', { x: 460, y: cy + 18, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '700', fill: '#FFFFFF' }, cueLayer);
-        ct.textContent = activeCue.text;
-      }
+    if (cueKey === lastCueKey) return;
+    lastCueKey = cueKey;
+    cueLayer.textContent = '';
+    if (!activeCue) return;
+    const cw = 436;
+    const cx = 460 - cw / 2;
+    const cy = 246;
+    el('rect', { x: cx, y: cy, width: cw, height: 28, rx: 14, fill: '#1D4ED8', stroke: '#FFFFFF', 'stroke-width': 2 }, cueLayer);
+    const ct = el('text', { x: 460, y: cy + 18, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '700', fill: '#FFFFFF' }, cueLayer);
+    ct.textContent = activeCue.text;
+  }
+
+  function update(state, uiState) {
+    if (!state) return;
+    const {
+      selectedStaffId,
+      selectedPreview,
+      hoveredRoomId,
+      activeCue,
+      darkTheme
+    } = uiState;
+    lastSelectedStaffId = selectedStaffId || null;
+    const p = darkTheme ? PALETTE.dark : PALETTE.light;
+
+    if (builtTheme !== darkTheme) {
+      builtTheme = darkTheme;
+      bgImage.setAttribute('href', darkTheme ? BUILDING_ASSETS.dark : BUILDING_ASSETS.light);
+      buildAmbientAnimations();
+      lastChromeKey = '';
+      lastReviewPickKey = '';
+      lastDropKey = '';
+      lastCueKey = '';
+      lastPetsKey = '';
+      lastEventKey = '';
     }
+
+    if (state.phase === 'title' || state.seed !== lastSeed) {
+      lastSeed = state.seed;
+      gatherState.mode = 'office';
+      gatherState.progress = 0;
+      gatherState.lastWantGather = false;
+      gatherStarts.clear();
+      lastRenderedPositions.clear();
+      lastDoorPositions.clear();
+    }
+
+    const activeIds = new Set(state.staff.map((u) => u.id));
+    for (const id of [...lastRenderedPositions.keys()]) if (!activeIds.has(id)) lastRenderedPositions.delete(id);
+    for (const id of [...lastDoorPositions.keys()]) if (!activeIds.has(id)) lastDoorPositions.delete(id);
+
+    const anyEvent = Object.values(state.departments).some((d) => Boolean(d.activeEvent));
+    const prodFactor = state.treasury?.revenueFactors?.productFactor ?? 1.15;
+    renderPetsPenLayer(anyEvent, state.kpis?.productQuality ?? 55, prodFactor, state.month);
+
+    const isKickoff = state.phase === 'kickoff';
+    const isReview = state.phase === 'quarterly_review';
+    const inPlanningWindow = isKickoff || isReview;
+    const hideReviewPicks = Boolean(uiState.hideReviewPicks);
+
+    renderReviewPicksLayer(state, { inPlanningWindow, selectedStaffId, hideReviewPicks });
+    renderRoomChromeLayer(state, { isKickoff, isReview, inPlanningWindow, darkTheme }, p);
+    renderDropZonesLayer(state, { selectedStaffId, selectedPreview, hoveredRoomId });
+    renderActorsLayer(state, {
+      selectedStaffId,
+      wantGather: Boolean(uiState.wantGather),
+      dtVisual: Math.min(0.1, Math.max(0, uiState.dtVisual || 0)),
+      reduceMotion: Boolean(uiState.reduceMotion),
+      darkTheme
+    }, p);
+    renderActiveEventBarsLayer(state, { darkTheme }, p);
+    renderCueLayer(activeCue);
   }
 
   return {
@@ -1452,10 +1214,4 @@ export function createOfficeFloorplan({ svgEl, data, callbacks }) {
     isGathered: () => gatherState.mode === 'gathered',
     isGatheringActive: () => gatherState.mode === 'gathering' || gatherState.mode === 'returning'
   };
-}
-
-function classifyKpi(val) {
-  if (val < 40) return { bg: '#FEF2F2', fg: '#B91C1C', glyph: '◆' };
-  if (val < 65) return { bg: '#FFFBEB', fg: '#B45309', glyph: '▲' };
-  return { bg: '#ECFDF5', fg: '#047857', glyph: '●' };
 }

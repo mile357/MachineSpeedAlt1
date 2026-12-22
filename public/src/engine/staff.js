@@ -20,6 +20,7 @@ import {
   pushMemo,
   round2,
   roundMoney,
+  spendCash,
 } from './state.js';
 
 const ROOM_TRAIT_KEY = {
@@ -411,16 +412,7 @@ export function tickStaff(state, dt, data) {
         departedIds.add(unit.id);
         state.burnoutResignations = (state.burnoutResignations || 0) + 1;
         const severanceCost = roundMoney(unit.monthlySalary || 0);
-        if (severanceCost > 0) {
-          state.treasury.cash -= severanceCost;
-          state.treasury.monthActualProfit -= severanceCost;
-          state.treasury.cumulativeSpend.hrFees =
-            (state.treasury.cumulativeSpend.hrFees || 0) + severanceCost;
-          if (state.treasury.quarterSpend) {
-            state.treasury.quarterSpend.hrFees =
-              (state.treasury.quarterSpend.hrFees || 0) + severanceCost;
-          }
-        }
+        spendCash(state, 'hrFees', severanceCost, { affectsActualProfit: true });
         state.kpis.customerTrust = clamp((state.kpis.customerTrust ?? 0) - 6, 0, 100);
         if (unit.room !== 'cx') {
           const roomTrait = ROOM_TRAIT_KEY[unit.room];

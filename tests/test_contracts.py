@@ -30,6 +30,7 @@ INDEX_HTML = ROOT / "public" / "index.html"
 TOKENS_CSS = ROOT / "public" / "styles" / "tokens.css"
 LAYOUT_CSS = ROOT / "public" / "styles" / "layout.css"
 MAIN_JS = ROOT / "public" / "src" / "main.js"
+KEYBOARD_JS = ROOT / "public" / "src" / "ui" / "keyboard.js"
 FLOORPLAN_JS = ROOT / "public" / "src" / "ui" / "floorplan.js"
 
 VALID_ROOMS = {"dev", "sec", "infra", "cx"}
@@ -736,17 +737,20 @@ class TestSecurityAndAccessibility(unittest.TestCase):
 
     def test_hotkey_guard_and_svg_keyboard_accessibility(self) -> None:
         main_src = MAIN_JS.read_text(encoding="utf-8")
+        self.assertIn("bindKeyboardShortcuts(", main_src)
+        self.assertNotIn("document.addEventListener('keydown'", main_src)
+
+        kbd_src = KEYBOARD_JS.read_text(encoding="utf-8")
         # Space must not hijack focused buttons / menu items
-        space_idx = main_src.find("e.code === 'Space'")
+        space_idx = kbd_src.find("e.code === 'Space'")
         self.assertGreater(space_idx, 0)
-        space_slice = main_src[space_idx : space_idx + 260]
+        space_slice = kbd_src[space_idx : space_idx + 260]
         self.assertIn('[role="button"]', space_slice)
         # 1/2 speed keys must sit behind overlayBlocksKeys (which checks ui.activeModal)
-        self.assertIn("if (overlayBlocksKeys)", main_src)
-        self.assertLess(main_src.find("if (overlayBlocksKeys)"), main_src.find("e.key === '1'"))
+        self.assertIn("if (overlayBlocksKeys)", kbd_src)
+        self.assertLess(kbd_src.find("if (overlayBlocksKeys)"), kbd_src.find("e.key === '1'"))
         # Keyboard shortcuts must not auto-start a quarter from kickoff/quarterly_review
-        keydown_slice = main_src[main_src.find("document.addEventListener('keydown'") : main_src.find("async function requestWakeLock")]
-        self.assertNotIn("startQuarterWithSpeed", keydown_slice)
+        self.assertNotIn("startQuarterWithSpeed", kbd_src)
 
         floorplan_src = FLOORPLAN_JS.read_text(encoding="utf-8")
         self.assertIn("function bindActivate(", floorplan_src)

@@ -37,11 +37,11 @@
   - Shell & Styles: `public/index.html`, `public/styles/tokens.css`, `public/styles/layout.css`
   - Simulation Engine (pure ES modules, zero DOM globals): `public/src/engine/{rng,state,economics,staff,incidents,sim}.js`
   - Services: `public/src/services/{leaderboard,audio}.js`
-  - UI Modules: `public/src/main.js`, `public/src/ui/{topStrip,floorplan,overlays,onboarding,tutorial}.js`
+  - UI Modules: `public/src/main.js`, `public/src/ui/{shared,avatar,topStrip,floorplan,overlays,chatStream,profileCard,quarterTransition,keyboard,onboarding,tutorial}.js`, `public/src/ui/modals/{modalShared,shellModals,staffingModals,incidentModal,reportModals}.js`
   - Data Packs: `public/src/data/{fiscalCalendar,upgrades,agents,candidates,incidents,barks}.json`
   - Fauxel-Art Assets & Generator: `scripts/generate_building_art.py` (pure Python 3 stdlib), `public/assets/building_{daylight,dark}.png` (`920×760`, `43KB` total — zero-orphan-assets enforced); avatars are code-drawn pixel-art SVGs matching 1-to-1 across HR, office sprites, Poaching cards, and Profile Summary Cards
   - Server & Deployment: `server.py`, `server/{app,db}.py` (zero-dep Python 3 stdlib + SQLite WAL `/api/leaderboard` + hardened HTTP security headers), `Dockerfile`, `docker-compose.yml`, `deploy/Caddyfile`, `scripts/smoke_check.py`
-  - Automated Tests: `python3 scripts/run_tests.py` unified zero-dep CLI gate running `tests/test_contracts.py` + `tests/test_server.py` (`23/23` Python stdlib `unittest` tests) and `tests/runner.mjs` / `tests/runner.html` (`78/78` zero-dep ES module tests executing `tests/{sim,balance}.test.mjs` with `tests/{assert,loadData}.mjs`)
+  - Automated Tests: `python3 scripts/run_tests.py` unified zero-dep CLI gate running `tests/test_contracts.py` + `tests/test_server.py` (`23/23` Python stdlib `unittest` tests) and `tests/runner.mjs` / `tests/runner.html` (`78/78` zero-dep ES module tests executing `tests/{sim-core,economics,incidents,leaderboard,tutorial,balance}.test.mjs` with `tests/{assert,loadData}.mjs`)
 
 ---
 

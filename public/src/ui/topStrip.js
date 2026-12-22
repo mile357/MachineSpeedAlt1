@@ -6,38 +6,21 @@
  * Team/AI Summary, Team Chat (with bottom-pinned Red Alerts), and bottom Speed Controls + ••• Menu.
  */
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+import { STARTING_CASH, ALERT_TIMEOUT_SEC } from '../engine/state.js';
+import {
+  svgEl,
+  setText,
+  formatMoney,
+  formatTraitRate,
+  VITAL_DEFS,
+  classifyVital
+} from './shared.js';
 
-function svgEl(tag, attrs = {}, parent = null) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v !== null && v !== undefined) node.setAttribute(k, String(v));
-  }
-  if (parent) parent.appendChild(node);
-  return node;
-}
+export { formatMoney, formatTraitRate, VITAL_DEFS, classifyVital };
 
-export function formatMoney(n, { signed = false, compact = true } = {}) {
-  const abs = Math.abs(Math.round(n || 0));
-  const sign = n < 0 ? '-' : (signed && n > 0 ? '+' : '');
-  if (compact) {
-    if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2)}M`;
-    if (abs >= 1000) {
-      if (abs < 20000 && abs % 1000 !== 0) {
-        const k = (abs / 1000).toFixed(1).replace(/\.0$/, '');
-        return `${sign}$${k}k`;
-      }
-      return `${sign}$${Math.round(abs / 1000)}k`;
-    }
-  }
-  return `${sign}$${abs.toLocaleString('en-US')}`;
-}
-
-export function formatTraitRate(rate) {
-  const r = Number(rate || 0);
-  if (Math.abs(r) < 0.05) return { text: '— 0.0/m', cls: 'is-flat' };
-  if (r > 0) return { text: `▲+${r.toFixed(1)}/m`, cls: 'is-up' };
-  return { text: `▼${r.toFixed(1)}/m`, cls: 'is-down' };
+function setAttr(node, name, val) {
+  const next = String(val);
+  if (node.getAttribute(name) !== next) node.setAttribute(name, next);
 }
 
 function formatChatInitials(sender, senderKind, isAlertNotice) {
@@ -49,13 +32,6 @@ function formatChatInitials(sender, senderKind, isAlertNotice) {
   }
   return (parts[0] || 'OP').slice(0, 2).toUpperCase();
 }
-
-export const VITAL_DEFS = [
-  { key: 'productQuality', room: 'dev', label: 'Product' },
-  { key: 'securityPosture', room: 'sec', label: 'Security' },
-  { key: 'systemUptime', room: 'infra', label: 'Uptime' },
-  { key: 'customerTrust', room: 'cx', label: 'Customers' }
-];
 
 export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callbacks }) {
   sidebarEl.textContent = '';
@@ -102,7 +78,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   const cashEl = document.createElement('span');
   cashEl.className = 'treasury-cash tabular';
   cashEl.setAttribute('data-testid', 'treasury-cash');
-  cashEl.textContent = '$320k';
+  cashEl.textContent = formatMoney(STARTING_CASH, { compact: true });
   const burnEl = document.createElement('span');
   burnEl.className = 'burn-badge tabular is-positive';
   burnEl.setAttribute('data-testid', 'treasury-burn');
@@ -446,7 +422,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const tutorialPrompt = speedOpts?.tutorialPrompt || null;
     if (tutorialPrompt) {
       tutorialBar.classList.remove('hidden');
-      tutorialNextBtn.textContent = tutorialPrompt.primaryLabel;
+      setText(tutorialNextBtn, tutorialPrompt.primaryLabel);
       tutorialSkipBtn.classList.toggle('hidden', Boolean(tutorialPrompt.isLast));
     } else {
       tutorialBar.classList.add('hidden');
@@ -454,22 +430,22 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
     const t = state.treasury;
     const mData = months[state.month - 1];
-    eyebrow.textContent = `AI Pets Co. · Q${state.quarter} FY26 Report`;
+    setText(eyebrow, `AI Pets Co. · Q${state.quarter} FY26 Report`);
     if (state.phase === 'kickoff') {
-      period.textContent = 'Kickoff · Setup Q1 Team & Upgrades';
+      setText(period, 'Kickoff · Setup Q1 Team & Upgrades');
     } else if (state.phase === 'quarterly_review') {
       const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
-      period.textContent = `Q${doneQ} Review · Plan Q${state.quarter}`;
+      setText(period, `Q${doneQ} Review · Plan Q${state.quarter}`);
     } else {
-      period.textContent = `Month ${state.month} · ${mData?.label || ''} · Q${state.quarter}`;
+      setText(period, `Month ${state.month} · ${mData?.label || ''} · Q${state.quarter}`);
     }
 
     // Cash & Monthly Profit
-    cashEl.textContent = formatMoney(t.cash, { compact: true });
+    setText(cashEl, formatMoney(t.cash, { compact: true }));
     cashEl.classList.toggle('is-overdraft', t.cash < 0);
 
     const flow = Math.round(t.effectiveNetMonthlyCashFlow ?? t.netMonthlyCashFlow ?? 0);
-    burnEl.textContent = `${flow >= 0 ? '● ' : '◆ '}${formatMoney(flow, { signed: true, compact: true })}/mo`;
+    setText(burnEl, `${flow >= 0 ? '● ' : '◆ '}${formatMoney(flow, { signed: true, compact: true })}/mo`);
     burnEl.classList.toggle('is-positive', flow >= 0);
     burnEl.classList.toggle('is-negative', flow < 0);
 
@@ -477,14 +453,17 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const aiComp = Math.round(t.monthlyAgentCompute || 0);
     const upkeep = Math.round(t.monthlyCapexUpkeep || 0);
     const secDrag = Math.round(t.monthlySecurityDrag || 0);
-    costMini.textContent = secDrag > 0
-      ? `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)} · ⚠ Sec ${formatMoney(secDrag)}`
-      : `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)}`;
+    setText(
+      costMini,
+      secDrag > 0
+        ? `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)} · ⚠ Sec ${formatMoney(secDrag)}`
+        : `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)}`
+    );
     costMini.classList.toggle('is-sec-drag', secDrag > 0);
 
     // Live Selection-IS-Preview delta
     if (previewInfo && previewInfo.label) {
-      previewEl.textContent = previewInfo.label;
+      setText(previewEl, previewInfo.label);
       previewEl.classList.remove('hidden');
       previewEl.classList.toggle('is-insufficient', !previewInfo.valid);
       runwayEl.classList.add('hidden');
@@ -492,7 +471,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       previewEl.classList.add('hidden');
       if (flow < 0 && t.runwayMonths !== null && t.runwayMonths !== undefined) {
         const mo = Math.max(0, t.runwayMonths);
-        runwayEl.textContent = `▲ ${mo < 1 ? '<1' : mo.toFixed(1)} mo runway left`;
+        setText(runwayEl, `▲ ${mo < 1 ? '<1' : mo.toFixed(1)} mo runway left`);
         runwayEl.classList.remove('hidden');
         runwayEl.classList.toggle('is-critical', mo < 3);
       } else {
@@ -519,44 +498,45 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     if (state.phase !== 'title' && state.phase !== 'kickoff') {
       pts.push(`${xForMonth(curX).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
     }
-    actualLine.setAttribute('points', pts.join(' '));
+    setAttr(actualLine, 'points', pts.join(' '));
     actualLine.classList.toggle('is-negative', curProfit < 0);
 
-    const px = xForMonth(curX);
-    const py = yForVal(curProfit);
-    playheadLine.setAttribute('x1', px.toFixed(1));
-    playheadLine.setAttribute('x2', px.toFixed(1));
-    playheadDot.setAttribute('cx', px.toFixed(1));
-    playheadDot.setAttribute('cy', py.toFixed(1));
+    const px = xForMonth(curX).toFixed(1);
+    const py = yForVal(curProfit).toFixed(1);
+    setAttr(playheadLine, 'x1', px);
+    setAttr(playheadLine, 'x2', px);
+    setAttr(playheadDot, 'cx', px);
+    setAttr(playheadDot, 'cy', py);
 
     // 4 Uniform Room Trait Bars + Live Rate/mo
     for (const def of VITAL_DEFS) {
       const ref = vitalRefs[def.key];
       const v = Math.max(0, Math.min(100, Number(state.kpis?.[def.key] ?? 0)));
       const cls = classifyVital(v);
-      ref.fill.setAttribute('width', v.toFixed(1));
-      ref.fill.setAttribute('class', `vital-fill ${cls}`);
-      ref.val.textContent = `${Math.round(v)}%`;
+      setAttr(ref.fill, 'width', v.toFixed(1));
+      setAttr(ref.fill, 'class', `vital-fill ${cls}`);
+      setText(ref.val, `${Math.round(v)}%`);
 
       const rateVal = state.kpiRates?.[def.key] ?? 0;
       const fmt = formatTraitRate(rateVal);
-      ref.rate.textContent = fmt.text;
-      ref.rate.className = `vital-rate ${fmt.cls}`;
+      setText(ref.rate, fmt.text);
+      const nextRateCls = `vital-rate ${fmt.cls}`;
+      if (ref.rate.className !== nextRateCls) ref.rate.className = nextRateCls;
     }
 
     // Team & AI Summary
     const humans = state.staff.filter((u) => (u.kind || 'human') === 'human');
     const agents = state.staff.filter((u) => u.kind === 'agent');
     const agentRisk = agents.reduce((sum, a) => sum + (a.aiRiskPerMonth || 0), 0);
-    humanVal.textContent = `👤 ${humans.length} ${humans.length === 1 ? 'Human' : 'Humans'}`;
-    agentVal.textContent = `🤖 ${agents.length} AI ${agents.length === 1 ? 'Agent' : 'Agents'}`;
-    agentSub.textContent = agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Tech Build` : '0 Security drag';
+    setText(humanVal, `👤 ${humans.length} ${humans.length === 1 ? 'Human' : 'Humans'}`);
+    setText(agentVal, `🤖 ${agents.length} AI ${agents.length === 1 ? 'Agent' : 'Agents'}`);
+    setText(agentSub, agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Tech Build` : '0 Security drag');
     agentPill.classList.toggle('is-risk', agentRisk >= 4);
 
     // Team Chat — Pending Red Alerts (bottom-pinned right above speed cluster, cached DOM nodes)
     const alerts = state.pendingAlerts || [];
     if (alerts.length > 0) {
-      mAlertBadge.textContent = `${alerts.length} ${alerts.length === 1 ? 'Alert' : 'Alerts'}`;
+      setText(mAlertBadge, `${alerts.length} ${alerts.length === 1 ? 'Alert' : 'Alerts'}`);
       mAlertBadge.classList.remove('hidden');
       alertsList.classList.remove('hidden');
     } else {
@@ -619,7 +599,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
         entry.btn.setAttribute('aria-label', `Respond to alert: ${alert.title}`);
       }
 
-      const total = Math.max(1, Number(alert.totalSec || 20));
+      const total = Math.max(1, Number(alert.totalSec || ALERT_TIMEOUT_SEC));
       const rem = Math.max(0, Number(alert.remainingSec ?? 0));
       const nextTime = `${Math.ceil(rem)}s`;
       if (entry.lastTime !== nextTime) {
@@ -640,7 +620,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       ? speedOpts.chatFeed
       : (state.memoLog || []).slice().reverse();
     const visibleChats = chats.slice(-30);
-    const memoKey = visibleChats.map((m) => `${m.id || m.text}:${m.isTutorial || m.senderKind === 'ceo' ? 1 : 0}:${m.badge || ''}`).join('|');
+    const memoKey = visibleChats.map((m) => `${m.id || m.text}:${m.month ?? ''}:${m.isTutorial || m.senderKind === 'ceo' ? 1 : 0}:${m.badge || ''}`).join('|');
     const alertsCountChanged = alerts.length !== lastAlertsCount;
     const expandChanged = expandTeamChat !== lastExpandTeamChat;
     const tutorialStepKey = tutorialPrompt?.step === undefined || tutorialPrompt?.step === null ? '' : String(tutorialPrompt.step);
@@ -737,9 +717,9 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const speedLocked = speedOpts ? Boolean(speedOpts.speedLocked) : defaultLocked;
     const canStartQuarter = speedOpts ? Boolean(speedOpts.canStartQuarter) : (state.phase === 'kickoff' || state.phase === 'quarterly_review');
     const isPaused = state.speed === 0 || state.phase !== 'running';
-    btnPause.setAttribute('aria-pressed', String(isPaused));
-    btn1x.setAttribute('aria-pressed', String(!isPaused && state.speed === 1));
-    btn2x.setAttribute('aria-pressed', String(!isPaused && state.speed === 2));
+    setAttr(btnPause, 'aria-pressed', String(isPaused));
+    setAttr(btn1x, 'aria-pressed', String(!isPaused && state.speed === 1));
+    setAttr(btn2x, 'aria-pressed', String(!isPaused && state.speed === 2));
     btnPause.disabled = speedLocked;
     btn1x.disabled = speedLocked;
     btn2x.disabled = speedLocked;
@@ -748,10 +728,4 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   }
 
   return { update, renderMenu };
-}
-
-export function classifyVital(val) {
-  if (val < 40) return 'is-crit';
-  if (val < 65) return 'is-warn';
-  return 'is-good';
 }

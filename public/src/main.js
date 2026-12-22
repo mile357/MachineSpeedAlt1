@@ -5,9 +5,18 @@
 import { createGame, step, dispatch, getPreview, getRunSummary, ROOM_CAPACITY } from './engine/sim.js';
 import { createHybridLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
-import { createQuarterlyReport, formatMoney } from './ui/topStrip.js';
-import { createOfficeFloorplan, renderUnitAvatarSvg, getUnitSkill } from './ui/floorplan.js';
+import {
+  DEPT_NAMES,
+  setText,
+  getRoomOccupancy as getStateRoomOccupancy
+} from './ui/shared.js';
+import { createQuarterlyReport } from './ui/topStrip.js';
+import { createOfficeFloorplan } from './ui/floorplan.js';
 import { createOverlays } from './ui/overlays.js';
+import { createChatStream } from './ui/chatStream.js';
+import { createProfileCard } from './ui/profileCard.js';
+import { createQuarterTransition } from './ui/quarterTransition.js';
+import { bindKeyboardShortcuts } from './ui/keyboard.js';
 import { resolveActiveCue } from './ui/onboarding.js';
 import {
   createTutorialState,
@@ -24,18 +33,6 @@ import {
 const THEME_KEY = 'machine_speed_theme_v1';
 const MOTION_KEY = 'machine_speed_reduce_motion_v1';
 const IDLE_RESET_MS = 3 * 60 * 1000;
-const BARK_INTERVAL_SEC = 10.0;
-const MAX_CHAT_FEED = 60;
-const OFFICE_SPEAKERS = ['CEO', 'CFO', 'HR Desk', 'Office Pup', 'IT Desk'];
-
-function shuffleArray(list) {
-  const arr = list.slice();
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
 
 const EVENT_TO_AUDIO = {
   TECH_QUEUED: 'buy',
@@ -98,7 +95,6 @@ async function boot() {
     quarterlySlideOpen: false,
     tutorial: createTutorialState({ enabled: true }),
     lastRunSpeed: 1,
-    quarterTransition: null,   // null | { stage: 'banner'|'gathering'|'ready', elapsed: 0, quarter, isVictory, missed }
     menuOpen: false,
     showScoresModal: false,
     scoresScope: leaderboard.getMode() === 'conference' ? 'conference' : 'local',
@@ -110,226 +106,24 @@ async function boot() {
     seedSource: parseUrlSeed() !== null ? 'custom' : 'random',
     preModalSpeed: 1,
     modalPausedRun: false,
-    confirmDecommId: null,
     darkTheme: safeStorageGet(THEME_KEY) === 'dark',
     reduceMotion: safeStorageGet(MOTION_KEY) === 'true'
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   };
 
-  let lastProfileKey = '';
-  let lastBannerKey = '';
   let memoTimer = null;
-  let tutorialChimeTimer = null;
   let lastFrameMs = performance.now();
   let lastFrameErrorMs = -Infinity;
   let lastFocusedBeforeModal = null;
-
-  function clearTutorialChimeTimer() {
-    if (tutorialChimeTimer) {
-      clearTimeout(tutorialChimeTimer);
-      tutorialChimeTimer = null;
-    }
-  }
   let lastActivityMs = performance.now();
   let submittedRunId = null;
+  let renderDirty = true;
+  let lastRenderedTick = -1;
+  let lastRenderedPhase = '';
+  let lastRenderedSeed = -1;
 
-  // UI-only Team Chat stream & idle bark state (NEVER touches state.rngState)
-  let chatFeed = [];
-  const seenMemoIds = new Set();
-  let idleChatSec = 0;
-  let uiChatSeq = 0;
-  let barkDeck = [];
-  let lastBarkSpeaker = '';
-
-  function trimChatFeed() {
-    if (chatFeed.length > MAX_CHAT_FEED) {
-      chatFeed = chatFeed.slice(-MAX_CHAT_FEED);
-    }
-  }
-
-  function isInitialWelcomeMemo(entry) {
-    return Boolean(
-      entry &&
-      entry.id === 'memo_0_1' &&
-      entry.sender === 'CEO' &&
-      entry.senderKind === 'exec'
-    );
-  }
-
-  function syncEngineMemosToChat() {
-    const ordered = (state.memoLog || []).slice().reverse();
-    let added = false;
-    for (const entry of ordered) {
-      const key = entry.id || `${entry.month ?? state.month}:${entry.text}`;
-      if (seenMemoIds.has(key)) continue;
-      seenMemoIds.add(key);
-      if (ui.tutorial.enabled && isInitialWelcomeMemo(entry)) continue;
-      chatFeed.push({
-        id: key,
-        month: entry.month ?? state.month,
-        sender: entry.sender || (entry.isAlertNotice ? 'ALERT' : 'Ops'),
-        senderKind: entry.senderKind || (entry.isAlertNotice ? 'alert' : 'exec'),
-        text: String(entry.text || ''),
-        tone: entry.tone || 'info',
-        isAlertNotice: Boolean(entry.isAlertNotice),
-        isBark: Boolean(entry.isBark)
-      });
-      added = true;
-    }
-    if (added) {
-      trimChatFeed();
-      idleChatSec = 0;
-    }
-  }
-
-  function resetChatStream() {
-    chatFeed = [];
-    seenMemoIds.clear();
-    idleChatSec = 0;
-    lastBarkSpeaker = '';
-    syncEngineMemosToChat();
-  }
-
-  function pushUiChat({ sender, senderKind = 'exec', text, tone = 'info', isBark = false }) {
-    uiChatSeq += 1;
-    chatFeed.push({
-      id: `uichat_${uiChatSeq}`,
-      month: state.month,
-      sender,
-      senderKind,
-      text,
-      tone,
-      isAlertNotice: false,
-      isBark
-    });
-    trimChatFeed();
-    idleChatSec = 0;
-  }
-
-  function pushTutorialChat(msg, { delayChimeMs = 0 } = {}) {
-    if (!msg) return;
-    uiChatSeq += 1;
-    chatFeed.push({
-      id: `uichat_${uiChatSeq}`,
-      month: state.month,
-      sender: msg.sender || 'CEO',
-      senderKind: 'ceo',
-      text: msg.text,
-      tone: 'tutorial',
-      badge: msg.badge || 'TIP',
-      isAlertNotice: false,
-      isBark: false,
-      isTutorial: true
-    });
-    trimChatFeed();
-    idleChatSec = 0;
-    if (delayChimeMs > 0) {
-      clearTutorialChimeTimer();
-      tutorialChimeTimer = setTimeout(() => {
-        tutorialChimeTimer = null;
-        audio.playChime('tutorial');
-      }, delayChimeMs);
-    } else {
-      audio.playChime('tutorial');
-    }
-  }
-
-  function pickActiveSpeaker(voice) {
-    if (voice === 'human') {
-      const humans = state.staff.filter((u) => u.kind !== 'agent');
-      if (humans.length === 0) return { sender: 'Alice', senderKind: 'human' };
-      const pool = humans.length > 1 ? humans.filter((u) => u.name !== lastBarkSpeaker) : humans;
-      const list = pool.length > 0 ? pool : humans;
-      const pick = list[Math.floor(Math.random() * list.length)];
-      return { sender: pick.name, senderKind: 'human' };
-    }
-    if (voice === 'agent') {
-      const bots = state.staff.filter((u) => u.kind === 'agent');
-      if (bots.length === 0) return null;
-      const pool = bots.length > 1 ? bots.filter((u) => u.name !== lastBarkSpeaker) : bots;
-      const list = pool.length > 0 ? pool : bots;
-      const pick = list[Math.floor(Math.random() * list.length)];
-      return { sender: pick.name, senderKind: 'agent' };
-    }
-    const pool = OFFICE_SPEAKERS.length > 1
-      ? OFFICE_SPEAKERS.filter((name) => name !== lastBarkSpeaker)
-      : OFFICE_SPEAKERS;
-    const list = pool.length > 0 ? pool : OFFICE_SPEAKERS;
-    const pick = list[Math.floor(Math.random() * list.length)];
-    return { sender: pick, senderKind: 'exec' };
-  }
-
-  function emitSpeedChat(speed) {
-    if (speed === 0) {
-      pushUiChat({ sender: 'CEO', senderKind: 'exec', text: 'Holding the clock — stage your moves!', tone: 'info' });
-    } else if (speed === 1) {
-      pushUiChat({ sender: 'Ops', senderKind: 'exec', text: 'Cruising at 1× speed.', tone: 'info' });
-    } else if (speed === 2) {
-      const sp = pickActiveSpeaker('human');
-      pushUiChat({ sender: sp.sender, senderKind: sp.senderKind, text: '2× Machine Speed! Hold onto your coffee.', tone: 'info' });
-    }
-  }
-
-  function updateReportSidebar() {
-    const speedLocked = isSpeedControlLocked();
-    const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
-    const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
-    report.update(state, buildPreviewInfo(), {
-      speedLocked,
-      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
-      chatFeed,
-      expandTeamChat,
-      tutorialPrompt
-    });
-  }
-
-  function triggerIdleBark() {
-    const sourceBarks = data.barks?.barks || [];
-    if (sourceBarks.length === 0) {
-      idleChatSec = 0;
-      return;
-    }
-    const hasBots = state.staff.some((u) => u.kind === 'agent');
-    let chosen = null;
-    let chosenSpeaker = null;
-    for (let attempt = 0; attempt < 2 && !chosen; attempt += 1) {
-      if (barkDeck.length === 0) {
-        barkDeck = shuffleArray(sourceBarks);
-      }
-      const tries = barkDeck.length;
-      for (let i = 0; i < tries; i += 1) {
-        const candidate = barkDeck.shift();
-        if (!candidate) continue;
-        if (candidate.voice === 'agent' && !hasBots) {
-          barkDeck.push(candidate);
-          continue;
-        }
-        const speaker = pickActiveSpeaker(candidate.voice);
-        if (!speaker) {
-          barkDeck.push(candidate);
-          continue;
-        }
-        chosen = candidate;
-        chosenSpeaker = speaker;
-        break;
-      }
-      if (!chosen) {
-        barkDeck = shuffleArray(sourceBarks);
-      }
-    }
-    if (!chosen || !chosenSpeaker) {
-      idleChatSec = 0;
-      return;
-    }
-    lastBarkSpeaker = chosenSpeaker.sender;
-    pushUiChat({
-      sender: chosenSpeaker.sender,
-      senderKind: chosenSpeaker.senderKind,
-      text: chosen.text,
-      tone: 'bark',
-      isBark: true
-    });
-    updateReportSidebar();
+  function markDirty() {
+    renderDirty = true;
   }
 
   const sidebarEl = document.getElementById('quarterly-sidebar');
@@ -342,29 +136,17 @@ async function boot() {
   const overlayEl = document.getElementById('overlay-layer');
   const memoToastEl = document.getElementById('board-memo-toast');
 
-  const DEPT_NAMES = {
-    dev: 'Product / Dev',
-    sec: 'Security',
-    infra: 'Servers & Cloud',
-    cx: 'Help Desk'
-  };
-  const DEPT_SHORT = {
-    dev: 'Dev',
-    sec: 'Sec',
-    infra: 'Srv',
-    cx: 'Help'
-  };
+  const chat = createChatStream({ barks: data.barks?.barks || [], audio });
 
-  function getRoomOccupancy(deptId) {
-    if (state.roomOccupancy && typeof state.roomOccupancy[deptId] === 'number') {
-      return state.roomOccupancy[deptId];
-    }
-    return state.staff.filter((u) => (!u.targetRoom && u.room === deptId) || u.targetRoom === deptId).length;
-  }
+  const getRoomOccupancy = (deptId) => getStateRoomOccupancy(state, deptId);
+
+  const quarterTransition = createQuarterTransition({
+    bannerEl: quarterBannerEl,
+    onSkip: () => skipQuarterTransition()
+  });
 
   function isQuarterBlocking() {
-    const qt = ui.quarterTransition;
-    return Boolean(qt && (qt.stage === 'banner' || qt.stage === 'gathering'));
+    return quarterTransition.isBlocking();
   }
 
   function isSpeedControlLocked() {
@@ -425,53 +207,20 @@ async function boot() {
     sendAction({ type: 'START_QUARTER', speed: cleanSpeed });
   }
 
-  function computeWantGather() {
-    const qt = ui.quarterTransition;
-    if (qt) {
-      if (qt.stage === 'banner') return false;
-      if (qt.stage === 'gathering') return true;
-      if (qt.stage === 'ready') {
-        if (qt.isVictory) return true;
-        return state.phase === 'quarterly_review' && Boolean(ui.quarterlySlideOpen);
-      }
-    }
-    if (state.phase === 'victory') return true;
-    return state.phase === 'quarterly_review' && Boolean(ui.quarterlySlideOpen);
+  function onQuarterTransitionReady(qt) {
+    if (!qt.isVictory) ui.quarterlySlideOpen = true;
   }
 
   function advanceQuarterTransition(dt) {
-    const qt = ui.quarterTransition;
-    if (!qt || qt.stage === 'ready') return false;
-    if (qt.stage === 'banner') {
-      qt.elapsed += dt;
-      const dur = ui.reduceMotion ? 0.45 : 1.35;
-      if (qt.elapsed >= dur) {
-        qt.stage = 'gathering';
-        qt.elapsed = 0;
-        return true;
-      }
-      return false;
-    }
-    if (qt.stage === 'gathering') {
-      if (floorplan.isGathered()) {
-        qt.stage = 'ready';
-        if (!qt.isVictory) ui.quarterlySlideOpen = true;
-        return true;
-      }
-    }
-    return false;
+    return quarterTransition.advance(dt, {
+      reduceMotion: ui.reduceMotion,
+      isGathered: floorplan.isGathered(),
+      onReady: onQuarterTransitionReady
+    });
   }
 
   function skipQuarterTransition() {
-    const qt = ui.quarterTransition;
-    if (!qt || qt.stage === 'ready') return;
-    if (qt.stage === 'banner') {
-      qt.stage = 'gathering';
-      qt.elapsed = 0;
-      renderAll(0);
-    } else if (qt.stage === 'gathering') {
-      qt.stage = 'ready';
-      if (!qt.isVictory) ui.quarterlySlideOpen = true;
+    if (quarterTransition.skip({ onReady: onQuarterTransitionReady })) {
       renderAll(0);
     }
   }
@@ -520,39 +269,75 @@ async function boot() {
     renderAll();
   }
 
-  function applySeed(seedNumber) {
-    const num = Number(seedNumber);
-    if (!Number.isFinite(num) || num < 0) return;
-    const cleanSeed = Math.floor(num) >>> 0;
-    ui.seedSource = 'custom';
+  function startNewRun({
+    seed = nextSeed(),
+    startGame = false,
+    seedSource = 'random',
+    resetTutorialEnabled = false,
+    customSeedNotice = false,
+    dtVisual = 0
+  } = {}) {
     ui.menuOpen = false;
     closeModals();
     ui.selectedStaffId = null;
     ui.hoveredRoomId = null;
     ui.quarterlySlideOpen = false;
     ui.lastRunSpeed = 1;
-    ui.quarterTransition = null;
-    clearTutorialChimeTimer();
-    resetTutorialForRun(ui.tutorial);
+    quarterTransition.clear();
+    profileCard.resetConfirm();
+    chat.clearTutorialChimeTimer();
+    if (resetTutorialEnabled) {
+      ui.tutorial = createTutorialState({ enabled: true });
+    } else {
+      resetTutorialForRun(ui.tutorial);
+    }
     submittedRunId = null;
     ui.lastSubmitMeta = null;
-    requestWakeLock();
-    let res = dispatch(state, { type: 'RESTART', seed: cleanSeed });
-    state = res.state;
-    resetChatStream();
-    handleEvents(res.events);
-    res = dispatch(state, { type: 'START_GAME' });
-    state = res.state;
-    syncEngineMemosToChat();
-    pushUiChat({
-      sender: 'Ops',
-      senderKind: 'exec',
-      text: `Loaded custom Seed #${cleanSeed}!`,
-      tone: 'info'
+    lastActivityMs = performance.now();
+    ui.seedSource = seedSource;
+
+    if (resetTutorialEnabled) {
+      state = createGame(data, { seed });
+      chat.reset(state, { tutorialEnabled: ui.tutorial.enabled });
+    } else {
+      const res = dispatch(state, { type: 'RESTART', seed });
+      state = res.state;
+      chat.reset(state, { tutorialEnabled: ui.tutorial.enabled });
+      handleEvents(res.events);
+    }
+
+    if (startGame) {
+      requestWakeLock();
+      const res = dispatch(state, { type: 'START_GAME' });
+      state = res.state;
+      chat.syncEngineMemos(state, { tutorialEnabled: ui.tutorial.enabled });
+      if (customSeedNotice) {
+        chat.pushUiChat(state, {
+          sender: 'Ops',
+          senderKind: 'exec',
+          text: `Loaded custom Seed #${seed}!`,
+          tone: 'info'
+        });
+      }
+      handleEvents(res.events);
+      if (customSeedNotice) {
+        showToast(`Seed #${seed} loaded — FY26 Kickoff!`);
+      }
+    }
+
+    renderAll(dtVisual);
+  }
+
+  function applySeed(seedNumber) {
+    const num = Number(seedNumber);
+    if (!Number.isFinite(num) || num < 0) return;
+    const cleanSeed = Math.floor(num) >>> 0;
+    startNewRun({
+      seed: cleanSeed,
+      startGame: true,
+      seedSource: 'custom',
+      customSeedNotice: true
     });
-    handleEvents(res.events);
-    showToast(`Seed #${cleanSeed} loaded — FY26 Kickoff!`);
-    renderAll();
   }
 
   function showToast(text) {
@@ -594,32 +379,30 @@ async function boot() {
 
       if (ev.type === 'KICKOFF_STARTED') {
         ui.quarterlySlideOpen = false;
-        ui.quarterTransition = null;
+        quarterTransition.clear();
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
         resetTutorialForRun(ui.tutorial);
         if (ui.tutorial.enabled) {
-          chatFeed = chatFeed.filter((m) => !isInitialWelcomeMemo(m));
+          chat.stripInitialWelcome();
         }
         const firstBeat = startKickoffTutorial(ui.tutorial);
-        if (firstBeat) pushTutorialChat(firstBeat);
+        if (firstBeat) chat.pushTutorialChat(state, firstBeat);
       }
       if (ev.type === 'QUARTERLY_REVIEW_STARTED') {
         ui.quarterlySlideOpen = false;
-        ui.quarterTransition = {
-          stage: 'banner',
-          elapsed: 0,
+        quarterTransition.start({
           quarter: ev.quarter || Math.max(1, state.quarter - 1),
           isVictory: false,
           missed: Boolean(ev.missed)
-        };
+        });
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
       }
       if (ev.type === 'QUARTER_STARTED') {
-        ui.quarterTransition = null;
+        quarterTransition.clear();
         ui.tutorial.kickoffDone = true;
         ui.tutorial.kickoffExpanded = false;
         ui.tutorial.autoPauseReason = null;
@@ -633,7 +416,7 @@ async function boot() {
             const pauseRes = dispatch(state, { type: 'SET_SPEED', speed: 0 });
             state = pauseRes.state;
           }
-          pushTutorialChat(coaching.message, { delayChimeMs: 360 });
+          chat.pushTutorialChat(state, coaching.message, { delayChimeMs: 360 });
         }
       }
       if (ev.type === 'ALERT_OPENED') {
@@ -643,19 +426,17 @@ async function boot() {
       }
       if (ev.type === 'VICTORY') {
         ui.quarterlySlideOpen = false;
-        ui.quarterTransition = {
-          stage: 'banner',
-          elapsed: 0,
+        quarterTransition.start({
           quarter: 4,
           isVictory: true,
           missed: false
-        };
+        });
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         closeModals();
         if (state.summary) submitCompletedRun();
       } else if (ev.type === 'DEFEAT') {
-        ui.quarterTransition = null;
+        quarterTransition.clear();
         if (state.summary) submitCompletedRun();
       }
     }
@@ -673,7 +454,7 @@ async function boot() {
         rank: res.rank ?? null,
         totalRuns: res.totalRuns ?? leaderboardEntries.length,
         savedToShared: Boolean(res.savedToShared),
-        mode: res.mode || leaderboard.getMode(),
+        mode: res.mode || leaderboard.getMode()
       };
       if (leaderboard.getMode() === 'conference' && ui.scoresScope !== 'local') {
         ui.scoresScope = 'conference';
@@ -709,13 +490,26 @@ async function boot() {
       }
     }
     syncPlanningWindow();
-    syncEngineMemosToChat();
+    chat.syncEngineMemos(state, { tutorialEnabled: ui.tutorial.enabled });
     if (action.type === 'SET_SPEED' && prevPhase === 'running' && state.phase === 'running' && state.speed !== prevSpeed) {
-      emitSpeedChat(state.speed);
+      chat.emitSpeedChat(state, state.speed);
     }
     handleEvents(res.events);
     renderAll();
     return res;
+  }
+
+  function updateReportSidebar() {
+    const speedLocked = isSpeedControlLocked();
+    const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
+    const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
+    report.update(state, buildPreviewInfo(), {
+      speedLocked,
+      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
+      chatFeed: chat.getFeed(),
+      expandTeamChat,
+      tutorialPrompt
+    });
   }
 
   const report = createQuarterlyReport({
@@ -755,7 +549,7 @@ async function boot() {
       onTutorialNext() {
         lastActivityMs = performance.now();
         const res = advanceKickoffTutorial(ui.tutorial);
-        if (res.message) pushTutorialChat(res.message);
+        if (res.message) chat.pushTutorialChat(state, res.message);
         else audio.playChime('select');
         renderAll();
       },
@@ -774,7 +568,7 @@ async function boot() {
           ui.tutorial.autoPauseReason = null;
         }
         audio.playChime('select');
-        pushUiChat({
+        chat.pushUiChat(state, {
           sender: 'Ops',
           senderKind: 'exec',
           text: ui.tutorial.enabled ? 'CEO tutorial tips are now ON.' : 'CEO tutorial tips are now OFF.',
@@ -791,8 +585,8 @@ async function boot() {
         safeStorageSet(THEME_KEY, ui.darkTheme ? 'dark' : 'light');
         applyPreferences();
         audio.playChime('select');
-        const sp = pickActiveSpeaker('human');
-        pushUiChat({
+        const sp = chat.pickActiveSpeaker(state, 'human');
+        chat.pushUiChat(state, {
           sender: sp.sender,
           senderKind: sp.senderKind,
           text: ui.darkTheme ? 'Ooh, dark mode! My eyes thank you.' : 'Lights back on — crisp alpine daylight!',
@@ -803,8 +597,8 @@ async function boot() {
       onToggleAudio() {
         audio.setMuted(!audio.isMuted());
         if (!audio.isMuted()) audio.playChime('select');
-        const sp = pickActiveSpeaker('human');
-        pushUiChat({
+        const sp = chat.pickActiveSpeaker(state, 'human');
+        chat.pushUiChat(state, {
           sender: sp.sender,
           senderKind: sp.senderKind,
           text: audio.isMuted() ? 'Muting the office chimes — stealth mode.' : 'Chimes back on! Love that quarter fanfare.',
@@ -816,7 +610,7 @@ async function boot() {
       onToggleAutoResume() {
         sendAction({ type: 'SET_SETTING', key: 'autoResumeIncidents', value: !state.settings.autoResumeIncidents });
         audio.playChime('select');
-        pushUiChat({
+        chat.pushUiChat(state, {
           sender: 'Ops',
           senderKind: 'exec',
           text: state.settings.autoResumeIncidents ? 'Auto-resume after incidents is ON.' : 'Auto-resume after incidents is OFF.',
@@ -829,7 +623,7 @@ async function boot() {
         safeStorageSet(MOTION_KEY, String(ui.reduceMotion));
         applyPreferences();
         audio.playChime('select');
-        pushUiChat({
+        chat.pushUiChat(state, {
           sender: 'Ops',
           senderKind: 'exec',
           text: ui.reduceMotion ? 'Reduced motion enabled — nice and calm.' : 'Full office animations back ON!',
@@ -844,25 +638,7 @@ async function boot() {
         openSeedModal();
       },
       onRestart() {
-        ui.menuOpen = false;
-        closeModals();
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        ui.quarterlySlideOpen = false;
-        ui.lastRunSpeed = 1;
-        ui.quarterTransition = null;
-        ui.lastSubmitMeta = null;
-        clearTutorialChimeTimer();
-        resetTutorialForRun(ui.tutorial);
-        submittedRunId = null;
-    ui.lastSubmitMeta = null;
-        lastActivityMs = performance.now();
-        ui.seedSource = 'random';
-        const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
-        state = res.state;
-        resetChatStream();
-        handleEvents(res.events);
-        renderAll();
+        startNewRun({ seed: nextSeed(), startGame: false, seedSource: 'random' });
       }
     }
   });
@@ -874,7 +650,7 @@ async function boot() {
       onSupportRoomClick(roomId) {
         lastActivityMs = performance.now();
         if (isQuarterBlocking()) {
-          if (roomId === 'conference' && ui.quarterTransition?.stage === 'gathering') {
+          if (roomId === 'conference' && quarterTransition.getStage() === 'gathering') {
             skipQuarterTransition();
           }
           return;
@@ -990,6 +766,42 @@ async function boot() {
     }
   });
 
+  const profileCard = createProfileCard({
+    profileCardEl,
+    callbacks: {
+      onClose() {
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        renderAll();
+      },
+      onHoverRoom(deptId) {
+        if (ui.hoveredRoomId !== deptId) {
+          ui.hoveredRoomId = deptId;
+          renderAll();
+        }
+      },
+      onLeaveRoom(deptId) {
+        if (ui.hoveredRoomId === deptId) {
+          ui.hoveredRoomId = null;
+          renderAll();
+        }
+      },
+      onRoomFull(deptId) {
+        showToast(`${DEPT_NAMES[deptId] || deptId} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
+      },
+      onMoveStaff(staffId, targetRoom) {
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        sendAction({ type: 'MOVE_STAFF', staffId, targetRoom });
+      },
+      onDecommission(agentId) {
+        ui.selectedStaffId = null;
+        ui.hoveredRoomId = null;
+        sendAction({ type: 'DECOMMISSION_AGENT', agentId });
+      }
+    }
+  });
+
   const overlays = createOverlays({
     overlayEl,
     planningBarEl,
@@ -1003,7 +815,7 @@ async function boot() {
       onToggleTutorialCheckbox(checked) {
         ui.tutorial.enabled = Boolean(checked);
         if (state.phase === 'title') {
-          resetChatStream();
+          chat.reset(state, { tutorialEnabled: ui.tutorial.enabled });
         }
         audio.playChime('select');
         renderAll();
@@ -1011,14 +823,14 @@ async function boot() {
       onReplayKickoffTutorial() {
         closeModals();
         const msg = replayKickoffTutorial(ui.tutorial);
-        if (msg) pushTutorialChat(msg);
+        if (msg) chat.pushTutorialChat(state, msg);
         renderAll();
       },
       onCloseQuarterlySlide() {
         ui.quarterlySlideOpen = false;
         audio.playChime('select');
         const qMsg = getQuarterlyReviewCoaching(ui.tutorial, state.quarter);
-        if (qMsg) pushTutorialChat(qMsg, { delayChimeMs: 120 });
+        if (qMsg) chat.pushTutorialChat(state, qMsg, { delayChimeMs: 120 });
         renderAll();
       },
       onOpenQuarterlySlide() {
@@ -1097,317 +909,10 @@ async function boot() {
         applySeed(seedNumber);
       },
       onRestart() {
-        closeModals();
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        ui.quarterlySlideOpen = false;
-        ui.lastRunSpeed = 1;
-        ui.quarterTransition = null;
-        ui.lastSubmitMeta = null;
-        clearTutorialChimeTimer();
-        resetTutorialForRun(ui.tutorial);
-        submittedRunId = null;
-    ui.lastSubmitMeta = null;
-        lastActivityMs = performance.now();
-        ui.seedSource = 'random';
-        const res = dispatch(state, { type: 'RESTART', seed: nextSeed() });
-        state = res.state;
-        resetChatStream();
-        handleEvents(res.events);
-        renderAll();
+        startNewRun({ seed: nextSeed(), startGame: false, seedSource: 'random' });
       }
     }
   });
-
-  function renderQuarterBanner() {
-    if (!quarterBannerEl) return;
-    const qt = ui.quarterTransition;
-    if (!qt || qt.stage !== 'banner') {
-      quarterBannerEl.classList.add('hidden');
-      lastBannerKey = '';
-      return;
-    }
-    const key = `${qt.quarter}|${qt.isVictory ? 1 : 0}|${qt.missed ? 1 : 0}`;
-    if (key === lastBannerKey) {
-      quarterBannerEl.classList.remove('hidden');
-      return;
-    }
-    lastBannerKey = key;
-    quarterBannerEl.textContent = '';
-
-    let modCls = 'is-celebrate';
-    let badgeText = 'Board Review';
-    let titleText = `🎉 End of Quarter ${qt.quarter}`;
-    let subText = 'Target met! Team heading to the Conference Room…';
-    if (qt.isVictory) {
-      modCls = 'is-victory';
-      badgeText = 'FY26 Complete';
-      titleText = '🎉 End of Quarter 4 · FY26 Complete!';
-      subText = 'Team gathering in the Conference Room for Year-End Valuation…';
-    } else if (qt.missed) {
-      modCls = 'is-missed';
-      badgeText = 'Board Review';
-      titleText = `End of Quarter ${qt.quarter}`;
-      subText = 'Team heading to the Conference Room for Board Review…';
-    }
-
-    quarterBannerEl.className = `quarter-banner ${modCls}`;
-    const badge = document.createElement('span');
-    badge.className = 'quarter-banner-badge';
-    badge.textContent = badgeText;
-    const title = document.createElement('div');
-    title.className = 'quarter-banner-title';
-    title.textContent = titleText;
-    const sub = document.createElement('div');
-    sub.className = 'quarter-banner-sub';
-    sub.textContent = subText;
-    const skip = document.createElement('div');
-    skip.className = 'quarter-banner-skip';
-    skip.textContent = 'Click to skip';
-    quarterBannerEl.append(badge, title, sub, skip);
-  }
-
-  if (quarterBannerEl) {
-    quarterBannerEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      skipQuarterTransition();
-    });
-    quarterBannerEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        skipQuarterTransition();
-      }
-    });
-  }
-
-  function renderProfileCard() {
-    if (ui.confirmDecommId && ui.confirmDecommId !== ui.selectedStaffId) ui.confirmDecommId = null;
-    if (isQuarterBlocking()) {
-      profileCardEl.classList.add('hidden');
-      lastProfileKey = '';
-      return;
-    }
-    const activeId = ui.selectedStaffId;
-    if (!activeId) {
-      profileCardEl.classList.add('hidden');
-      lastProfileKey = '';
-      return;
-    }
-    const u = state.staff.find((s) => s.id === activeId);
-    if (!u) {
-      ui.selectedStaffId = null;
-      ui.hoveredRoomId = null;
-      profileCardEl.classList.add('hidden');
-      lastProfileKey = '';
-      return;
-    }
-
-    const isQueuedPaused = Boolean(u.targetRoom && (u.transitProgress || 0) <= 0 && (u.queuedWhilePaused || state.speed === 0));
-    const anchorRoom = (!u.targetRoom && u.room in DEPT_NAMES)
-      ? u.room
-      : (isQueuedPaused && u.originRoom in DEPT_NAMES)
-        ? u.originRoom
-        : 'hallway';
-    const isAgent = u.kind === 'agent';
-    const occKey = ['dev', 'sec', 'infra', 'cx'].map((d) => getRoomOccupancy(d)).join(',');
-    const skillsKey = isAgent
-      ? `${u.skill.toFixed(2)}:${u.lastDriftDelta || 0}`
-      : ['dev', 'sec', 'infra', 'cx'].map((d) => `${(u.skills?.[d] ?? 0).toFixed(2)}:${(u.initialSkills?.[d] ?? 0).toFixed(2)}`).join(',');
-    const key = `exp|${u.id}|${anchorRoom}|${u.room}|${u.targetRoom || ''}|${u.originRoom || ''}|${isQueuedPaused ? 1 : 0}|${occKey}|${skillsKey}|${Math.round(u.burnout || 0)}`;
-    if (key === lastProfileKey) {
-      for (const btn of profileCardEl.querySelectorAll('.profile-dept-row')) {
-        btn.classList.toggle('is-hovered', btn.getAttribute('data-skill-dept') === ui.hoveredRoomId);
-      }
-      return;
-    }
-    lastProfileKey = key;
-
-    const doorAwayCls = (isQueuedPaused && anchorRoom in DEPT_NAMES) ? ' is-door-away' : '';
-    profileCardEl.className = `profile-card pos-${anchorRoom}${doorAwayCls} is-expanded`;
-    profileCardEl.textContent = '';
-
-    const head = document.createElement('div');
-    head.className = 'profile-head';
-    const av = document.createElement('div');
-    av.className = 'profile-avatar-box';
-    av.appendChild(renderUnitAvatarSvg(u));
-    const ident = document.createElement('div');
-    ident.className = 'profile-ident';
-    const nm = document.createElement('div');
-    nm.className = 'profile-name';
-    nm.textContent = u.name;
-    const ttl = document.createElement('div');
-    ttl.className = 'profile-title';
-    ttl.textContent = u.title || (isAgent ? 'Autonomous AI Agent' : 'Team Member');
-    ident.append(nm, ttl);
-    head.append(av, ident);
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'profile-close';
-    closeBtn.setAttribute('aria-label', 'Close profile card');
-    closeBtn.setAttribute('data-testid', 'profile-close');
-    closeBtn.textContent = '✕';
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      ui.selectedStaffId = null;
-      ui.hoveredRoomId = null;
-      renderAll();
-    });
-    head.appendChild(closeBtn);
-    profileCardEl.appendChild(head);
-
-    const tags = document.createElement('div');
-    tags.className = 'profile-tags tabular';
-    if (isAgent) {
-      const drift = u.lastDriftDelta || 0;
-      const riskChip = document.createElement('span');
-      riskChip.className = 'delta-chip is-bad';
-      riskChip.textContent = `-${u.aiRiskPerMonth} Sec/mo`;
-      const noBuild = document.createElement('span');
-      noBuild.className = 'delta-chip is-warn';
-      noBuild.textContent = 'No Tech Build';
-      tags.append(riskChip, noBuild);
-      if (drift !== 0) {
-        const dChip = document.createElement('span');
-        dChip.className = `delta-chip ${drift > 0 ? 'is-good' : 'is-bad'}`;
-        dChip.textContent = `${drift > 0 ? '↑+' : '↓'}${drift.toFixed(2)}× drift`;
-        tags.appendChild(dChip);
-      }
-    } else {
-      const buildChip = document.createElement('span');
-      buildChip.className = 'delta-chip is-good';
-      buildChip.textContent = 'Builds · +0.08×/mo';
-      tags.appendChild(buildChip);
-      const bo = u.burnout || 0;
-      if (bo > 50) {
-        const bChip = document.createElement('span');
-        bChip.className = bo >= 75 ? 'delta-chip is-bad' : 'delta-chip is-warn';
-        bChip.textContent = bo >= 75
-          ? `🔥 Burnout ${Math.round(bo)}% · 100% = Resigns!`
-          : `Burnout ${Math.round(bo)}%`;
-        tags.appendChild(bChip);
-      }
-    }
-    profileCardEl.appendChild(tags);
-
-    if (u.targetRoom) {
-      const banner = document.createElement('div');
-      banner.className = 'profile-move-banner';
-      banner.setAttribute('data-testid', 'profile-move-banner');
-      banner.textContent = `${isQueuedPaused ? 'Queued' : 'Moving'} → ${DEPT_NAMES[u.targetRoom] || u.targetRoom}`;
-      profileCardEl.appendChild(banner);
-    }
-
-    const list = document.createElement('div');
-    list.className = 'profile-dept-list tabular';
-    for (const d of ['dev', 'sec', 'infra', 'cx']) {
-      const isCurrent = u.room === d && !u.targetRoom;
-      const isQueuedTarget = Boolean(u.targetRoom) && u.targetRoom === d;
-      const isOriginRoom = Boolean(u.targetRoom) && (u.originRoom || u.room) === d;
-      const occ = getRoomOccupancy(d);
-      const isFull = occ >= ROOM_CAPACITY && !isCurrent && !isQueuedTarget;
-      const isHov = ui.hoveredRoomId === d;
-
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.disabled = isFull;
-      row.setAttribute('data-testid', `profile-move-${d}`);
-      row.className = `profile-dept-row${isCurrent ? ' is-current' : ''}${isQueuedTarget ? ' is-queued-target' : ''}${isOriginRoom ? ' is-origin-cancel' : ''}${isFull ? ' is-full' : ''}${isHov ? ' is-hovered' : ''}`;
-      row.setAttribute('data-skill-dept', d);
-
-      const dLabel = document.createElement('span');
-      if (isCurrent) dLabel.textContent = `● ${DEPT_NAMES[d]}`;
-      else if (isQueuedTarget) dLabel.textContent = `→ ${DEPT_NAMES[d]}`;
-      else if (isOriginRoom) dLabel.textContent = `↩ Stay in ${DEPT_SHORT[d] || DEPT_NAMES[d]} (Cancel)`;
-      else dLabel.textContent = DEPT_NAMES[d];
-
-      const valWrap = document.createElement('span');
-      valWrap.className = 'profile-skill-val';
-      if (isQueuedTarget) {
-        const qb = document.createElement('span');
-        qb.className = 'queued-badge';
-        qb.textContent = isQueuedPaused ? '→ Queued' : '→ En Route';
-        valWrap.appendChild(qb);
-      } else if (isFull) {
-        const fb = document.createElement('span');
-        fb.className = 'full-badge';
-        fb.textContent = `Full ${ROOM_CAPACITY}/${ROOM_CAPACITY}`;
-        valWrap.appendChild(fb);
-      }
-      const curSkill = getUnitSkill(u, d);
-      valWrap.appendChild(document.createTextNode(`${curSkill.toFixed(2)}×`));
-      if (!isAgent && u.initialSkills && typeof u.initialSkills[d] === 'number') {
-        const delta = curSkill - u.initialSkills[d];
-        if (delta >= 0.01) {
-          const g = document.createElement('span');
-          g.className = 'growth-tag';
-          g.textContent = `+${delta.toFixed(2)}×`;
-          valWrap.appendChild(g);
-        }
-      }
-
-      row.append(dLabel, valWrap);
-      row.addEventListener('pointerenter', () => {
-        if (ui.hoveredRoomId !== d) { ui.hoveredRoomId = d; renderAll(); }
-      });
-      row.addEventListener('pointerleave', () => {
-        if (ui.hoveredRoomId === d) { ui.hoveredRoomId = null; renderAll(); }
-      });
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (isCurrent || isQueuedTarget) {
-          ui.selectedStaffId = null;
-          ui.hoveredRoomId = null;
-          renderAll();
-        } else if (isFull) {
-          showToast(`${DEPT_NAMES[d] || d} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
-        } else {
-          const id = u.id;
-          ui.selectedStaffId = null;
-          ui.hoveredRoomId = null;
-          sendAction({ type: 'MOVE_STAFF', staffId: id, targetRoom: d });
-        }
-      });
-      list.appendChild(row);
-    }
-    profileCardEl.appendChild(list);
-
-    if (isAgent) {
-      const db = document.createElement('button');
-      db.type = 'button';
-      db.className = 'profile-decomm-btn';
-      db.setAttribute('data-testid', 'profile-decomm');
-      const baseLabel = `Decommission (-${formatMoney(u.monthlyCompute)} fee · saves ${formatMoney(u.monthlyCompute)}/mo)`;
-      const confirmLabel = `Confirm Decommission (-${formatMoney(u.monthlyCompute)})?`;
-      const alreadyConfirming = ui.confirmDecommId === u.id;
-      db.textContent = alreadyConfirming ? confirmLabel : baseLabel;
-      db.classList.toggle('is-confirming', alreadyConfirming);
-      db.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = u.id;
-        if (ui.confirmDecommId !== id) {
-          ui.confirmDecommId = id;
-          db.textContent = confirmLabel;
-          db.classList.add('is-confirming');
-          return;
-        }
-        ui.confirmDecommId = null;
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        sendAction({ type: 'DECOMMISSION_AGENT', agentId: id });
-      });
-      profileCardEl.appendChild(db);
-    } else {
-      const hint = document.createElement('div');
-      hint.className = 'profile-hint';
-      hint.textContent = u.targetRoom
-        ? 'Tap origin to cancel · Tap any room to redirect'
-        : 'Tap any room to move';
-      profileCardEl.appendChild(hint);
-    }
-  }
 
   function renderMenu() {
     report.renderMenu({
@@ -1439,37 +944,71 @@ async function boot() {
       || (state.phase === 'running' && state.speed === 0);
     officeTipEl.classList.toggle('hidden', planningBarShowing);
     if (state.phase === 'kickoff') {
-      officeTipEl.textContent = 'Kickoff: Hire in HR/AI Lab · Click rooms for Q1 upgrades · Press ▶ 1x / 2x to start';
+      setText(officeTipEl, 'Kickoff: Hire in HR/AI Lab · Click rooms for Q1 upgrades · Press ▶ 1x / 2x to start');
     } else if (state.phase === 'quarterly_review') {
-      officeTipEl.textContent = 'Quarterly Review: Click any room to choose its next upgrade, then press ▶ 1x / 2x to start';
+      setText(officeTipEl, 'Quarterly Review: Click any room to choose its next upgrade, then press ▶ 1x / 2x to start');
     } else {
-      officeTipEl.textContent = 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds room score steady';
+      setText(officeTipEl, 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds room score steady');
     }
   }
 
-  function renderAll(dtVisual = 0) {
+  function renderFloorplanOnly(dtVisual = 0) {
     const selectedPreview = ui.selectedStaffId
       ? getPreview(state, { type: 'SELECT_STAFF', staffId: ui.selectedStaffId })
       : null;
     const activeCue = resolveActiveCue(state, { tutorialEnabled: ui.tutorial.enabled });
-    const wantGather = computeWantGather();
+    const wantGather = quarterTransition.computeWantGather(state, ui.quarterlySlideOpen);
     const blockingQuarter = isQuarterBlocking();
-    const victoryReportReady = !ui.quarterTransition || !ui.quarterTransition.isVictory || ui.quarterTransition.stage === 'ready';
-
-    const speedLocked = isSpeedControlLocked();
-    const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
-    const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
-    updateOfficeTip();
-    report.update(state, buildPreviewInfo(), {
-      speedLocked,
-      canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
-      chatFeed,
-      expandTeamChat,
-      tutorialPrompt
+    quarterTransition.renderBanner();
+    floorplan.update(state, {
+      selectedStaffId: ui.selectedStaffId,
+      selectedPreview,
+      hoveredRoomId: ui.hoveredRoomId,
+      activeCue,
+      wantGather,
+      hideReviewPicks: blockingQuarter,
+      darkTheme: ui.darkTheme,
+      reduceMotion: ui.reduceMotion,
+      dtVisual
     });
+  }
+
+  function renderAll(dtVisual = 0, { force = true } = {}) {
+    const stateChanged = state.simTick !== lastRenderedTick
+      || state.phase !== lastRenderedPhase
+      || state.seed !== lastRenderedSeed;
+    if (!force && !renderDirty && !stateChanged) {
+      if (dtVisual > 0 && (isQuarterBlocking() || floorplan.isGatheringActive())) {
+        renderFloorplanOnly(dtVisual);
+      }
+      return;
+    }
+    renderDirty = false;
+    lastRenderedTick = state.simTick;
+    lastRenderedPhase = state.phase;
+    lastRenderedSeed = state.seed;
+
+    const selectedPreview = ui.selectedStaffId
+      ? getPreview(state, { type: 'SELECT_STAFF', staffId: ui.selectedStaffId })
+      : null;
+    const activeCue = resolveActiveCue(state, { tutorialEnabled: ui.tutorial.enabled });
+    const wantGather = quarterTransition.computeWantGather(state, ui.quarterlySlideOpen);
+    const blockingQuarter = isQuarterBlocking();
+    const victoryReportReady = quarterTransition.isVictoryReportReady();
+
+    updateOfficeTip();
+    updateReportSidebar();
     renderMenu();
-    renderQuarterBanner();
-    renderProfileCard();
+    quarterTransition.renderBanner();
+    const cardRes = profileCard.render(state, {
+      selectedStaffId: ui.selectedStaffId,
+      hoveredRoomId: ui.hoveredRoomId,
+      blocking: blockingQuarter
+    });
+    if (cardRes.missingUnit) {
+      ui.selectedStaffId = null;
+      ui.hoveredRoomId = null;
+    }
     floorplan.update(state, {
       selectedStaffId: ui.selectedStaffId,
       selectedPreview,
@@ -1533,50 +1072,39 @@ async function boot() {
     }
   });
 
-  document.addEventListener('keydown', (e) => {
-    lastActivityMs = performance.now();
-    if (e.key === 'Escape') {
+  bindKeyboardShortcuts({
+    onActivity() {
+      lastActivityMs = performance.now();
+    },
+    onEscape() {
       ui.menuOpen = false;
       closeModals();
       ui.selectedStaffId = null;
       ui.hoveredRoomId = null;
       renderAll();
-      return;
-    }
-    if (e.metaKey || e.ctrlKey || e.altKey) {
-      return;
-    }
-    const target = e.target;
-    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {
-      return;
-    }
-    const overlayBlocksKeys = isSpeedControlLocked() || ui.menuOpen || ui.activeModal !== 'none';
-    if (overlayBlocksKeys) {
-      return;
-    }
-    if (e.code === 'Space') {
-      if (target && target.closest && target.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]')) {
-        return;
-      }
-      if (state.phase === 'running') {
-        e.preventDefault();
-        if (state.speed > 0) {
-          ui.lastRunSpeed = state.speed === 2 ? 2 : 1;
-          sendAction({ type: 'SET_SPEED', speed: 0 });
-        } else {
-          ui.tutorial.autoPauseReason = null;
-          sendAction({ type: 'SET_SPEED', speed: ui.lastRunSpeed || 1 });
-        }
-      }
-      return;
-    }
-    if (e.key === '1' || e.key === '2') {
-      if (state.phase === 'running') {
-        const spd = e.key === '2' ? 2 : 1;
-        ui.lastRunSpeed = spd;
+    },
+    isOverlayBlocked() {
+      return isSpeedControlLocked() || ui.menuOpen || ui.activeModal !== 'none';
+    },
+    getPhase() {
+      return state.phase;
+    },
+    getSpeed() {
+      return state.speed;
+    },
+    onTogglePause(currentSpeed) {
+      if (currentSpeed > 0) {
+        ui.lastRunSpeed = currentSpeed === 2 ? 2 : 1;
+        sendAction({ type: 'SET_SPEED', speed: 0 });
+      } else {
         ui.tutorial.autoPauseReason = null;
-        sendAction({ type: 'SET_SPEED', speed: spd });
+        sendAction({ type: 'SET_SPEED', speed: ui.lastRunSpeed || 1 });
       }
+    },
+    onSetSpeed(spd) {
+      ui.lastRunSpeed = spd;
+      ui.tutorial.autoPauseReason = null;
+      sendAction({ type: 'SET_SPEED', speed: spd });
     }
   });
 
@@ -1608,57 +1136,47 @@ async function boot() {
     const dt = realDt;
     lastFrameMs = nowMs;
 
-    const qtStage = ui.quarterTransition?.stage;
+    const qtStage = quarterTransition.getStage();
     const qtActive = qtStage === 'banner' || qtStage === 'gathering';
 
     if (state.phase === 'running' && state.speed > 0) {
+      const prevTick = state.simTick;
       const res = step(state, dt);
       state = res.state;
-      syncEngineMemosToChat();
+      if (res.state.simTick !== prevTick || res.events.length > 0) markDirty();
+      chat.syncEngineMemos(state, { tutorialEnabled: ui.tutorial.enabled });
       handleEvents(res.events);
-      advanceQuarterTransition(dt);
+      if (advanceQuarterTransition(dt)) markDirty();
       const crisisActive = (state.pendingAlerts || []).length > 0 || Boolean(ui.tutorial.autoPauseReason);
-      if (state.phase === 'running' && state.speed > 0 && !crisisActive) {
-        idleChatSec += realDt;
-        if (idleChatSec >= BARK_INTERVAL_SEC) {
-          triggerIdleBark();
-        }
+      if (chat.tickIdleBark(state, realDt, { crisisActive })) {
+        markDirty();
       }
-      renderAll(dt);
-      if (ui.quarterTransition?.stage === 'gathering' && floorplan.isGathered()) {
-        advanceQuarterTransition(0);
-        renderAll(0);
+      renderAll(dt, { force: false });
+      if (quarterTransition.getStage() === 'gathering' && floorplan.isGathered()) {
+        if (advanceQuarterTransition(0)) markDirty();
+        renderAll(0, { force: false });
       }
     } else if (qtActive || floorplan.isGatheringActive()) {
-      if (ui.quarterTransition?.stage === 'gathering') {
-        renderAll(dt);
+      if (quarterTransition.getStage() === 'gathering') {
+        renderAll(dt, { force: false });
         if (advanceQuarterTransition(dt)) renderAll(0);
       } else {
-        advanceQuarterTransition(dt);
-        renderAll(dt);
-        if (ui.quarterTransition?.stage === 'gathering' && floorplan.isGathered()) {
-          advanceQuarterTransition(0);
-          renderAll(0);
+        if (advanceQuarterTransition(dt)) markDirty();
+        renderAll(dt, { force: false });
+        if (quarterTransition.getStage() === 'gathering' && floorplan.isGathered()) {
+          if (advanceQuarterTransition(0)) markDirty();
+          renderAll(0, { force: false });
         }
       }
     } else if ((state.phase === 'victory' || state.phase === 'defeat') && !ui.showScoresModal) {
       if (nowMs - lastActivityMs > IDLE_RESET_MS) {
-        lastActivityMs = nowMs;
-        closeModals();
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        ui.quarterlySlideOpen = false;
-        ui.tutorial = createTutorialState({ enabled: true });
-        ui.lastRunSpeed = 1;
-        ui.quarterTransition = null;
-        ui.lastSubmitMeta = null;
-        clearTutorialChimeTimer();
-        submittedRunId = null;
-    ui.lastSubmitMeta = null;
-        ui.seedSource = 'random';
-        state = createGame(data, { seed: nextSeed() });
-        resetChatStream();
-        renderAll(dt);
+        startNewRun({
+          seed: nextSeed(),
+          startGame: false,
+          seedSource: 'random',
+          resetTutorialEnabled: true,
+          dtVisual: dt
+        });
       }
     }
   }
@@ -1685,7 +1203,7 @@ async function boot() {
     };
   }
 
-  resetChatStream();
+  chat.reset(state, { tutorialEnabled: ui.tutorial.enabled });
   renderAll();
   requestAnimationFrame(frame);
 }

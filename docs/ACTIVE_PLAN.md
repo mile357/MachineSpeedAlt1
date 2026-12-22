@@ -44,21 +44,20 @@
   - Packaged non-root (`10001:10001`) Docker image + read-only Compose with named volume + Caddy HTTPS proxy example + three-tier hosting docs in `README.md`.
   - Added 7 adversarial HTTP/SQLite/security unit tests (`tests/test_server.py`), `HybridLeaderboardStore` tests (`tests/sim.test.mjs`), and `scripts/smoke_check.py` pre-deploy smoke verifier.
 
-### Phase C — Code Clarity & Architectural Modularization *(Tier-2 #2–#8)*
-- [ ] **C1. Break Lateral UI Coupling (`overlays → floorplan → topStrip`)**:
-  - Extract `public/src/ui/shared.js` (`svgEl`, `el`, `makeEl`, `SVG_NS`, `formatMoney`, `DEPT_NAMES`/`DEPT_SHORT`/`DEPT_FULL`, `ROOM_CAPACITY` import from engine, `getRoomOccupancy`, `classifyKpi`/`classifyVital`, shared KPI definitions).
-  - Extract `public/src/ui/avatar.js` (`createUnitAvatarSvg`, `getHumanAppearance`) so `floorplan.js`, `overlays.js`, and `topStrip.js` have zero cross-view imports.
-- [ ] **C2. Deduplicate Restart Sequences & Break Up `main.js` `boot()` (`1,662L`)**:
-  - Collapse all 4 reset paths (`applySeed`, `report.onRestart`, `overlays.onRestart`, idle reset) into one `startNewRun({ seed, startGame })`.
-  - Extract `public/src/ui/chatStream.js`, `public/src/ui/profileCard.js`, `public/src/ui/quarterTransition.js`, and `public/src/ui/keyboard.js`.
-- [ ] **C3. Decompose `floorplan.js` (`1,461L`), `overlays.js` (`1,369L`), and `topStrip.js` (`757L`)**:
-  - Split `floorplan.js` `update()` into dedicated layer renderers and replace scattered `darkTheme ? '#..' : '#..'` hex ternaries with a central `PALETTE[theme]` map.
-  - Split `overlays.js` modals into focused helpers/files, import `getSecurityIncidentMultiplier` from `engine/economics.js`, and read balance constants (`0.08×`, `-4`, `20s`, `$320k`) from engine/data rather than hardcoded strings.
-  - Add `setText(el, val)` no-op diffing in `topStrip.js` + include `item.month` in chat `memoKey`; dirty-flag `renderAll()` in `main.js`.
-- [ ] **C4. Modularize Engine Helpers & Split `tests/sim.test.mjs` (`2,913L`)**:
-  - Extract `spendCash(state, category, amount)` and `makeStaffUnit()` helpers; modularize `sim.js` `dispatch()` (`639L` switch) into action handlers with shared `guardNotOver()`.
-  - Rename mutating `computeRoomDynamics` → `updateRoomDynamics` (`economics.js`); decide whether to retire legacy test-only actions (`DEPLOY_AND_RESUME`, `HIRE_STAFF`, `TOGGLE_OPEX`).
-  - Split `tests/sim.test.mjs` by domain (`sim-core`, `incidents`, `economics`, `leaderboard`, `tutorial`).
+### Phase C — Code Clarity & Architectural Modularization *(COMPLETE — 2026-12-21)*
+- [x] **C1. Break Lateral UI Coupling (`overlays → floorplan → topStrip`)**:
+  - Extracted `public/src/ui/shared.js` (`svgEl`, `makeEl`, `setText`, `SVG_NS`, `formatMoney`, `formatTraitRate`, `DEPTS`/`DEPT_NAMES`/`DEPT_SHORT`/`DEPT_FULL`/`DEPT_LABEL`, `ROOM_CAPACITY` from engine, `getRoomOccupancy`, `getUnitSkill`, `classifyKpi`/`classifyVital`, `VITAL_DEFS`/`OPS_META`) and `public/src/ui/avatar.js` (`renderUnitAvatarSvg`/`createUnitAvatarSvg`, `getHumanAppearance`, `drawPixelBot`, `drawPixelHuman`). Zero cross-view imports across `floorplan.js`, `overlays.js`, and `topStrip.js`.
+- [x] **C2. Deduplicate Restart Sequences & Break Up `main.js` `boot()`**:
+  - Collapsed all 4 reset paths (`applySeed`, `report.onRestart`, `overlays.onRestart`, idle reset) into one `startNewRun({ seed, startGame, seedSource, resetTutorialEnabled, customSeedNotice })`.
+  - Extracted `public/src/ui/chatStream.js`, `public/src/ui/profileCard.js`, `public/src/ui/quarterTransition.js`, and `public/src/ui/keyboard.js` (with `tests/test_contracts.py` hotkey guards pointed cleanly at `keyboard.js`).
+- [x] **C3. Decompose `floorplan.js`, `overlays.js`, and `topStrip.js`**:
+  - Split `floorplan.js` `update()` into dedicated layer renderers (`renderPetsPenLayer`, `renderReviewPicksLayer`, `renderRoomChromeLayer`, `renderDropZonesLayer`, `renderActorsLayer`, `renderActiveEventBarsLayer`, `renderCueLayer`) and replaced scattered `darkTheme` hex ternaries with a central `PALETTE[theme]` map.
+  - Split `overlays.js` (`1,460L → 250L`) into 5 focused modules under `public/src/ui/modals/` (`modalShared`, `shellModals`, `staffingModals`, `incidentModal`, `reportModals`), importing `getSecurityIncidentMultiplier` from `engine/economics.js` and balance constants (`STARTING_CASH`, `ALERT_TIMEOUT_SEC`, `POACHING_MISSED_TRAIT_HIT`, `MISSED_QUARTER_HEALTH_PENALTY`, `HUMAN_SKILL_GROWTH_PER_MONTH`, `UPGRADE_QUARTER_WORK`, `UPGRADE_STAFFING_THRESHOLD`, `HR_REFRESH_FEE`) from engine/data.
+  - Added `setText`/`setAttr` no-op diffing in `topStrip.js` + `item.month` in chat `memoKey`, and dirty-flagged `renderAll()` in `main.js`.
+- [x] **C4. Modularize Engine Helpers & Split `tests/sim.test.mjs`**:
+  - Extracted `spendCash(state, category, amount, opts)` and `makeStaffUnit(state, opts)` in `state.js` (adopted across `sim.js`, `staff.js`, `incidents.js`); modularized `sim.js` `dispatch()` into `ACTION_HANDLERS` functions with shared `guardNotOver()`.
+  - Renamed mutating `computeRoomDynamics` → `updateRoomDynamics` (`economics.js`); kept `HIRE_STAFF` & `DEPLOY_AND_RESUME` intact via clean handlers for contract/test parity.
+  - Split `tests/sim.test.mjs` into 5 domain suites (`tests/{sim-core,economics,incidents,leaderboard,tutorial}.test.mjs`), keeping `tests/runner.mjs` & `tests/runner.html` green (`78/78`).
 
 ### Phase D — Live Human Playtesting & Pre-Event Dress Rehearsal
 - [ ] **D1. 20–30 Minute Live Human Walkthrough** (Laptop `1280×800` + iPad landscape `1024×768`, Daylight & Dark Slate):
@@ -74,6 +73,16 @@
 ---
 
 ## 5. Execution Log (Append-Only)
+
+### 2026-12-21 — Phase C Complete (UI/Engine Modularization & Domain Test Split)
+- **Completed**:
+  - **C1**: Extracted `public/src/ui/shared.js` and `public/src/ui/avatar.js`, removing all lateral view imports (`overlays → floorplan → topStrip`).
+  - **C2**: Unified all 4 restart flows in `public/src/main.js` into `startNewRun()` and extracted `chatStream.js`, `profileCard.js`, `quarterTransition.js`, and `keyboard.js` (updating `tests/test_contracts.py` hotkey guards to target `keyboard.js`).
+  - **C3**: Decomposed `floorplan.js` into dedicated layer renderers with a central `PALETTE[theme]` map; split `overlays.js` (`1,460L → 250L`) into 5 focused modules under `public/src/ui/modals/` reading live security/balance constants from engine exports; added `setText`/`setAttr` no-op diffing + `item.month` chat key in `topStrip.js`; dirty-flagged `renderAll()` in `main.js`.
+  - **C4**: Extracted `spendCash()` and `makeStaffUnit()` in `state.js`, renamed `computeRoomDynamics` → `updateRoomDynamics` in `economics.js`, decomposed `sim.js` `dispatch()` into `ACTION_HANDLERS` with shared `guardNotOver()`, and split `tests/sim.test.mjs` into 5 domain suites (`sim-core`, `economics`, `incidents`, `leaderboard`, `tutorial`) via `tests/runner.mjs`.
+  - **Verification**: `23/23` Python tests PASS (`16` contract/meta + `7` server/SQLite/security), `78/78` ES module tests PASS, and `jsc -m` ES module import/binding verification across all 25 production JS modules PASS (`smoke_check.py` live TCP bind skipped inside sandbox; covered by `test_server.py`).
+- **Next Action**: Review/commit Phase C, then run **Phase D** (20–30 min live human playtest & dress rehearsal).
+- **Blockers / Notes**: Working tree uncommitted for Builder review.
 
 ### 2026-12-21 — Phase B Complete (Python Stdlib + SQLite WAL Conference Server, Hybrid Leaderboard & Deploy Packaging)
 - **Completed**:

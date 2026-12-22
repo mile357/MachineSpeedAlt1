@@ -50,10 +50,12 @@ import {
   hasOwnedUpgrade,
   indexData,
   isDeployingUpgrade,
+  makeStaffUnit,
   pickRoomSpeaker,
   pushMemo,
   round2,
   roundMoney,
+  spendCash,
   syncHumanDeploySlots,
 } from './state.js';
 import {
@@ -63,9 +65,9 @@ import {
   classifyCioArchetype,
   computeFinalValuation,
   computeMonthlyTotals,
-  computeRoomDynamics,
   getMonthOperatingProfit,
   refreshTreasurySnapshot,
+  updateRoomDynamics,
 } from './economics.js';
 import {
   dispatchStaffMove,
@@ -389,7 +391,7 @@ function completeMonth(state, data) {
 
     // Capture full Status Report snapshot before rolling into next quarter
     const totals = computeMonthlyTotals(state, data);
-    const rates = computeRoomDynamics(state, data, getEffectiveRoomOutput);
+    const rates = updateRoomDynamics(state, data, getEffectiveRoomOutput);
 
     quarterRecord = {
       quarter: q,
@@ -801,6 +803,537 @@ export function getPreview(state, action) {
   return { valid: false, reason: `Unsupported preview action: ${action.type}` };
 }
 
+function guardNotOver(next, reject) {
+  if (next.phase === 'victory' || next.phase === 'defeat') {
+    return reject('GAME_OVER', 'Game has ended');
+  }
+  return null;
+}
+
+function handleStartGame({ next, action, events, reject }) {
+  if (next.phase !== 'title') {
+    return reject('INVALID_PHASE', 'Game already started');
+  }
+  if (action.skipKickoff) {
+    next.phase = 'running';
+    next.speed = typeof action.speed === 'number' ? clamp(action.speed, 0, 2) : 1;
+    events.push({ type: 'GAME_STARTED', seed: next.seed, speed: next.speed });
+  } else {
+    next.phase = 'kickoff';
+    next.speed = 0;
+    next.reviewPickedRooms = [];
+    events.push({ type: 'KICKOFF_STARTED', seed: next.seed });
+  }
+  return null;
+}
+
+function handleStartQuarter({ next, action, events, reject }) {
+  if (next.phase !== 'kickoff' && next.phase !== 'quarterly_review') {
+    return reject('INVALID_PHASE', `Cannot start quarter during ${next.phase}`);
+  }
+  const resumeSpeed = action.speed === 2 ? 2 : 1;
+  const fromPhase = next.phase;
+  next.phase = 'running';
+  next.speed = resumeSpeed;
+  next.reviewPickedRooms = [];
+  pushMemo(
+    next,
+    fromPhase === 'kickoff'
+      ? 'Q1 is live! Keep rooms above 1.0× to grow scores and finish upgrades.'
+      : `Q${next.quarter} is underway! Great board meeting — back to desks!`,
+    'info',
+    { sender: 'CEO', senderKind: 'exec' }
+  );
+  events.push({
+    type: 'QUARTER_STARTED',
+    quarter: next.quarter,
+    fromPhase,
+    speed: resumeSpeed,
+  });
+  events.push({ type: 'SPEED_CHANGED', speed: resumeSpeed });
+  return null;
+}
+
+function handleSetSpeed({ next, action, events, reject }) {
+  const targetSpeed = action.speed === 0 || action.speed === 1 || action.speed === 2 ? action.speed : null;
+  if (targetSpeed === null) {
+    return reject('INVALID_SPEED', 'Speed must be 0, 1, or 2');
+  }
+  if (
+    next.phase === 'incident_call' ||
+    next.phase === 'quarterly_review' ||
+    next.phase === 'kickoff' ||
+    next.phase === 'victory' ||
+    next.phase === 'defeat' ||
+    next.phase === 'title'
+  ) {
+    return reject('PHASE_LOCKED', `Cannot change speed during ${next.phase}`);
+  }
+  if (next.phase !== 'running') {
+    return reject('INVALID_PHASE', `Cannot change speed during ${next.phase}`);
+  }
+  next.speed = targetSpeed;
+  events.push({ type: 'SPEED_CHANGED', speed: targetSpeed });
+  return null;
+}
+
+function handleBuyTech({ next, data, action, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  if (next.phase !== 'kickoff' && next.phase !== 'quarterly_review') {
+    return reject('REVIEW_ONLY', 'Upgrades can only be chosen during Kickoff or Quarterly Reviews');
+  }
+  const nodeId = action.nodeId ?? action.upgradeId;
+  const up = data.capexById.get(nodeId);
+  if (!up) {
+    return reject('UNKNOWN_UPGRADE', `Unknown tech node: ${nodeId}`);
+  }
+  if (hasOwnedUpgrade(next, up.id)) {
+    return reject('ALREADY_OWNED', `${up.shortName} is already completed`);
+  }
+  if (isDeployingUpgrade(next, up.id)) {
+    return reject('ALREADY_DEPLOYING', `${up.shortName} is already building`);
+  }
+  const dept = next.departments[up.department];
+  if ((dept.deployments || []).length > 0) {
+    return reject('UPGRADE_IN_PROGRESS', `${up.department.toUpperCase()} already has an upgrade building`);
+  }
+  const missingPrereqs = (up.requires || []).filter((reqId) => !hasOwnedUpgrade(next, reqId));
+  if (missingPrereqs.length > 0) {
+    return reject('MISSING_PREREQ', `Complete prerequisite tech first: ${missingPrereqs.join(', ')}`);
+  }
+  if (next.treasury.cash < up.capexCost) {
+    return reject('INSUFFICIENT_CASH', `Need $${up.capexCost.toLocaleString()} for ${up.shortName}`);
+  }
+
+  spendCash(next, 'capex', up.capexCost);
+  const totalSec = Math.max(10, Number(up.deploySeconds || UPGRADE_QUARTER_WORK));
+  const buildSpeed = computeHumanBuildSpeed(next, up.department, getEffectiveRoomOutput);
+
+  dept.deployments.push({
+    nodeId: up.id,
+    name: up.name,
+    shortName: up.shortName,
+    progressSec: 0,
+    totalSec,
+    currentSpeed: buildSpeed,
+    status: buildSpeed > 0 ? 'deploying' : 'paused',
+    pausedReason: buildSpeed > 0 ? null : 'needs_human',
+  });
+  if (!next.reviewPickedRooms.includes(up.department)) {
+    next.reviewPickedRooms.push(up.department);
+  }
+
+  const slotEvents = syncHumanDeploySlots(next, getEffectiveRoomOutput);
+  const depEntry = dept.deployments[0];
+  next.onboardingFlags.firstSpend = true;
+
+  if (depEntry.status === 'paused') {
+    pushMemo(
+      next,
+      `Queued ${up.shortName} in ${ROOM_CHAT_LABEL[up.department] || up.department.toUpperCase()} — send a Human over to start building!`,
+      'warn',
+      { sender: 'Ops', senderKind: 'exec' }
+    );
+    events.push({
+      type: 'TECH_PAUSED',
+      departmentId: up.department,
+      nodeId: up.id,
+      shortName: up.shortName,
+      reason: 'needs_human',
+    });
+  } else {
+    const speaker = pickRoomSpeaker(next, up.department);
+    pushMemo(
+      next,
+      `Kicking off ${up.shortName} in ${ROOM_CHAT_LABEL[up.department] || up.department.toUpperCase()} (${buildSpeed.toFixed(1)}× speed)!`,
+      'info',
+      { sender: speaker.name, senderKind: speaker.kind }
+    );
+  }
+
+  events.push({
+    type: 'TECH_QUEUED',
+    nodeId: up.id,
+    departmentId: up.department,
+    cost: up.capexCost,
+    totalSec,
+    currentSpeed: buildSpeed,
+    status: depEntry.status,
+    pausedReason: depEntry.pausedReason,
+    name: up.name,
+  });
+  events.push(...slotEvents);
+  return null;
+}
+
+function handleHireCandidate({ next, data, action, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  if (!DEPARTMENTS.includes(action.targetRoom)) {
+    return reject('INVALID_ROOM', `Invalid department: ${action.targetRoom}`);
+  }
+  const idx = next.hr.candidates.findIndex((c) => c.id === action.candidateId);
+  if (idx === -1) {
+    return reject('CANDIDATE_NOT_FOUND', `Candidate not found: ${action.candidateId}`);
+  }
+  const cand = next.hr.candidates[idx];
+  const slot = findFirstFreeStation(next, action.targetRoom);
+  if (slot === -1) {
+    return reject('ROOM_FULL', `${action.targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
+  }
+  if (next.treasury.cash < cand.hireFee) {
+    return reject('INSUFFICIENT_CASH', `Need $${cand.hireFee.toLocaleString()} to hire ${cand.name}`);
+  }
+
+  const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
+  const queuedWhilePaused = !instantPlace && next.speed === 0;
+  const unit = makeStaffUnit(next, {
+    kind: 'human',
+    originRoom: 'hr',
+    targetRoom: action.targetRoom,
+    slot,
+    instantPlace,
+    queuedWhilePaused,
+    transitDurationSec: getTransitDuration({ kind: 'human', role: cand.primaryRole }, data),
+    name: cand.name,
+    initials: cand.initials,
+    title: cand.title,
+    bio: cand.bio,
+    portraitId: cand.portraitId,
+    avatarId: cand.avatarId || cand.portraitId,
+    role: cand.primaryRole,
+    skills: cand.skills,
+    monthlySalary: cand.monthlySalary,
+  });
+
+  spendCash(next, 'hrFees', cand.hireFee);
+  next.staff.push(unit);
+  next.onboardingFlags.firstSpend = true;
+
+  next.hr.candidates.splice(idx, 1, generateCandidate(next, data));
+  fillHrCandidates(next, data);
+  syncHumanDeploySlots(next, getEffectiveRoomOutput);
+
+  pushMemo(
+    next,
+    `Hey team! Excited to jump into ${ROOM_CHAT_LABEL[action.targetRoom] || action.targetRoom.toUpperCase()}!`,
+    'good',
+    { sender: unit.name, senderKind: 'human' }
+  );
+  events.push({
+    type: 'CANDIDATE_HIRED',
+    staffId: unit.id,
+    candidateId: cand.id,
+    name: unit.name,
+    targetRoom: action.targetRoom,
+    hireFee: cand.hireFee,
+  });
+  events.push({
+    type: 'STAFF_HIRED',
+    staffId: unit.id,
+    name: unit.name,
+    role: unit.role,
+    room: action.targetRoom,
+    hireFee: cand.hireFee,
+  });
+  events.push({
+    type: instantPlace ? 'STAFF_ARRIVED' : 'STAFF_DISPATCHED',
+    staffId: unit.id,
+    kind: 'human',
+    name: unit.name,
+    fromRoom: 'hr',
+    room: action.targetRoom,
+    targetRoom: action.targetRoom,
+    stationIndex: instantPlace ? slot : null,
+    targetStationIndex: instantPlace ? null : slot,
+    queuedWhilePaused,
+    transitSec: instantPlace ? 0 : unit.transitDurationSec,
+  });
+  return null;
+}
+
+function handleRefreshCandidates({ next, data, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  const steps =
+    Array.isArray(data.candidates?.refreshFeeSchedule) && data.candidates.refreshFeeSchedule.length > 0
+      ? data.candidates.refreshFeeSchedule
+      : HR_REFRESH_FEE_STEPS;
+  const fee = next.hr.refreshFee ?? steps[0];
+  if (next.treasury.cash < fee) {
+    return reject('INSUFFICIENT_CASH', `Need $${fee.toLocaleString()} to refresh HR candidates`);
+  }
+  spendCash(next, 'hrFees', fee);
+  next.hr.refreshesThisQuarter = (next.hr.refreshesThisQuarter || 0) + 1;
+  next.hr.refreshFee = steps[Math.min(next.hr.refreshesThisQuarter, steps.length - 1)];
+  next.hr.candidates = [];
+  fillHrCandidates(next, data);
+  pushMemo(
+    next,
+    `Fresh stack of 3 résumés on the hiring desk (-$${Math.round(fee / 1000)}k).`,
+    'info',
+    { sender: 'HR Desk', senderKind: 'exec' }
+  );
+  events.push({
+    type: 'CANDIDATES_REFRESHED',
+    fee,
+    nextRefreshFee: next.hr.refreshFee,
+    refreshesThisQuarter: next.hr.refreshesThisQuarter,
+    count: next.hr.candidates.length,
+  });
+  return null;
+}
+
+function handleDeployAgent({ next, data, action, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  if (!DEPARTMENTS.includes(action.targetRoom)) {
+    return reject('INVALID_ROOM', `Invalid department: ${action.targetRoom}`);
+  }
+  const model = data.agentById.get(action.modelId);
+  if (!model) {
+    return reject('UNKNOWN_AGENT', `Unknown AI agent model: ${action.modelId}`);
+  }
+  const slot = findFirstFreeStation(next, action.targetRoom);
+  if (slot === -1) {
+    return reject('ROOM_FULL', `${action.targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
+  }
+  if (next.treasury.cash < model.setupCost) {
+    return reject('INSUFFICIENT_CASH', `Need $${model.setupCost.toLocaleString()} for ${model.shortName}`);
+  }
+
+  const existingSame = next.staff.filter((u) => u.kind === 'agent' && u.modelId === model.id).length;
+  if (!next.agentNameCounters || typeof next.agentNameCounters !== 'object') next.agentNameCounters = {};
+  // Monotonic per-model counter: decommissioning #1 then redeploying yields #3, never a duplicate #2
+  const agentSeq = Math.max(next.agentNameCounters[model.id] || 0, existingSame) + 1;
+  next.agentNameCounters[model.id] = agentSeq;
+  const agentName = `${model.shortName} #${agentSeq}`;
+  const transitSec = round2(2.0 / Math.max(0.5, model.sprintSpeed || 1.35));
+  const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
+  const queuedWhilePaused = !instantPlace && next.speed === 0;
+  const unit = makeStaffUnit(next, {
+    kind: 'agent',
+    originRoom: 'ai_lab',
+    targetRoom: action.targetRoom,
+    slot,
+    instantPlace,
+    queuedWhilePaused,
+    transitDurationSec: transitSec,
+    modelId: model.id,
+    name: agentName,
+    initials: 'AI',
+    title: model.name,
+    color: model.color || '#6366F1',
+    tier: model.tier || 1,
+    skill: model.baseSkill,
+    aiRiskPerMonth: model.aiRiskPerMonth,
+    driftMin: model.driftMin,
+    driftMax: model.driftMax,
+    monthlySalary: model.monthlyCompute,
+    monthlyCompute: model.monthlyCompute,
+  });
+
+  spendCash(next, 'agentCompute', model.setupCost);
+  next.staff.push(unit);
+  next.onboardingFlags.firstSpend = true;
+
+  pushMemo(
+    next,
+    `Online in ${ROOM_CHAT_LABEL[action.targetRoom] || action.targetRoom.toUpperCase()} (${unit.skill.toFixed(2)}× · -${model.aiRiskPerMonth} Sec/mo). Ready for tasks!`,
+    'info',
+    { sender: agentName, senderKind: 'agent' }
+  );
+  events.push({
+    type: 'AGENT_DEPLOYED',
+    agentId: unit.id,
+    modelId: model.id,
+    name: unit.name,
+    targetRoom: action.targetRoom,
+    setupCost: model.setupCost,
+  });
+  events.push({
+    type: instantPlace ? 'STAFF_ARRIVED' : 'STAFF_DISPATCHED',
+    staffId: unit.id,
+    kind: 'agent',
+    name: unit.name,
+    fromRoom: 'ai_lab',
+    room: action.targetRoom,
+    targetRoom: action.targetRoom,
+    stationIndex: instantPlace ? slot : null,
+    targetStationIndex: instantPlace ? null : slot,
+    queuedWhilePaused,
+    transitSec: instantPlace ? 0 : transitSec,
+  });
+  return null;
+}
+
+function handleDecommissionAgent({ next, action, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  const idx = next.staff.findIndex((u) => u.id === action.agentId && u.kind === 'agent');
+  if (idx === -1) {
+    return reject('AGENT_NOT_FOUND', `AI Agent not found: ${action.agentId}`);
+  }
+  const [removed] = next.staff.splice(idx, 1);
+  const terminationFee = roundMoney(removed.monthlyCompute || removed.monthlySalary || 0);
+  spendCash(next, 'agentCompute', terminationFee, { affectsActualProfit: true, botWindDown: true });
+  const feeNote =
+    terminationFee > 0 ? ` (-$${terminationFee.toLocaleString()} wind-down fee)` : '';
+  pushMemo(
+    next,
+    `Powered down ${removed.name}${feeNote}. Compute & Security drag cleared.`,
+    'info',
+    { sender: 'AI Lab', senderKind: 'exec' }
+  );
+  events.push({
+    type: 'AGENT_DECOMMISSIONED',
+    agentId: removed.id,
+    name: removed.name,
+    terminationFee,
+  });
+  return null;
+}
+
+function handleHireStaff({ next, data, action, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  if (!STAFF_ROLES.includes(action.role)) {
+    return reject('INVALID_ROLE', `Unknown role: ${action.role}`);
+  }
+  const arch = data.archetypeByRole.get(action.role);
+  if (!arch) {
+    return reject('INVALID_ROLE', `Missing archetype for role: ${action.role}`);
+  }
+  const targetRoom = DEPARTMENTS.includes(action.departmentId)
+    ? action.departmentId
+    : arch.homeRoom || 'dev';
+  const slot = findFirstFreeStation(next, targetRoom);
+  if (slot === -1) {
+    return reject('ROOM_FULL', `${targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
+  }
+  if (next.treasury.cash < arch.hireFee) {
+    return reject('INSUFFICIENT_CASH', `Need $${arch.hireFee.toLocaleString()} to hire ${arch.shortLabel}`);
+  }
+
+  const name = pickNextStaffName(next, data);
+  const skills =
+    arch.role === 'generalist'
+      ? { dev: 0.62, sec: 0.62, infra: 0.62, cx: 0.62 }
+      : { dev: 0.42, sec: 0.42, infra: 0.42, cx: 0.42, [arch.role]: 0.76 };
+  const portraitId = `portrait_${(next.nextStaffSeq % 6) + 1}`;
+  const queuedWhilePaused = next.phase === 'running' && next.speed === 0;
+  const staffMember = makeStaffUnit(next, {
+    kind: 'human',
+    originRoom: 'hr',
+    targetRoom,
+    slot,
+    instantPlace: !queuedWhilePaused,
+    queuedWhilePaused,
+    transitDurationSec: round2(2.0 / Math.max(0.5, arch.sprintSpeed || 1.0)),
+    name,
+    initials: name.slice(0, 2).toUpperCase(),
+    title: arch.label,
+    bio: arch.description || '',
+    portraitId,
+    avatarId: portraitId,
+    role: arch.role,
+    skills,
+    monthlySalary: arch.monthlySalary,
+  });
+
+  spendCash(next, 'hrFees', arch.hireFee);
+  next.staff.push(staffMember);
+  next.onboardingFlags.firstSpend = true;
+  syncHumanDeploySlots(next, getEffectiveRoomOutput);
+
+  pushMemo(
+    next,
+    `Hey team! Excited to jump into ${ROOM_CHAT_LABEL[targetRoom] || targetRoom.toUpperCase()}!`,
+    'good',
+    { sender: staffMember.name, senderKind: 'human' }
+  );
+  events.push({
+    type: 'STAFF_HIRED',
+    staffId: staffMember.id,
+    name: staffMember.name,
+    role: staffMember.role,
+    room: targetRoom,
+    hireFee: arch.hireFee,
+  });
+  return null;
+}
+
+function handleMoveStaff({ next, data, action, events, reject }) {
+  const over = guardNotOver(next, reject);
+  if (over) return over;
+  const res = dispatchStaffMove(next, action.staffId, action.targetRoom, data);
+  if (!res.ok) {
+    return reject(res.code, res.reason);
+  }
+  next.onboardingFlags.firstMove = true;
+  events.push(res.event);
+  events.push(...syncHumanDeploySlots(next, getEffectiveRoomOutput));
+  return null;
+}
+
+function handleOpenAlert({ next, action, events, reject }) {
+  const res = openAlert(next, action.alertId, action.resumeSpeed);
+  if (!res.ok) {
+    return reject(res.code, res.reason);
+  }
+  events.push(...res.events);
+  return null;
+}
+
+function handleChooseIncidentOption({ next, data, action, events, reject }) {
+  const res = chooseIncidentOption(next, data, action.optionId);
+  if (!res.ok) {
+    return reject(res.code, res.reason);
+  }
+  events.push(...res.events);
+  events.push(...checkImmediateDefeatConditions(next));
+  return null;
+}
+
+function handleDeployAndResume({ next, action, events, reject }) {
+  if (next.phase !== 'tactical_pause' && next.phase !== 'running') {
+    return reject('INVALID_PHASE', `Cannot deploy during ${next.phase}`);
+  }
+  const resumeSpeed = action.speed === 2 ? 2 : 1;
+  next.phase = 'running';
+  next.speed = resumeSpeed;
+  events.push({ type: 'SPEED_CHANGED', speed: resumeSpeed });
+  return null;
+}
+
+function handleSetSetting({ next, action, reject }) {
+  if (action.key === 'autoResumeIncidents') {
+    next.settings.autoResumeIncidents = Boolean(action.value);
+    return null;
+  }
+  return reject('INVALID_SETTING', `Unknown setting: ${action.key}`);
+}
+
+const ACTION_HANDLERS = {
+  START_GAME: handleStartGame,
+  START_QUARTER: handleStartQuarter,
+  COMPLETE_QUARTERLY_REVIEW: handleStartQuarter,
+  SET_SPEED: handleSetSpeed,
+  BUY_TECH: handleBuyTech,
+  BUY_CAPEX: handleBuyTech,
+  HIRE_CANDIDATE: handleHireCandidate,
+  REFRESH_CANDIDATES: handleRefreshCandidates,
+  DEPLOY_AGENT: handleDeployAgent,
+  DECOMMISSION_AGENT: handleDecommissionAgent,
+  HIRE_STAFF: handleHireStaff,
+  MOVE_STAFF: handleMoveStaff,
+  OPEN_ALERT: handleOpenAlert,
+  CHOOSE_INCIDENT_OPTION: handleChooseIncidentOption,
+  DEPLOY_AND_RESUME: handleDeployAndResume,
+  SET_SETTING: handleSetSetting,
+};
+
 /**
  * Apply an executive/player intent action.
  */
@@ -834,587 +1367,15 @@ export function dispatch(state, action) {
     return { state: fresh, events: [{ type: 'SPEED_CHANGED', speed: 0 }] };
   }
 
+  const handler = ACTION_HANDLERS[action.type];
+  if (!handler) {
+    return reject('UNKNOWN_ACTION', `Unknown action type: ${action.type}`);
+  }
+
   const next = cloneState(state);
   const events = [];
-
-  switch (action.type) {
-    case 'START_GAME': {
-      if (next.phase !== 'title') {
-        return reject('INVALID_PHASE', 'Game already started');
-      }
-      if (action.skipKickoff) {
-        next.phase = 'running';
-        next.speed = typeof action.speed === 'number' ? clamp(action.speed, 0, 2) : 1;
-        events.push({ type: 'GAME_STARTED', seed: next.seed, speed: next.speed });
-      } else {
-        next.phase = 'kickoff';
-        next.speed = 0;
-        next.reviewPickedRooms = [];
-        events.push({ type: 'KICKOFF_STARTED', seed: next.seed });
-      }
-      break;
-    }
-
-    case 'START_QUARTER':
-    case 'COMPLETE_QUARTERLY_REVIEW': {
-      if (next.phase !== 'kickoff' && next.phase !== 'quarterly_review') {
-        return reject('INVALID_PHASE', `Cannot start quarter during ${next.phase}`);
-      }
-      const resumeSpeed = action.speed === 2 ? 2 : 1;
-      const fromPhase = next.phase;
-      next.phase = 'running';
-      next.speed = resumeSpeed;
-      next.reviewPickedRooms = [];
-      pushMemo(
-        next,
-        fromPhase === 'kickoff'
-          ? 'Q1 is live! Keep rooms above 1.0× to grow scores and finish upgrades.'
-          : `Q${next.quarter} is underway! Great board meeting — back to desks!`,
-        'info',
-        { sender: 'CEO', senderKind: 'exec' }
-      );
-      events.push({
-        type: 'QUARTER_STARTED',
-        quarter: next.quarter,
-        fromPhase,
-        speed: resumeSpeed,
-      });
-      events.push({ type: 'SPEED_CHANGED', speed: resumeSpeed });
-      break;
-    }
-
-    case 'SET_SPEED': {
-      const targetSpeed = action.speed === 0 || action.speed === 1 || action.speed === 2 ? action.speed : null;
-      if (targetSpeed === null) {
-        return reject('INVALID_SPEED', 'Speed must be 0, 1, or 2');
-      }
-      if (
-        next.phase === 'incident_call' ||
-        next.phase === 'quarterly_review' ||
-        next.phase === 'kickoff' ||
-        next.phase === 'victory' ||
-        next.phase === 'defeat' ||
-        next.phase === 'title'
-      ) {
-        return reject('PHASE_LOCKED', `Cannot change speed during ${next.phase}`);
-      }
-      if (next.phase !== 'running') {
-        return reject('INVALID_PHASE', `Cannot change speed during ${next.phase}`);
-      }
-      next.speed = targetSpeed;
-      events.push({ type: 'SPEED_CHANGED', speed: targetSpeed });
-      break;
-    }
-
-    case 'BUY_TECH':
-    case 'BUY_CAPEX': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      if (next.phase !== 'kickoff' && next.phase !== 'quarterly_review') {
-        return reject('REVIEW_ONLY', 'Upgrades can only be chosen during Kickoff or Quarterly Reviews');
-      }
-      const nodeId = action.nodeId ?? action.upgradeId;
-      const up = data.capexById.get(nodeId);
-      if (!up) {
-        return reject('UNKNOWN_UPGRADE', `Unknown tech node: ${nodeId}`);
-      }
-      if (hasOwnedUpgrade(next, up.id)) {
-        return reject('ALREADY_OWNED', `${up.shortName} is already completed`);
-      }
-      if (isDeployingUpgrade(next, up.id)) {
-        return reject('ALREADY_DEPLOYING', `${up.shortName} is already building`);
-      }
-      const dept = next.departments[up.department];
-      if ((dept.deployments || []).length > 0) {
-        return reject('UPGRADE_IN_PROGRESS', `${up.department.toUpperCase()} already has an upgrade building`);
-      }
-      const missingPrereqs = (up.requires || []).filter((reqId) => !hasOwnedUpgrade(next, reqId));
-      if (missingPrereqs.length > 0) {
-        return reject('MISSING_PREREQ', `Complete prerequisite tech first: ${missingPrereqs.join(', ')}`);
-      }
-      if (next.treasury.cash < up.capexCost) {
-        return reject('INSUFFICIENT_CASH', `Need $${up.capexCost.toLocaleString()} for ${up.shortName}`);
-      }
-
-      next.treasury.cash -= up.capexCost;
-      next.treasury.cumulativeSpend.capex += up.capexCost;
-      if (next.treasury.quarterSpend) {
-        next.treasury.quarterSpend.capex += up.capexCost;
-      }
-      const totalSec = Math.max(10, Number(up.deploySeconds || UPGRADE_QUARTER_WORK));
-      const buildSpeed = computeHumanBuildSpeed(next, up.department, getEffectiveRoomOutput);
-
-      dept.deployments.push({
-        nodeId: up.id,
-        name: up.name,
-        shortName: up.shortName,
-        progressSec: 0,
-        totalSec,
-        currentSpeed: buildSpeed,
-        status: buildSpeed > 0 ? 'deploying' : 'paused',
-        pausedReason: buildSpeed > 0 ? null : 'needs_human',
-      });
-      if (!next.reviewPickedRooms.includes(up.department)) {
-        next.reviewPickedRooms.push(up.department);
-      }
-
-      const slotEvents = syncHumanDeploySlots(next, getEffectiveRoomOutput);
-      const depEntry = dept.deployments[0];
-      next.onboardingFlags.firstSpend = true;
-
-      if (depEntry.status === 'paused') {
-        pushMemo(
-          next,
-          `Queued ${up.shortName} in ${ROOM_CHAT_LABEL[up.department] || up.department.toUpperCase()} — send a Human over to start building!`,
-          'warn',
-          { sender: 'Ops', senderKind: 'exec' }
-        );
-        events.push({
-          type: 'TECH_PAUSED',
-          departmentId: up.department,
-          nodeId: up.id,
-          shortName: up.shortName,
-          reason: 'needs_human',
-        });
-      } else {
-        const speaker = pickRoomSpeaker(next, up.department);
-        pushMemo(
-          next,
-          `Kicking off ${up.shortName} in ${ROOM_CHAT_LABEL[up.department] || up.department.toUpperCase()} (${buildSpeed.toFixed(1)}× speed)!`,
-          'info',
-          { sender: speaker.name, senderKind: speaker.kind }
-        );
-      }
-
-      events.push({
-        type: 'TECH_QUEUED',
-        nodeId: up.id,
-        departmentId: up.department,
-        cost: up.capexCost,
-        totalSec,
-        currentSpeed: buildSpeed,
-        status: depEntry.status,
-        pausedReason: depEntry.pausedReason,
-        name: up.name,
-      });
-      events.push(...slotEvents);
-      break;
-    }
-
-    case 'HIRE_CANDIDATE': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      if (!DEPARTMENTS.includes(action.targetRoom)) {
-        return reject('INVALID_ROOM', `Invalid department: ${action.targetRoom}`);
-      }
-      const idx = next.hr.candidates.findIndex((c) => c.id === action.candidateId);
-      if (idx === -1) {
-        return reject('CANDIDATE_NOT_FOUND', `Candidate not found: ${action.candidateId}`);
-      }
-      const cand = next.hr.candidates[idx];
-      const slot = findFirstFreeStation(next, action.targetRoom);
-      if (slot === -1) {
-        return reject('ROOM_FULL', `${action.targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
-      }
-      if (next.treasury.cash < cand.hireFee) {
-        return reject('INSUFFICIENT_CASH', `Need $${cand.hireFee.toLocaleString()} to hire ${cand.name}`);
-      }
-
-      const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
-      const queuedWhilePaused = !instantPlace && next.speed === 0;
-      const unit = {
-        id: `st_${next.nextStaffSeq}`,
-        kind: 'human',
-        name: cand.name,
-        initials: cand.initials,
-        title: cand.title,
-        bio: cand.bio,
-        portraitId: cand.portraitId,
-        avatarId: cand.avatarId || cand.portraitId,
-        role: cand.primaryRole,
-        room: instantPlace ? action.targetRoom : 'hr',
-        stationIndex: instantPlace ? slot : null,
-        originRoom: instantPlace ? null : 'hr',
-        originStationIndex: null,
-        targetRoom: instantPlace ? null : action.targetRoom,
-        targetStationIndex: instantPlace ? null : slot,
-        transitProgress: 0,
-        transitDurationSec: getTransitDuration({ kind: 'human', role: cand.primaryRole }, data),
-        queuedWhilePaused,
-        departedFromDoor: queuedWhilePaused,
-        skills: { ...cand.skills },
-        initialSkills: { ...cand.skills },
-        burnout: 0,
-        monthlySalary: cand.monthlySalary,
-        hiredMonth: next.month,
-      };
-
-      next.nextStaffSeq += 1;
-      next.treasury.cash -= cand.hireFee;
-      next.treasury.cumulativeSpend.hrFees += cand.hireFee;
-      if (next.treasury.quarterSpend) {
-        next.treasury.quarterSpend.hrFees += cand.hireFee;
-      }
-      next.staff.push(unit);
-      next.onboardingFlags.firstSpend = true;
-
-      next.hr.candidates.splice(idx, 1, generateCandidate(next, data));
-      fillHrCandidates(next, data);
-      syncHumanDeploySlots(next, getEffectiveRoomOutput);
-
-      pushMemo(
-        next,
-        `Hey team! Excited to jump into ${ROOM_CHAT_LABEL[action.targetRoom] || action.targetRoom.toUpperCase()}!`,
-        'good',
-        { sender: unit.name, senderKind: 'human' }
-      );
-      events.push({
-        type: 'CANDIDATE_HIRED',
-        staffId: unit.id,
-        candidateId: cand.id,
-        name: unit.name,
-        targetRoom: action.targetRoom,
-        hireFee: cand.hireFee,
-      });
-      events.push({
-        type: 'STAFF_HIRED',
-        staffId: unit.id,
-        name: unit.name,
-        role: unit.role,
-        room: action.targetRoom,
-        hireFee: cand.hireFee,
-      });
-      events.push({
-        type: instantPlace ? 'STAFF_ARRIVED' : 'STAFF_DISPATCHED',
-        staffId: unit.id,
-        kind: 'human',
-        name: unit.name,
-        fromRoom: 'hr',
-        room: action.targetRoom,
-        targetRoom: action.targetRoom,
-        stationIndex: instantPlace ? slot : null,
-        targetStationIndex: instantPlace ? null : slot,
-        queuedWhilePaused,
-        transitSec: instantPlace ? 0 : unit.transitDurationSec,
-      });
-      break;
-    }
-
-    case 'REFRESH_CANDIDATES': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      const steps =
-        Array.isArray(data.candidates?.refreshFeeSchedule) && data.candidates.refreshFeeSchedule.length > 0
-          ? data.candidates.refreshFeeSchedule
-          : HR_REFRESH_FEE_STEPS;
-      const fee = next.hr.refreshFee ?? steps[0];
-      if (next.treasury.cash < fee) {
-        return reject('INSUFFICIENT_CASH', `Need $${fee.toLocaleString()} to refresh HR candidates`);
-      }
-      next.treasury.cash -= fee;
-      next.treasury.cumulativeSpend.hrFees += fee;
-      if (next.treasury.quarterSpend) {
-        next.treasury.quarterSpend.hrFees += fee;
-      }
-      next.hr.refreshesThisQuarter = (next.hr.refreshesThisQuarter || 0) + 1;
-      next.hr.refreshFee = steps[Math.min(next.hr.refreshesThisQuarter, steps.length - 1)];
-      next.hr.candidates = [];
-      fillHrCandidates(next, data);
-      pushMemo(
-        next,
-        `Fresh stack of 3 résumés on the hiring desk (-$${Math.round(fee / 1000)}k).`,
-        'info',
-        { sender: 'HR Desk', senderKind: 'exec' }
-      );
-      events.push({
-        type: 'CANDIDATES_REFRESHED',
-        fee,
-        nextRefreshFee: next.hr.refreshFee,
-        refreshesThisQuarter: next.hr.refreshesThisQuarter,
-        count: next.hr.candidates.length,
-      });
-      break;
-    }
-
-    case 'DEPLOY_AGENT': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      if (!DEPARTMENTS.includes(action.targetRoom)) {
-        return reject('INVALID_ROOM', `Invalid department: ${action.targetRoom}`);
-      }
-      const model = data.agentById.get(action.modelId);
-      if (!model) {
-        return reject('UNKNOWN_AGENT', `Unknown AI agent model: ${action.modelId}`);
-      }
-      const slot = findFirstFreeStation(next, action.targetRoom);
-      if (slot === -1) {
-        return reject('ROOM_FULL', `${action.targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
-      }
-      if (next.treasury.cash < model.setupCost) {
-        return reject('INSUFFICIENT_CASH', `Need $${model.setupCost.toLocaleString()} for ${model.shortName}`);
-      }
-
-      const existingSame = next.staff.filter((u) => u.kind === 'agent' && u.modelId === model.id).length;
-      if (!next.agentNameCounters || typeof next.agentNameCounters !== 'object') next.agentNameCounters = {};
-      // Monotonic per-model counter: decommissioning #1 then redeploying yields #3, never a duplicate #2
-      const agentSeq = Math.max(next.agentNameCounters[model.id] || 0, existingSame) + 1;
-      next.agentNameCounters[model.id] = agentSeq;
-      const agentName = `${model.shortName} #${agentSeq}`;
-      const transitSec = round2(2.0 / Math.max(0.5, model.sprintSpeed || 1.35));
-      const instantPlace = next.phase === 'kickoff' || next.phase === 'quarterly_review';
-      const queuedWhilePaused = !instantPlace && next.speed === 0;
-      const unit = {
-        id: `ag_${next.nextStaffSeq}`,
-        kind: 'agent',
-        modelId: model.id,
-        name: agentName,
-        initials: 'AI',
-        title: model.name,
-        color: model.color || '#6366F1',
-        tier: model.tier || 1,
-        room: instantPlace ? action.targetRoom : 'ai_lab',
-        stationIndex: instantPlace ? slot : null,
-        originRoom: instantPlace ? null : 'ai_lab',
-        originStationIndex: null,
-        targetRoom: instantPlace ? null : action.targetRoom,
-        targetStationIndex: instantPlace ? null : slot,
-        transitProgress: 0,
-        transitDurationSec: transitSec,
-        queuedWhilePaused,
-        departedFromDoor: queuedWhilePaused,
-        skill: round2(model.baseSkill),
-        aiRiskPerMonth: model.aiRiskPerMonth,
-        driftMin: model.driftMin,
-        driftMax: model.driftMax,
-        lastDriftDelta: 0,
-        burnout: 0,
-        monthlySalary: model.monthlyCompute,
-        monthlyCompute: model.monthlyCompute,
-        hiredMonth: next.month,
-      };
-
-      next.nextStaffSeq += 1;
-      next.treasury.cash -= model.setupCost;
-      next.treasury.cumulativeSpend.agentCompute += model.setupCost;
-      if (next.treasury.quarterSpend) {
-        next.treasury.quarterSpend.agentCompute += model.setupCost;
-      }
-      next.staff.push(unit);
-      next.onboardingFlags.firstSpend = true;
-
-      pushMemo(
-        next,
-        `Online in ${ROOM_CHAT_LABEL[action.targetRoom] || action.targetRoom.toUpperCase()} (${unit.skill.toFixed(2)}× · -${model.aiRiskPerMonth} Sec/mo). Ready for tasks!`,
-        'info',
-        { sender: agentName, senderKind: 'agent' }
-      );
-      events.push({
-        type: 'AGENT_DEPLOYED',
-        agentId: unit.id,
-        modelId: model.id,
-        name: unit.name,
-        targetRoom: action.targetRoom,
-        setupCost: model.setupCost,
-      });
-      events.push({
-        type: instantPlace ? 'STAFF_ARRIVED' : 'STAFF_DISPATCHED',
-        staffId: unit.id,
-        kind: 'agent',
-        name: unit.name,
-        fromRoom: 'ai_lab',
-        room: action.targetRoom,
-        targetRoom: action.targetRoom,
-        stationIndex: instantPlace ? slot : null,
-        targetStationIndex: instantPlace ? null : slot,
-        queuedWhilePaused,
-        transitSec: instantPlace ? 0 : transitSec,
-      });
-      break;
-    }
-
-    case 'DECOMMISSION_AGENT': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      const idx = next.staff.findIndex((u) => u.id === action.agentId && u.kind === 'agent');
-      if (idx === -1) {
-        return reject('AGENT_NOT_FOUND', `AI Agent not found: ${action.agentId}`);
-      }
-      const [removed] = next.staff.splice(idx, 1);
-      const terminationFee = roundMoney(removed.monthlyCompute || removed.monthlySalary || 0);
-      if (terminationFee > 0) {
-        next.treasury.cash -= terminationFee;
-        next.treasury.monthActualProfit -= terminationFee;
-        next.treasury.monthBotWindDownFees = (next.treasury.monthBotWindDownFees || 0) + terminationFee;
-        next.treasury.cumulativeSpend.agentCompute =
-          (next.treasury.cumulativeSpend.agentCompute || 0) + terminationFee;
-        if (next.treasury.quarterSpend) {
-          next.treasury.quarterSpend.agentCompute =
-            (next.treasury.quarterSpend.agentCompute || 0) + terminationFee;
-        }
-      }
-      const feeNote =
-        terminationFee > 0 ? ` (-$${terminationFee.toLocaleString()} wind-down fee)` : '';
-      pushMemo(
-        next,
-        `Powered down ${removed.name}${feeNote}. Compute & Security drag cleared.`,
-        'info',
-        { sender: 'AI Lab', senderKind: 'exec' }
-      );
-      events.push({
-        type: 'AGENT_DECOMMISSIONED',
-        agentId: removed.id,
-        name: removed.name,
-        terminationFee,
-      });
-      break;
-    }
-
-    case 'HIRE_STAFF': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      if (!STAFF_ROLES.includes(action.role)) {
-        return reject('INVALID_ROLE', `Unknown role: ${action.role}`);
-      }
-      const arch = data.archetypeByRole.get(action.role);
-      if (!arch) {
-        return reject('INVALID_ROLE', `Missing archetype for role: ${action.role}`);
-      }
-      const targetRoom = DEPARTMENTS.includes(action.departmentId)
-        ? action.departmentId
-        : arch.homeRoom || 'dev';
-      const slot = findFirstFreeStation(next, targetRoom);
-      if (slot === -1) {
-        return reject('ROOM_FULL', `${targetRoom.toUpperCase()} is full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)`);
-      }
-      if (next.treasury.cash < arch.hireFee) {
-        return reject('INSUFFICIENT_CASH', `Need $${arch.hireFee.toLocaleString()} to hire ${arch.shortLabel}`);
-      }
-
-      const name = pickNextStaffName(next, data);
-      const skills =
-        arch.role === 'generalist'
-          ? { dev: 0.62, sec: 0.62, infra: 0.62, cx: 0.62 }
-          : { dev: 0.42, sec: 0.42, infra: 0.42, cx: 0.42, [arch.role]: 0.76 };
-
-      const portraitId = `portrait_${(next.nextStaffSeq % 6) + 1}`;
-      const queuedWhilePaused = next.phase === 'running' && next.speed === 0;
-      const staffMember = {
-        id: `st_${next.nextStaffSeq}`,
-        kind: 'human',
-        name,
-        initials: name.slice(0, 2).toUpperCase(),
-        title: arch.label,
-        bio: arch.description || '',
-        portraitId,
-        avatarId: portraitId,
-        role: arch.role,
-        room: queuedWhilePaused ? 'hr' : targetRoom,
-        stationIndex: queuedWhilePaused ? null : slot,
-        originRoom: queuedWhilePaused ? 'hr' : null,
-        originStationIndex: null,
-        targetRoom: queuedWhilePaused ? targetRoom : null,
-        targetStationIndex: queuedWhilePaused ? slot : null,
-        transitProgress: 0,
-        transitDurationSec: round2(2.0 / Math.max(0.5, arch.sprintSpeed || 1.0)),
-        queuedWhilePaused,
-        departedFromDoor: queuedWhilePaused,
-        skills,
-        initialSkills: { ...skills },
-        burnout: 0,
-        monthlySalary: arch.monthlySalary,
-        hiredMonth: next.month,
-      };
-
-      next.nextStaffSeq += 1;
-      next.treasury.cash -= arch.hireFee;
-      next.treasury.cumulativeSpend.hrFees += arch.hireFee;
-      if (next.treasury.quarterSpend) {
-        next.treasury.quarterSpend.hrFees += arch.hireFee;
-      }
-      next.staff.push(staffMember);
-      next.onboardingFlags.firstSpend = true;
-      syncHumanDeploySlots(next, getEffectiveRoomOutput);
-
-      pushMemo(
-        next,
-        `Hey team! Excited to jump into ${ROOM_CHAT_LABEL[targetRoom] || targetRoom.toUpperCase()}!`,
-        'good',
-        { sender: staffMember.name, senderKind: 'human' }
-      );
-
-      events.push({
-        type: 'STAFF_HIRED',
-        staffId: staffMember.id,
-        name: staffMember.name,
-        role: staffMember.role,
-        room: targetRoom,
-        hireFee: arch.hireFee,
-      });
-      break;
-    }
-
-    case 'MOVE_STAFF': {
-      if (next.phase === 'victory' || next.phase === 'defeat') {
-        return reject('GAME_OVER', 'Game has ended');
-      }
-      const res = dispatchStaffMove(next, action.staffId, action.targetRoom, data);
-      if (!res.ok) {
-        return reject(res.code, res.reason);
-      }
-      next.onboardingFlags.firstMove = true;
-      events.push(res.event);
-      events.push(...syncHumanDeploySlots(next, getEffectiveRoomOutput));
-      break;
-    }
-
-    case 'OPEN_ALERT': {
-      const res = openAlert(next, action.alertId, action.resumeSpeed);
-      if (!res.ok) {
-        return reject(res.code, res.reason);
-      }
-      events.push(...res.events);
-      break;
-    }
-
-    case 'CHOOSE_INCIDENT_OPTION': {
-      const res = chooseIncidentOption(next, data, action.optionId);
-      if (!res.ok) {
-        return reject(res.code, res.reason);
-      }
-      events.push(...res.events);
-      events.push(...checkImmediateDefeatConditions(next));
-      break;
-    }
-
-    case 'DEPLOY_AND_RESUME': {
-      if (next.phase !== 'tactical_pause' && next.phase !== 'running') {
-        return reject('INVALID_PHASE', `Cannot deploy during ${next.phase}`);
-      }
-      const resumeSpeed = action.speed === 2 ? 2 : 1;
-      next.phase = 'running';
-      next.speed = resumeSpeed;
-      events.push({ type: 'SPEED_CHANGED', speed: resumeSpeed });
-      break;
-    }
-
-    case 'SET_SETTING': {
-      if (action.key === 'autoResumeIncidents') {
-        next.settings.autoResumeIncidents = Boolean(action.value);
-      } else {
-        return reject('INVALID_SETTING', `Unknown setting: ${action.key}`);
-      }
-      break;
-    }
-
-    default:
-      return reject('UNKNOWN_ACTION', `Unknown action type: ${action.type}`);
-  }
+  const rejected = handler({ next, data, action, events, reject });
+  if (rejected) return rejected;
 
   syncHumanDeploySlots(next, getEffectiveRoomOutput);
   refreshTreasurySnapshot(next, data, getEffectiveRoomOutput);

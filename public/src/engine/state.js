@@ -1147,3 +1147,114 @@ export function isDeployingUpgrade(state, upgradeId) {
   }
   return false;
 }
+
+/**
+ * Unified treasury cash & spend ledger helper.
+ * Deducts cash and records spend in cumulativeSpend and quarterSpend (plus optional actualProfit/botWindDown).
+ */
+export function spendCash(
+  state,
+  category,
+  amount,
+  { affectsActualProfit = false, botWindDown = false } = {}
+) {
+  if (!amount || amount <= 0) return;
+  state.treasury.cash -= amount;
+  if (affectsActualProfit) {
+    state.treasury.monthActualProfit -= amount;
+  }
+  if (botWindDown) {
+    state.treasury.monthBotWindDownFees = (state.treasury.monthBotWindDownFees || 0) + amount;
+  }
+  if (category) {
+    state.treasury.cumulativeSpend[category] = (state.treasury.cumulativeSpend[category] || 0) + amount;
+    if (state.treasury.quarterSpend) {
+      state.treasury.quarterSpend[category] = (state.treasury.quarterSpend[category] || 0) + amount;
+    }
+  }
+}
+
+/**
+ * Build a canonical human or AI agent staff unit and advance state.nextStaffSeq.
+ */
+export function makeStaffUnit(
+  state,
+  {
+    kind = 'human',
+    originRoom = 'hr',
+    targetRoom,
+    slot,
+    instantPlace = false,
+    queuedWhilePaused = false,
+    transitDurationSec = STANDARD_TRANSIT_SEC,
+    name,
+    initials,
+    title,
+    monthlySalary,
+    // Human-specific fields
+    bio = '',
+    portraitId = null,
+    avatarId = null,
+    role = 'generalist',
+    skills = null,
+    // Agent-specific fields
+    modelId = null,
+    color = '#6366F1',
+    tier = 1,
+    skill = 1.0,
+    aiRiskPerMonth = 0,
+    driftMin = 0,
+    driftMax = 0,
+    monthlyCompute = 0,
+  }
+) {
+  const idPrefix = kind === 'agent' ? 'ag' : 'st';
+  const id = `${idPrefix}_${state.nextStaffSeq}`;
+  state.nextStaffSeq += 1;
+
+  const base = {
+    id,
+    kind,
+    name,
+    initials,
+    title,
+    room: instantPlace ? targetRoom : originRoom,
+    stationIndex: instantPlace ? slot : null,
+    originRoom: instantPlace ? null : originRoom,
+    originStationIndex: null,
+    targetRoom: instantPlace ? null : targetRoom,
+    targetStationIndex: instantPlace ? null : slot,
+    transitProgress: 0,
+    transitDurationSec,
+    queuedWhilePaused,
+    departedFromDoor: queuedWhilePaused,
+    burnout: 0,
+    monthlySalary,
+    hiredMonth: state.month,
+  };
+
+  if (kind === 'agent') {
+    return {
+      ...base,
+      modelId,
+      color,
+      tier,
+      skill: round2(skill),
+      aiRiskPerMonth,
+      driftMin,
+      driftMax,
+      lastDriftDelta: 0,
+      monthlyCompute,
+    };
+  }
+
+  return {
+    ...base,
+    bio,
+    portraitId,
+    avatarId: avatarId || portraitId,
+    role,
+    skills: { ...(skills || {}) },
+    initialSkills: { ...(skills || {}) },
+  };
+}

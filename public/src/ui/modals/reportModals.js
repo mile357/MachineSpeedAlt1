@@ -1,0 +1,440 @@
+/**
+ * Board & Leaderboard Modals: Quarterly Status Slide, Year-End Report Card, High Scores (modals/reportModals.js)
+ */
+
+import { MISSED_QUARTER_HEALTH_PENALTY } from '../../engine/state.js';
+import {
+  svgEl,
+  makeEl,
+  formatMoney,
+  VITAL_DEFS
+} from '../shared.js';
+import {
+  makeModalHeader,
+  makeStatBox,
+  formatDefeatReason
+} from './modalShared.js';
+
+export function renderQuarterlyStatusModal({ overlayEl, state, callbacks }) {
+  const card = document.createElement('div');
+  card.className = 'overlay-card is-wide is-status-slide';
+  const lastQ = state.quarterlyResults?.[state.quarterlyResults.length - 1];
+  const qNum = lastQ?.quarter ?? Math.max(1, state.quarter - 1);
+  const missed = Boolean(lastQ?.missed);
+
+  const totalMissed = state.missedQuartersTotal || (missed ? 1 : 0);
+  const singlePen = MISSED_QUARTER_HEALTH_PENALTY.toFixed(2);
+  const totalPen = (totalMissed * MISSED_QUARTER_HEALTH_PENALTY).toFixed(2);
+  const missedHeadline = totalMissed > 1
+    ? `Q${qNum} Missed Target (${totalMissed} missed · -${totalPen}× Health)`
+    : `Q${qNum} Missed Target (-${singlePen}× FY26 Health)`;
+
+  card.appendChild(makeModalHeader(
+    `${missed ? '▲' : '●'} Conference Room · Q${qNum} Board Status Report`,
+    missed ? 'is-amber' : 'is-emerald',
+    missed ? missedHeadline : `Q${qNum} Profit Target Met!`,
+    false
+  ));
+
+  const kpiStrip = document.createElement('div');
+  kpiStrip.className = 'status-hero-row tabular';
+  const actualP = lastQ?.actualProfit ?? 0;
+  const targetP = lastQ?.targetProfit ?? 0;
+  const diffP = actualP - targetP;
+  const ms = lastQ?.monthlySnapshot || state.treasury;
+
+  kpiStrip.append(
+    makeStatBox(`Q${qNum} Profit vs Target`, formatMoney(actualP, { signed: true }),
+      `Target ${formatMoney(targetP)} (${formatMoney(diffP, { signed: true })})`, missed ? 'is-warn' : 'is-good'),
+    makeStatBox('Cash on Hand', formatMoney(state.treasury.cash),
+      `Monthly Run-Rate: ${formatMoney(ms.netMonthlyCashFlow, { signed: true })}/mo`, state.treasury.cash < 100000 ? 'is-warn' : 'is-good'),
+    makeStatBox('FY26 Progress', `Q${qNum} / 4 Complete`,
+      `Up Next: Q${state.quarter} Upgrade Selection`, 'is-neutral')
+  );
+  card.appendChild(kpiStrip);
+
+  const midGrid = document.createElement('div');
+  midGrid.className = 'report-grid';
+
+  midGrid.append(
+    buildKpiTrendPanel(state, lastQ, qNum),
+    buildQuarterBudgetPanel(lastQ, qNum)
+  );
+  card.appendChild(midGrid);
+
+  const actions = document.createElement('div');
+  actions.className = 'report-actions';
+  actions.appendChild(makeEl('span', 'option-effects', `Next: Click rooms to pick Q${state.quarter} upgrades, then press ▶ 1x / 2x to start.`));
+  const nextBtn = document.createElement('button');
+  nextBtn.type = 'button';
+  nextBtn.className = 'cta-primary';
+  nextBtn.setAttribute('data-testid', 'btn-quarterly-plan');
+  nextBtn.textContent = `Pick Q${state.quarter} Upgrades →`;
+  nextBtn.addEventListener('click', () => callbacks.onCloseQuarterlySlide());
+  actions.appendChild(nextBtn);
+  card.appendChild(actions);
+
+  overlayEl.appendChild(card);
+}
+
+function buildKpiTrendPanel(state, lastQ, qNum) {
+  const chartPanel = document.createElement('div');
+  chartPanel.className = 'report-panel';
+  chartPanel.setAttribute('data-testid', 'quarterly-kpi-chart');
+  chartPanel.appendChild(makeEl('div', 'report-stat-label', 'Room Scores Over Time'));
+
+  const kpis = lastQ?.kpis || state.kpis;
+  const history = Array.isArray(state.kpiHistory) && state.kpiHistory.length >= 2
+    ? state.kpiHistory
+    : [{ month: 0, ...kpis }, { month: qNum * 3, ...kpis }];
+
+  const trendSeries = VITAL_DEFS.map((v) => ({ key: v.key, label: v.label, cls: v.room }));
+
+  const latestSnap = history[history.length - 1] || kpis;
+  const legend = document.createElement('div');
+  legend.className = 'kpi-trend-legend tabular';
+  for (const s of trendSeries) {
+    const item = document.createElement('span');
+    item.className = 'kpi-legend-item';
+    item.append(
+      makeEl('span', `kpi-legend-dot is-${s.cls}`, ''),
+      makeEl('span', 'kpi-legend-label', s.label),
+      makeEl('span', 'kpi-legend-val', `${Math.round(latestSnap?.[s.key] ?? kpis?.[s.key] ?? 0)}%`)
+    );
+    legend.appendChild(item);
+  }
+  chartPanel.appendChild(legend);
+
+  const svgW = 320;
+  const svgH = 124;
+  const padL = 26;
+  const padR = 12;
+  const padT = 10;
+  const padB = 20;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+  const minM = Number(history[0]?.month ?? 0);
+  const maxM = Math.max(minM + 1, Number(history[history.length - 1]?.month ?? qNum * 3));
+  const xFor = (m) => padL + ((m - minM) / (maxM - minM)) * plotW;
+  const yFor = (v) => padT + (1 - Math.max(0, Math.min(100, Number(v ?? 0))) / 100) * plotH;
+
+  const svg = svgEl('svg', {
+    class: 'kpi-trend-svg',
+    viewBox: `0 0 ${svgW} ${svgH}`,
+    role: 'img',
+    'aria-label': 'Room scores trend over time'
+  });
+
+  for (const yVal of [0, 50, 100]) {
+    const y = yFor(yVal).toFixed(1);
+    svgEl('line', { class: yVal === 0 ? 'kpi-axis-line' : 'kpi-grid-line', x1: padL, y1: y, x2: svgW - padR, y2: y }, svg);
+    const yLbl = svgEl('text', { class: 'kpi-axis-label', x: padL - 5, y: (Number(y) + 3).toFixed(1), 'text-anchor': 'end' }, svg);
+    yLbl.textContent = String(yVal);
+  }
+
+  const tickMonths = [];
+  for (const pt of history) {
+    const m = Number(pt.month ?? 0);
+    if (maxM <= 3 || m === 0 || m === maxM || m % 3 === 0) {
+      if (!tickMonths.includes(m)) tickMonths.push(m);
+    }
+  }
+  for (const m of tickMonths) {
+    const x = xFor(m).toFixed(1);
+    if (m > 0 && m % 3 === 0) {
+      svgEl('line', { class: 'kpi-q-divider', x1: x, y1: padT, x2: x, y2: padT + plotH }, svg);
+    }
+    const xLbl = svgEl('text', {
+      class: 'kpi-axis-label',
+      x,
+      y: svgH - 5,
+      'text-anchor': m === minM ? 'start' : (m === maxM ? 'end' : 'middle')
+    }, svg);
+    xLbl.textContent = m === 0 ? 'Start' : `M${m}`;
+  }
+
+  for (const s of trendSeries) {
+    const pts = history.map((pt) => `${xFor(Number(pt.month ?? 0)).toFixed(1)},${yFor(pt[s.key]).toFixed(1)}`);
+    svgEl('polyline', {
+      class: `kpi-trend-line kpi-line-${s.cls}`,
+      points: pts.join(' '),
+      fill: 'none',
+      'stroke-width': '2.2',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round'
+    }, svg);
+    const lastPt = history[history.length - 1];
+    svgEl('circle', {
+      class: `kpi-trend-dot kpi-dot-${s.cls}`,
+      cx: xFor(Number(lastPt.month ?? maxM)).toFixed(1),
+      cy: yFor(lastPt[s.key]).toFixed(1),
+      r: '3.2'
+    }, svg);
+  }
+  chartPanel.appendChild(svg);
+  return chartPanel;
+}
+
+function buildQuarterBudgetPanel(lastQ, qNum) {
+  const sp = lastQ?.spend || {};
+  const revAmt = sp.revenue || 0;
+  const peopleAmt = (sp.payroll || 0) + (sp.hrFees || 0);
+  const techAmt = (sp.capex || 0) + (sp.capexUpkeep || 0);
+  const botAmt = sp.agentCompute || 0;
+  const lossAmt = sp.incidentLoss || 0;
+  const maxBudget = Math.max(80000, revAmt, peopleAmt, techAmt, botAmt, lossAmt);
+
+  const budgetPanel = document.createElement('div');
+  budgetPanel.className = 'report-panel';
+  budgetPanel.appendChild(makeEl('div', 'report-stat-label', `Q${qNum} Budget Breakdown`));
+  const budgetGrid = document.createElement('div');
+  budgetGrid.className = 'budget-grid-compact';
+
+  for (const [label, amt, cls] of [
+    [`Q${qNum} Revenue`, revAmt, 'spend-payroll'],
+    ['People & HR', peopleAmt, 'spend-capex'],
+    ['Tech / CapEx', techAmt, 'spend-compute'],
+    ['AI Bots', botAmt, 'spend-bots'],
+    ['Incident Loss', lossAmt, 'spend-loss']
+  ]) {
+    const r = document.createElement('div');
+    r.className = 'spend-row tabular';
+    const bSvg = svgEl('svg', { class: 'spend-svg', viewBox: '0 0 140 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    svgEl('rect', { class: 'spend-bg', x: 0, y: 0, width: 140, height: 9, rx: 4.5 }, bSvg);
+    svgEl('rect', { class: cls, x: 0, y: 0, width: ((amt / maxBudget) * 140).toFixed(1), height: 9, rx: 4.5 }, bSvg);
+    r.append(makeEl('span', '', label), bSvg, makeEl('span', '', formatMoney(amt)));
+    budgetGrid.appendChild(r);
+  }
+  budgetPanel.appendChild(budgetGrid);
+
+  if (lastQ?.driftEvents && lastQ.driftEvents.length > 0) {
+    const driftWrap = document.createElement('div');
+    driftWrap.className = 'drift-recap-row tabular';
+    for (const d of lastQ.driftEvents) {
+      driftWrap.appendChild(makeEl(
+        'span',
+        `delta-chip ${d.delta >= 0 ? 'is-good' : 'is-warn'}`,
+        `🤖 ${d.agentName}: ${d.delta >= 0 ? '+' : ''}${d.delta.toFixed(2)}× → ${d.newSkill.toFixed(2)}×`
+      ));
+    }
+    budgetPanel.appendChild(driftWrap);
+  }
+
+  return budgetPanel;
+}
+
+export function renderReportCardModal({ overlayEl, state, personalBest, conferenceEntries, leaderboardMode, lastSubmitMeta, callbacks }) {
+  const s = state.summary;
+  const isWin = s?.outcome === 'victory';
+  const card = document.createElement('div');
+  card.className = 'overlay-card is-wide';
+  card.appendChild(makeModalHeader(
+    isWin ? '● FY26 Board Report Card · Victory' : `◆ Terminated · ${formatDefeatReason(s?.defeatReason)}`,
+    isWin ? 'is-emerald' : 'is-crimson',
+    s?.archetype?.title || (isWin ? 'FY26 Complete' : 'Run Ended'),
+    false
+  ));
+  if (s?.archetype?.tagline) card.appendChild(makeEl('p', 'overlay-body', s.archetype.tagline));
+
+  const hero = document.createElement('div');
+  hero.className = 'report-hero';
+  const runRate = s?.annualizedRunRateProfit ?? s?.annualizedMonth12Profit ?? 0;
+  const valBox = document.createElement('div');
+  valBox.className = 'report-stat-box';
+  valBox.append(
+    makeEl('div', 'report-stat-label', 'Final Enterprise Valuation'),
+    makeEl('div', 'report-stat-value tabular', formatMoney(s?.finalValuation || 0, { compact: false })),
+    makeEl('div', 'report-stat-sub tabular', isWin
+      ? `Cash ${formatMoney(s.endingCash)} + H2 Run-Rate ${formatMoney(runRate)} × ${s.healthMultiplier.toFixed(2)}× FY26 Health`
+      : `Survived ${s?.monthsSurvived || state.month} / 12 months`)
+  );
+  const kpiBox = document.createElement('div');
+  kpiBox.className = 'report-stat-box tabular';
+  kpiBox.append(
+    makeEl('div', 'report-stat-label', 'FY26 Office Snapshot'),
+    makeEl('div', 'option-desc', `👤 ${s?.humanCount ?? 0} Humans · 🤖 ${s?.agentCount ?? 0} AI Agents · 🔧 ${s?.techsCompleted ?? 0} Upgrades Live`),
+    makeEl('div', 'option-effects', `Incidents: ${s?.incidentsResolved || 0} · ✦ Blue Options: ${s?.blueOptionsUsed || 0}`)
+  );
+  if ((s?.burnoutResignations || 0) > 0) {
+    kpiBox.appendChild(makeEl(
+      'div',
+      'report-burnout-note',
+      `🔥 ${s.burnoutResignations} Burnout ${s.burnoutResignations === 1 ? 'Resignation' : 'Resignations'} (-${(s.burnoutPenalty || 0).toFixed(2)}× Health)`
+    ));
+  }
+  if ((s?.missedQuartersTotal || 0) > 0) {
+    kpiBox.appendChild(makeEl(
+      'div',
+      'report-missed-note',
+      `▲ ${s.missedQuartersTotal} Missed ${s.missedQuartersTotal === 1 ? 'Quarter' : 'Quarters'} (-${(s.missedQuarterPenalty || 0).toFixed(2)}× Health)`
+    ));
+  }
+  hero.append(valBox, kpiBox);
+
+  const grid = document.createElement('div');
+  grid.className = 'report-grid';
+  const sb = s?.spendBreakdown || state.treasury.cumulativeSpend || {};
+  const maxSpend = Math.max(100000, (sb.capex || 0) + (sb.capexUpkeep || 0), (sb.payroll || 0) + (sb.hrFees || 0), sb.agentCompute || 0, sb.incidentLoss || 0);
+  const spendPanel = document.createElement('div');
+  spendPanel.className = 'report-panel';
+  spendPanel.appendChild(makeEl('div', 'report-stat-label', 'FY26 Spend Breakdown'));
+  for (const [label, amt, cls] of [
+    ['Tech / CapEx', (sb.capex || 0) + (sb.capexUpkeep || 0), 'spend-capex'],
+    ['People & HR', (sb.payroll || 0) + (sb.hrFees || 0), 'spend-payroll'],
+    ['AI Bots', sb.agentCompute || 0, 'spend-compute'],
+    ['Incident Loss', sb.incidentLoss || 0, 'spend-loss']
+  ]) {
+    const r = document.createElement('div');
+    r.className = 'spend-row tabular';
+    const svg = svgEl('svg', { class: 'spend-svg', viewBox: '0 0 140 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    svgEl('rect', { class: 'spend-bg', x: 0, y: 0, width: 140, height: 9, rx: 4.5 }, svg);
+    svgEl('rect', { class: cls, x: 0, y: 0, width: ((amt / maxSpend) * 140).toFixed(1), height: 9, rx: 4.5 }, svg);
+    r.append(makeEl('span', '', label), svg, makeEl('span', '', formatMoney(amt)));
+    spendPanel.appendChild(r);
+  }
+
+  const bestPanel = document.createElement('div');
+  bestPanel.className = 'report-panel';
+  const isConfLive = leaderboardMode === 'conference';
+  const confTop = isConfLive && conferenceEntries?.[0] ? conferenceEntries[0] : null;
+  let rankLine;
+  if (isConfLive && lastSubmitMeta?.savedToShared && lastSubmitMeta.rank) {
+    rankLine = `Conference Rank #${lastSubmitMeta.rank}${lastSubmitMeta.totalRuns ? ` of ${lastSubmitMeta.totalRuns}` : ''}`;
+  } else if (isConfLive && lastSubmitMeta && !lastSubmitMeta.savedToShared) {
+    rankLine = 'Custom Seed · Saved Locally';
+  } else if (confTop) {
+    rankLine = `Conference #1: ${formatMoney(confTop.finalValuation, { compact: false })}`;
+  } else {
+    rankLine = `Local Best: ${personalBest ? formatMoney(personalBest.finalValuation, { compact: false }) : 'First Run!'}`;
+  }
+  bestPanel.append(
+    makeEl('div', 'report-stat-label', isConfLive ? 'Live Conference Leaderboard' : 'Local High Scores'),
+    makeEl('div', 'option-title tabular', rankLine),
+    makeEl('div', 'option-effects tabular', `Seed #${state.seed}`)
+  );
+  const lbBtn = document.createElement('button');
+  lbBtn.type = 'button';
+  lbBtn.className = 'cta-secondary';
+  lbBtn.setAttribute('data-testid', 'btn-view-leaderboard');
+  lbBtn.textContent = isConfLive ? 'View Conference Board' : 'View Top Runs';
+  lbBtn.addEventListener('click', () => callbacks.onOpenScores());
+  bestPanel.appendChild(lbBtn);
+  grid.append(spendPanel, bestPanel);
+
+  const spark = document.createElement('div');
+  spark.className = 'spark-insight';
+  spark.textContent = s?.missedBlueOption
+    ? `✦ Next-Run Spark: Build "${s.missedBlueOption.upgradeName}" earlier to unlock "${s.missedBlueOption.blueOptionLabel}".`
+    : '✦ Next-Run Spark: Stack two Humans in a room to finish upgrades in half a quarter!';
+
+  const actions = document.createElement('div');
+  actions.className = 'report-actions';
+  const replay = document.createElement('button');
+  replay.type = 'button';
+  replay.className = 'cta-primary';
+  replay.setAttribute('data-testid', 'btn-replay');
+  replay.textContent = 'Run FY26 Again (New Seed)';
+  replay.addEventListener('click', () => callbacks.onRestart());
+  actions.append(makeEl('span', 'option-effects', 'Ready for next executive run'), replay);
+
+  card.append(hero, grid, spark, actions);
+  overlayEl.appendChild(card);
+}
+
+export function renderScoresModal({ overlayEl, conferenceEntries, localEntries, leaderboardMode, scoresScope, callbacks }) {
+  const isConfLive = leaderboardMode === 'conference';
+  const showingConf = isConfLive && scoresScope !== 'local';
+  const entries = showingConf ? conferenceEntries : localEntries;
+
+  const card = document.createElement('div');
+  card.className = 'overlay-card is-wide';
+  card.appendChild(makeModalHeader(
+    isConfLive ? 'Après Cyber · Live Conference Board' : 'Local High Scores',
+    'is-cobalt',
+    showingConf ? 'Conference Top 10 (Random Seeds)' : 'Top Runs on This Device',
+    true,
+    () => callbacks.onCloseScores()
+  ));
+
+  if (isConfLive) {
+    const scopeRow = document.createElement('div');
+    scopeRow.className = 'scores-scope-row';
+    scopeRow.setAttribute('role', 'group');
+    scopeRow.setAttribute('aria-label', 'Leaderboard scope');
+    for (const [id, label] of [
+      ['conference', 'Conference Top 10'],
+      ['local', 'This Device']
+    ]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = (id === 'conference') === showingConf;
+      btn.className = `scores-scope-btn${active ? ' is-active' : ''}`;
+      btn.setAttribute('data-testid', `btn-scope-${id}`);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.textContent = label;
+      btn.addEventListener('click', () => callbacks.onSwitchScoresScope?.(id));
+      scopeRow.appendChild(btn);
+    }
+    card.appendChild(scopeRow);
+  }
+
+  if (!entries || entries.length === 0) {
+    card.appendChild(makeEl(
+      'p',
+      'overlay-body',
+      showingConf
+        ? 'No conference runs submitted yet — finish FY26 on a random seed to claim #1!'
+        : 'No completed runs recorded on this browser yet.'
+    ));
+  } else {
+    const table = document.createElement('table');
+    table.className = 'scores-table tabular';
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['#', 'Player', 'Valuation', 'Archetype', 'Outcome', 'Seed']) {
+      hr.appendChild(makeEl('th', '', h));
+    }
+    thead.appendChild(hr);
+    const tbody = document.createElement('tbody');
+    entries.slice(0, 10).forEach((e, idx) => {
+      const tr = document.createElement('tr');
+      [
+        `#${idx + 1}`,
+        e.playerLabel || 'CIO',
+        formatMoney(e.finalValuation, { compact: false }),
+        e.archetype?.title || '—',
+        e.outcome === 'victory' ? '● Victory' : `M${e.monthsSurvived} Defeat`,
+        `#${e.seed}`
+      ].forEach((v, colIdx) => {
+        const td = makeEl('td', '', v);
+        if (colIdx === 5 && e.seedSource === 'custom') {
+          td.appendChild(makeEl('span', 'seed-custom-badge', 'Custom'));
+        }
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.append(thead, tbody);
+    card.appendChild(table);
+  }
+  const actions = document.createElement('div');
+  actions.className = 'report-actions';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'cta-primary';
+  closeBtn.setAttribute('data-testid', 'btn-close-scores');
+  closeBtn.textContent = 'Close';
+  closeBtn.addEventListener('click', () => callbacks.onCloseScores());
+  actions.append(
+    makeEl(
+      'span',
+      'option-effects',
+      showingConf
+        ? 'Shared conference leaderboard · random seeds only'
+        : 'Stored locally on this browser'
+    ),
+    closeBtn
+  );
+  card.appendChild(actions);
+  overlayEl.appendChild(card);
+}

@@ -142,7 +142,7 @@ export function computeMonthlyTotals(state, data) {
  *   combinedRoomMultiplier  <  1.0 -> decreases proportionally ((M - 1) * 4.0 / mo)
  * Plus transparent additive modifiers: completed upgrades, seasonal surges, and AI Bot Security drag.
  */
-export function computeRoomDynamics(state, data, getEffectiveRoomOutput) {
+export function updateRoomDynamics(state, data, getEffectiveRoomOutput) {
   const monthCfg = getMonthConfig(data, state.month);
   const surgeDepts = monthCfg?.surgeActive ? monthCfg.surgeDepartments || [] : [];
 
@@ -261,7 +261,7 @@ export function refreshTreasurySnapshot(state, data, getEffectiveRoomOutput = nu
   state.treasury.runwayMonths = totals.runwayMonths;
   state.treasury.overdraftActive = totals.overdraftActive;
   if (getEffectiveRoomOutput) {
-    computeRoomDynamics(state, data, getEffectiveRoomOutput);
+    updateRoomDynamics(state, data, getEffectiveRoomOutput);
   }
   return totals;
 }
@@ -314,7 +314,7 @@ export function applyEconomicTick(state, data, dt) {
 export function applyPassiveRoomDynamics(state, data, dt, getEffectiveRoomOutput) {
   const monthDurationSec = data?.fiscalCalendar?.monthDurationSec ?? MONTH_DURATION_SEC;
   const fraction = dt / monthDurationSec;
-  const rates = computeRoomDynamics(state, data, getEffectiveRoomOutput);
+  const rates = updateRoomDynamics(state, data, getEffectiveRoomOutput);
 
   state.kpis.productQuality = clamp(state.kpis.productQuality + rates.productQuality * fraction, 0, 100);
   state.kpis.securityPosture = clamp(state.kpis.securityPosture + rates.securityPosture * fraction, 0, 100);

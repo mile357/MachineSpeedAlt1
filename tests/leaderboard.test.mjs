@@ -1,0 +1,348 @@
+/**
+ * Services Tests: LocalLeaderboardStore, HybridLeaderboardStore & AudioEngine
+ */
+
+import { assert, describe, test } from './assert.mjs';
+import {
+  HybridLeaderboardStore,
+  LocalLeaderboardStore,
+  sanitizePlayerLabel,
+} from '../public/src/services/leaderboard.js';
+import { AUDIO_EVENTS, AudioEngine } from '../public/src/services/audio.js';
+
+describe('services: leaderboard & audio', () => {
+  test('LocalLeaderboardStore handles missing/corrupted storage and ranks by valuation', async () => {
+    const brokenStorage = {
+      getItem: () => '{bad json!!!',
+      setItem: () => { throw new Error('quota'); },
+      removeItem: () => {},
+    };
+    const store = new LocalLeaderboardStore({ storage: brokenStorage });
+    assert.deepEqual(await store.listTop(), []);
+    const r1 = await store.submitRun({ seed: 1, finalValuation: 2000000, monthsSurvived: 12, endingCash: 500000 });
+    assert.equal(r1.isPersonalBest, true);
+    const r2 = await store.submitRun({ seed: 2, finalValuation: 3500000, monthsSurvived: 12, endingCash: 700000 });
+    assert.equal(r2.rank, 1);
+    assert.equal((await store.listTop(2))[0].finalValuation, 3500000);
+    await store.clear();
+    assert.equal((await store.listTop()).length, 0);
+  });
+
+  test('AudioEngine exposes all events and persists mute state', () => {
+    const mem = new Map();
+    const storage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, v),
+    };
+    const audio = new AudioEngine({ storage });
+    assert.equal(AUDIO_EVENTS.length, 11);
+    assert.ok(AUDIO_EVENTS.includes('tutorial'));
+    audio.setMuted(true);
+    assert.equal(audio.isMuted(), true);
+    assert.equal(audio.playChime('select'), false);
+  });
+});
+
+describe('leaderboard hardening (SEC-3/4/5)', () => {
+  const makeStore = (overrides = {}) => {
+    const mem = new Map();
+    const storage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, v),
+      removeItem: (k) => mem.delete(k),
+      ...overrides,
+    };
+    return new LocalLeaderboardStore({ storage });
+  };
+
+  test('SEC-3: victory outranks defeat regardless of valuation', async () => {
+    const store = makeStore();
+    await store.submitRun({ seed: 1, outcome: 'defeat', defeatReason: 'insolvency', finalValuation: 622000, monthsSurvived: 8 });
+    const r = await store.submitRun({ seed: 2, outcome: 'victory', finalValuation: 297000, monthsSurvived: 12 });
+    assert.equal(r.rank, 1);
+    const top = await store.listTop(5);
+    assert.equal(top[0].outcome, 'victory');
+    assert.equal(top[1].outcome, 'defeat');
+  });
+
+  test('SEC-4: duplicate submission IDs get unique ids and rank by object identity', async () => {
+    const store = makeStore();
+    const a = await store.submitRun({ id: 'dup', seed: 1, finalValuation: 500000, monthsSurvived: 12, completedAt: '2026-01-01T00:00:00Z' });
+    const b = await store.submitRun({ id: 'dup', seed: 1, finalValuation: 900000, monthsSurvived: 12, completedAt: '2026-01-02T00:00:00Z' });
+    assert.notEqual(a.entry.id, b.entry.id);
+    assert.equal(b.rank, 1);
+    const c = await store.submitRun({ id: 'dup', seed: 1, finalValuation: 100000, monthsSurvived: 12 });
+    assert.equal(c.rank, 3);
+    const ids = (await store.listTop(10)).map((e) => e.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  test('SEC-5: fuzzed payloads are clamped, whitelisted and capped under 2048 bytes', async () => {
+    const store = makeStore();
+    const big = 'x'.repeat(200000);
+    const quotes = '"'.repeat(200000);
+    const r = await store.submitRun({
+      id: quotes,
+      seed: 1e308,
+      finalValuation: 1e308,
+      endingCash: -1e308,
+      annualizedMonth12Profit: 1e308,
+      healthMultiplier: 1e308,
+      monthsSurvived: 1e308,
+      playerLabel: big,
+      completedAt: big,
+      defeatReason: quotes,
+      archetype: { id: quotes, title: quotes, tagline: quotes },
+      kpis: { productQuality: 1e308, securityPosture: -50, systemUptime: 55.4, customerTrust: 'abc', evil: big },
+      spendBreakdown: { payroll: 1e308, hrFees: 1234, evil: big },
+      missedBlueOption: { incidentTitle: quotes, requiredUpgradeName: quotes, upgradeName: quotes, blueOptionLabel: quotes, evil: big },
+    });
+    assert.ok(JSON.stringify(r.entry).length < 2048, `entry JSON too large: ${JSON.stringify(r.entry).length}`);
+    assert.equal(r.entry.finalValuation, 50_000_000);
+    assert.ok(r.entry.completedAt.length <= 32);
+    const stored = (await store.listTop(1))[0];
+    assert.ok(JSON.stringify(stored).length < 2048);
+    assert.equal(JSON.stringify(stored).includes('evil'), false);
+
+    const clean = await store.submitRun({
+      seed: 5,
+      finalValuation: -1e308,
+      kpis: { productQuality: 1e308, securityPosture: -50, systemUptime: 55.4, customerTrust: 'abc', evil: big },
+      spendBreakdown: { payroll: 1e308, hrFees: 1234, evil: big },
+      missedBlueOption: { incidentTitle: big, requiredUpgradeName: 'Zero Trust', evil: big },
+    });
+    assert.equal(clean.entry.finalValuation, -50_000_000);
+    assert.equal(clean.entry.kpis.productQuality, 100);
+    assert.equal(clean.entry.kpis.securityPosture, 0);
+    assert.equal(clean.entry.kpis.evil, undefined);
+    assert.equal(clean.entry.spendBreakdown.payroll, 50_000_000);
+    assert.equal(clean.entry.spendBreakdown.evil, undefined);
+    assert.equal(clean.entry.missedBlueOption.incidentTitle.length, 64);
+    assert.equal(clean.entry.missedBlueOption.requiredUpgradeName, 'Zero Trust');
+    assert.equal(clean.entry.missedBlueOption.evil, undefined);
+  });
+
+  test('SEC-5: seedSource custom is preserved and never counts as personal best (defeats neither)', async () => {
+    const store = makeStore();
+    const custom = await store.submitRun({ seed: 1, seedSource: 'custom', finalValuation: 9_000_000, monthsSurvived: 12 });
+    assert.equal(custom.entry.seedSource, 'custom');
+    assert.equal(custom.isPersonalBest, false);
+    const random = await store.submitRun({ seed: 2, seedSource: 'bogus', finalValuation: 1_000_000, monthsSurvived: 12 });
+    assert.equal(random.entry.seedSource, 'random');
+    assert.equal(random.isPersonalBest, true, 'a random victory is a PB even if a custom run scored higher');
+    const worse = await store.submitRun({ seed: 3, finalValuation: 500_000, monthsSurvived: 12 });
+    assert.equal(worse.isPersonalBest, false);
+    const defeat = await store.submitRun({ seed: 4, outcome: 'defeat', finalValuation: 99_000_000, monthsSurvived: 5 });
+    assert.equal(defeat.isPersonalBest, false);
+  });
+
+  test('SEC-5: storage write failure falls back to memory so new runs do not vanish', async () => {
+    const store = makeStore({
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    });
+    await store.submitRun({ seed: 1, finalValuation: 1_000_000, monthsSurvived: 12 });
+    assert.equal(store._storageWriteFailed, true);
+    await store.submitRun({ seed: 2, finalValuation: 2_000_000, monthsSurvived: 12 });
+    const top = await store.listTop(5);
+    assert.equal(top.length, 2, 'both runs must survive a failed localStorage write');
+    assert.equal(top[0].finalValuation, 2_000_000);
+  });
+});
+
+describe('AudioEngine Web Audio synth & HybridLeaderboardStore', () => {
+  test('AudioEngine synthesizes every AUDIO_EVENTS chime via fake AudioContext, honors mute & custom packs', () => {
+    const prevAudioCtx = globalThis.AudioContext;
+    const prevWebkitCtx = globalThis.webkitAudioContext;
+    const createdOscillators = [];
+    const createdGains = [];
+    let resumeCalls = 0;
+
+    class FakeAudioContext {
+      constructor() {
+        this.state = 'suspended';
+        this.currentTime = 1.25;
+        this.destination = { kind: 'destination' };
+      }
+      resume() {
+        resumeCalls += 1;
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      createOscillator() {
+        const osc = {
+          type: 'sine',
+          freqCalls: [],
+          connectedTo: null,
+          startedAt: null,
+          stoppedAt: null,
+          frequency: {
+            setValueAtTime(freq, at) {
+              osc.freqCalls.push({ freq, at });
+            },
+          },
+          connect(node) {
+            this.connectedTo = node;
+          },
+          start(at) {
+            this.startedAt = at;
+          },
+          stop(at) {
+            this.stoppedAt = at;
+          },
+        };
+        createdOscillators.push(osc);
+        return osc;
+      }
+      createGain() {
+        const gainNode = {
+          ramps: [],
+          connectedTo: null,
+          gain: {
+            setValueAtTime(v, at) {
+              gainNode.ramps.push({ kind: 'set', v, at });
+            },
+            exponentialRampToValueAtTime(v, at) {
+              gainNode.ramps.push({ kind: 'exp', v, at });
+            },
+          },
+          connect(node) {
+            this.connectedTo = node;
+          },
+        };
+        createdGains.push(gainNode);
+        return gainNode;
+      }
+    }
+
+    try {
+      globalThis.AudioContext = FakeAudioContext;
+      delete globalThis.webkitAudioContext;
+
+      const engine = new AudioEngine({ storage: null, muted: false });
+      engine.unlock();
+      assert.equal(resumeCalls, 1, 'unlock() must resume suspended AudioContext');
+
+      for (const evt of AUDIO_EVENTS) {
+        const beforeCount = createdOscillators.length;
+        const ok = engine.playChime(evt);
+        assert.equal(ok, true, `playChime('${evt}') must return true`);
+        assert.ok(createdOscillators.length > beforeCount, `playChime('${evt}') must create oscillator(s)`);
+      }
+
+      const lastOsc = createdOscillators[createdOscillators.length - 1];
+      const lastGain = createdGains[createdGains.length - 1];
+      assert.ok(lastOsc.startedAt >= 1.25 && lastOsc.stoppedAt > lastOsc.startedAt);
+      assert.equal(lastOsc.connectedTo, lastGain);
+      assert.equal(lastGain.connectedTo.kind, 'destination');
+      assert.ok(lastGain.ramps.length >= 3);
+
+      // Unknown event returns false without creating oscillators
+      const countBeforeUnknown = createdOscillators.length;
+      assert.equal(engine.playChime('nonexistent_chime'), false);
+      assert.equal(createdOscillators.length, countBeforeUnknown);
+
+      // Muted engine suppresses synthesis
+      engine.setMuted(true);
+      assert.equal(engine.playChime('victory'), false);
+      assert.equal(createdOscillators.length, countBeforeUnknown);
+
+      // Custom pack handler overrides recipe cleanly when unmuted
+      engine.setMuted(false);
+      let customHit = null;
+      engine.registerPack({
+        tutorial(ctx, now, eventType) {
+          customHit = { now, eventType, hasDest: Boolean(ctx.destination) };
+        },
+      });
+      assert.equal(engine.playChime('tutorial'), true);
+      assert.deepEqual(customHit, { now: 1.25, eventType: 'tutorial', hasDest: true });
+    } finally {
+      if (prevAudioCtx === undefined) delete globalThis.AudioContext;
+      else globalThis.AudioContext = prevAudioCtx;
+      if (prevWebkitCtx === undefined) delete globalThis.webkitAudioContext;
+      else globalThis.webkitAudioContext = prevWebkitCtx;
+    }
+  });
+
+  test('HybridLeaderboardStore syncs with remote conference API, sanitizes handles, and falls back locally when offline', async () => {
+    assert.equal(sanitizePlayerLabel('  ParkCity_CIO!  '), 'ParkCity_CIO');
+    assert.equal(sanitizePlayerLabel('exec@corp.com'), 'exec');
+    assert.equal(sanitizePlayerLabel(''), 'CIO');
+
+    const mem = new Map();
+    const fakeStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    };
+
+    const remoteBoard = [];
+    const onlineFetch = async (url, opts = {}) => {
+      if (opts.method === 'POST') {
+        const body = JSON.parse(opts.body);
+        remoteBoard.push({ ...body, id: `srv_${remoteBoard.length + 1}` });
+        remoteBoard.sort((a, b) => b.finalValuation - a.finalValuation);
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            entry: remoteBoard[0],
+            entries: remoteBoard,
+            rank: 1,
+            totalRuns: remoteBoard.length,
+            isPersonalBest: true,
+            savedToShared: true,
+            mode: 'conference',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ entries: remoteBoard, totalRuns: remoteBoard.length, mode: 'conference' }),
+      };
+    };
+
+    const store = new HybridLeaderboardStore({ storage: fakeStorage, fetchImpl: onlineFetch });
+    assert.equal(store.setPlayerLabel('SkiCISO'), 'SkiCISO');
+    assert.equal(store.getRawHandle(), 'SkiCISO');
+
+    const initList = await store.listTop(10);
+    assert.equal(store.getMode(), 'conference');
+    assert.equal(initList.length, 0);
+
+    const sub = await store.submitRun({
+      seed: 20260401,
+      seedSource: 'random',
+      outcome: 'victory',
+      monthsSurvived: 12,
+      finalValuation: 2_350_000,
+      archetype: { id: 'wartime_legend', title: 'Wartime Legend' },
+    });
+    assert.equal(sub.savedToShared, true);
+    assert.equal(sub.rank, 1);
+    assert.equal(sub.entries[0].playerLabel, 'SkiCISO');
+
+    // Custom seed stays local-only even when conference server is live
+    const customSub = await store.submitRun({
+      seed: 9999,
+      seedSource: 'custom',
+      outcome: 'victory',
+      monthsSurvived: 12,
+      finalValuation: 9_000_000,
+    });
+    assert.equal(customSub.savedToShared, false);
+    assert.equal(remoteBoard.length, 1);
+
+    // Offline/static fallback (404 from static http.server) degrades seamlessly to local
+    const offlineStore = new HybridLeaderboardStore({
+      storage: fakeStorage,
+      fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    });
+    const localList = await offlineStore.listTop(10);
+    assert.equal(offlineStore.getMode(), 'local');
+    assert.equal(localList.length, 2, 'offline fallback reads locally saved runs');
+  });
+});

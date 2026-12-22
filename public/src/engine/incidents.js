@@ -24,6 +24,7 @@ import {
   pushMemo,
   round2,
   roundMoney,
+  spendCash,
   syncHumanDeploySlots,
 } from './state.js';
 import { getEffectiveRoomOutput } from './staff.js';
@@ -88,14 +89,6 @@ function mergeDrainPerMonth(existing, incoming) {
     }
   }
   return merged;
-}
-
-function recordIncidentLoss(state, amount) {
-  if (amount <= 0) return;
-  state.treasury.cumulativeSpend.incidentLoss += amount;
-  if (state.treasury.quarterSpend) {
-    state.treasury.quarterSpend.incidentLoss += amount;
-  }
 }
 
 export function selectIncidentForQuarter(state, data, quarter, stream = state) {
@@ -413,14 +406,6 @@ function computeRoomSpeed(state, deptId, data) {
   return applyCrowdingCurve(outputs);
 }
 
-function recordHrFee(state, amount) {
-  if (amount <= 0) return;
-  state.treasury.cumulativeSpend.hrFees = (state.treasury.cumulativeSpend.hrFees || 0) + amount;
-  if (state.treasury.quarterSpend) {
-    state.treasury.quarterSpend.hrFees = (state.treasury.quarterSpend.hrFees || 0) + amount;
-  }
-}
-
 function hasActiveMovingCrisis(state, data) {
   for (const deptId of DEPARTMENTS) {
     if (!state.departments?.[deptId]?.activeEvent) continue;
@@ -590,11 +575,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
 
     if (opt.retentionAction === 'bonus') {
       rolledCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
-      if (rolledCost > 0) {
-        state.treasury.cash -= rolledCost;
-        recordHrFee(state, rolledCost);
-        state.treasury.monthActualProfit -= rolledCost;
-      }
+      spendCash(state, 'hrFees', rolledCost, { affectsActualProfit: true });
       if (targetUnit) {
         targetUnit.burnout = clamp((targetUnit.burnout || 0) - 15, 0, 100);
       }
@@ -699,11 +680,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
   const costRange = Array.isArray(opt.costRange) ? opt.costRange : [0, 0];
   const rawCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
   const rolledCost = opt.isBlue ? rawCost : Math.max(0, roundMoney(rawCost * secMult));
-  if (rolledCost > 0) {
-    state.treasury.cash -= rolledCost;
-    recordIncidentLoss(state, rolledCost);
-    state.treasury.monthActualProfit -= rolledCost;
-  }
+  spendCash(state, 'incidentLoss', rolledCost, { affectsActualProfit: true });
 
   // 2. Deterministic immediate KPI deltas from immediateKpiRanges
   const rolledKpis = {};

@@ -1,5 +1,9 @@
 import { runAll } from './assert.mjs';
-import './sim.test.mjs';
+import './sim-core.test.mjs';
+import './economics.test.mjs';
+import './incidents.test.mjs';
+import './leaderboard.test.mjs';
+import './tutorial.test.mjs';
 import './balance.test.mjs';
 
 function formatReportLines(report) {
