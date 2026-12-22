@@ -69,7 +69,7 @@ button:focus-visible,
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 6px 8px 6px 8px;
+  padding: 0 8px 6px 8px;
   background: var(--bg-canvas);
   min-width: 0;
   min-height: 0;
@@ -77,13 +77,14 @@ button:focus-visible,
 }
 
 .office-header-bar {
-  height: 34px;
-  min-height: 34px;
+  height: 50px;
+  min-height: 50px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 6px 2px 6px;
+  padding: 0 6px;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .office-brand {
@@ -1322,10 +1323,10 @@ button:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* ── Transient Toast (centered in office header strip — never overlaps planning bar or rooms!) ── */
+/* ── Transient Toast (centered in 50px header strip; drops below pull-down banner when open) ── */
 .board-memo-toast {
   position: absolute;
-  top: 5px;
+  top: 11px;
   left: calc((100vw - var(--sidebar-width)) / 2);
   transform: translateX(-50%);
   z-index: 48;
@@ -1342,6 +1343,10 @@ button:focus-visible,
   text-overflow: ellipsis;
   text-align: center;
   pointer-events: none;
+}
+
+.app-shell:has(.planning-bar.is-open) .board-memo-toast {
+  top: 56px;
 }
 
 /* ── Overlays (Anchored OVER the Office ONLY — Quarterly Report stays 100% visible!) ── */
@@ -1736,22 +1741,43 @@ button:focus-visible,
 .delta-chip.is-bad { background: var(--crimson-bg); color: var(--crimson); }
 .delta-chip.is-cobalt-chip { background: var(--cobalt-bg); color: var(--cobalt); }
 
-/* ── Unified Slim High-Contrast Paused / Planning Banner (never overlaps rooms) ── */
+/* ── Unified Pull-Down Paused / Planning Banner (exact-fit 50px header overlay, never shifts map) ── */
 .planning-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50px;
+  min-height: 50px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 2px 10px;
-  min-height: 48px;
+  padding: 0 12px;
   background: var(--bg-surface);
   border-bottom: 2px solid var(--outline-ink);
-  flex-shrink: 0;
   z-index: 25;
+  transform: translateY(-100%);
+  visibility: hidden;
+  pointer-events: none;
+}
+.planning-bar.is-open {
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .planning-bar {
+    transition: transform 220ms var(--ease-out), visibility 0ms linear 220ms;
+  }
+  :root:not([data-reduce-motion="true"]) .planning-bar.is-open {
+    transition: transform 220ms var(--ease-out), visibility 0ms linear 0ms;
+  }
 }
 .planning-bar.is-paused-banner {
-  padding: 2px 10px;
-  min-height: 48px;
+  padding: 0 12px;
+  height: 50px;
+  min-height: 50px;
   background: var(--amber);
   color: #FFFFFF;
   border-bottom: 2px solid var(--outline-ink);

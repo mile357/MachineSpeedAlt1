@@ -61,8 +61,9 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     const inReview = state.phase === 'quarterly_review';
     const isManualPause = state.phase === 'running' && state.speed === 0;
     if (!(inKickoff || inReview || isManualPause) || hidePlanningBar) {
-      planningBarEl.classList.add('hidden');
-      planningBarEl.classList.remove('is-paused-banner', 'is-planning');
+      planningBarEl.classList.remove('is-open');
+      planningBarEl.inert = true;
+      planningBarEl.setAttribute('aria-hidden', 'true');
       lastPlanKey = '';
       return;
     }
@@ -70,9 +71,10 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     const queuedCount = DEPTS.filter((d) => (state.departments[d].deployments || []).length > 0).length;
     const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
     const pKey = `${state.phase}|${state.speed}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}|${tutorialAutoPause || ''}`;
-    planningBarEl.classList.remove('hidden');
-    planningBarEl.classList.add('is-paused-banner');
+    planningBarEl.classList.add('is-open', 'is-paused-banner');
     planningBarEl.classList.toggle('is-planning', inKickoff || inReview);
+    planningBarEl.inert = false;
+    planningBarEl.removeAttribute('aria-hidden');
     if (pKey === lastPlanKey) return;
     lastPlanKey = pKey;
     planningBarEl.textContent = '';
