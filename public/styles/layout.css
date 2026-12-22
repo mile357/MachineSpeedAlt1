@@ -1912,6 +1912,61 @@ button:focus-visible,
   opacity: 0.7;
   background: var(--bg-surface-alt);
 }
+.upgrade-row.is-upgrade-child {
+  position: relative;
+  border-left-width: 3px;
+}
+.upgrade-row.upgrade-depth-1 {
+  margin-left: 22px;
+}
+.upgrade-row.upgrade-depth-2 {
+  margin-left: 40px;
+}
+.upgrade-row.upgrade-depth-3 {
+  margin-left: 56px;
+}
+.upgrade-row.is-upgrade-child::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  height: calc(50% + 10px);
+  border-left: 2px solid var(--border-default);
+  border-bottom: 2px solid var(--border-default);
+  border-bottom-left-radius: 6px;
+  pointer-events: none;
+}
+.upgrade-row.upgrade-depth-1::before {
+  left: -15px;
+  width: 12px;
+}
+.upgrade-row.upgrade-depth-2::before,
+.upgrade-row.upgrade-depth-3::before {
+  left: -13px;
+  width: 10px;
+}
+.upgrade-row.is-upgrade-child.has-next-sibling::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  bottom: -10px;
+  border-left: 2px solid var(--border-default);
+  pointer-events: none;
+}
+.upgrade-row.upgrade-depth-1.has-next-sibling::after {
+  left: -15px;
+}
+.upgrade-row.upgrade-depth-2.has-next-sibling::after,
+.upgrade-row.upgrade-depth-3.has-next-sibling::after {
+  left: -13px;
+}
+.upgrade-row.is-upgrade-child.is-owned::before,
+.upgrade-row.is-upgrade-child.is-owned.has-next-sibling::after {
+  border-color: var(--emerald-border);
+}
+.upgrade-row.is-upgrade-child.is-building::before,
+.upgrade-row.is-upgrade-child.is-building.has-next-sibling::after {
+  border-color: var(--cobalt-border);
+}
 .upgrade-row-main {
   display: flex;
   flex-direction: column;

@@ -197,6 +197,70 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
   overlayEl.appendChild(card);
 }
 
+function buildUpgradeTree(allNodes) {
+  const byDeptId = new Map(allNodes.map((n, idx) => [n.id, { node: n, idx }]));
+  const depthCache = new Map();
+
+  const getDepth = (id, visiting = new Set()) => {
+    if (depthCache.has(id)) return depthCache.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const entry = byDeptId.get(id);
+    const prereqs = (entry?.node.requires || []).filter((r) => byDeptId.has(r));
+    const depth = prereqs.length === 0
+      ? 0
+      : 1 + Math.max(...prereqs.map((r) => getDepth(r, visiting)));
+    visiting.delete(id);
+    depthCache.set(id, depth);
+    return depth;
+  };
+
+  for (const n of allNodes) getDepth(n.id);
+
+  const roots = [];
+  const childrenByParent = new Map();
+
+  for (const n of allNodes) {
+    const prereqs = (n.requires || []).filter((r) => byDeptId.has(r));
+    if (prereqs.length === 0) {
+      roots.push(n);
+      continue;
+    }
+    let anchor = prereqs[0];
+    for (let i = 1; i < prereqs.length; i += 1) {
+      const cand = prereqs[i];
+      const dCand = depthCache.get(cand);
+      const dAnchor = depthCache.get(anchor);
+      if (dCand > dAnchor || (dCand === dAnchor && byDeptId.get(cand).idx > byDeptId.get(anchor).idx)) {
+        anchor = cand;
+      }
+    }
+    if (!childrenByParent.has(anchor)) childrenByParent.set(anchor, []);
+    childrenByParent.get(anchor).push(n);
+  }
+
+  const ordered = [];
+  const visited = new Set();
+  const visit = (node, depth, hasNextSibling) => {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    ordered.push({ node, depth, hasNextSibling });
+    const kids = childrenByParent.get(node.id) || [];
+    for (let i = 0; i < kids.length; i += 1) {
+      visit(kids[i], depth + 1, i < kids.length - 1);
+    }
+  };
+
+  for (const root of roots) {
+    visit(root, 0, false);
+  }
+  for (const n of allNodes) {
+    if (!visited.has(n.id)) visit(n, 0, false);
+  }
+
+  return ordered;
+}
+
 export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callbacks }) {
   const dept = state.departments[roomId];
   const allNodes = (data.upgrades?.capex || []).filter((n) => n.department === roomId);
@@ -238,19 +302,12 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
     card.appendChild(busyNote);
   }
 
-  const rankNode = (n) => {
-    if (activeDep && activeDep.nodeId === n.id) return 0;
-    const owned = dept.capexOwned.includes(n.id);
-    if (owned) return 3;
-    const missing = (n.requires || []).filter((r) => !dept.capexOwned.includes(r));
-    return missing.length === 0 ? 1 : 2;
-  };
-  const sorted = [...allNodes].sort((a, b) => rankNode(a) - rankNode(b) || a.capexCost - b.capexCost);
+  const ordered = buildUpgradeTree(allNodes);
 
   const list = document.createElement('div');
   list.className = 'upgrade-master-list';
 
-  for (const node of sorted) {
+  for (const { node, depth, hasNextSibling } of ordered) {
     const owned = dept.capexOwned.includes(node.id);
     const isBuilding = Boolean(activeDep && activeDep.nodeId === node.id);
     const missingPrereqs = (node.requires || []).filter((r) => !dept.capexOwned.includes(r));
@@ -260,6 +317,10 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
     if (owned) rowCls += ' is-owned';
     else if (isBuilding) rowCls += ' is-building';
     else if (missingPrereqs.length > 0) rowCls += ' is-locked';
+    if (depth > 0) {
+      rowCls += ` is-upgrade-child upgrade-depth-${Math.min(depth, 3)}`;
+      if (hasNextSibling) rowCls += ' has-next-sibling';
+    }
 
     const row = document.createElement('div');
     row.className = rowCls;
