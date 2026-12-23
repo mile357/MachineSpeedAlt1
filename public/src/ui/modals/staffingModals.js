@@ -1,5 +1,5 @@
 /**
- * Staffing & Tech Modals: HR Hiring Desk, AI Lab Agent Foundry, Room Upgrades (modals/staffingModals.js)
+ * Staffing & Tech Modals: HR Hiring Desk, AI Lab Bot Foundry, Room Upgrades (modals/staffingModals.js)
  */
 
 import {
@@ -16,7 +16,8 @@ import {
   DEPT_LABEL,
   DEPT_FULL,
   ROOM_CAPACITY,
-  getRoomOccupancy
+  getRoomOccupancy,
+  getUnitSkill
 } from '../shared.js';
 import { renderUnitAvatarSvg } from '../avatar.js';
 import { makeModalHeader } from './modalShared.js';
@@ -135,7 +136,7 @@ export function renderHrClipboardModal({ overlayEl, state, data, callbacks }) {
 export function renderAiLabModal({ overlayEl, state, data, confirmState, callbacks }) {
   const card = document.createElement('div');
   card.className = 'overlay-card is-wide';
-  card.appendChild(makeModalHeader('🤖 AI Lab · Agent Foundry', 'is-amber', 'Deploy Autonomous AI Bots', true, () => callbacks.onCloseModal()));
+  card.appendChild(makeModalHeader('🤖 AI Lab · Bot Foundry', 'is-amber', 'Deploy Autonomous AI Bots', true, () => callbacks.onCloseModal()));
 
   card.appendChild(makeEl('p', 'overlay-body', 'AI Bots add to a department\'s trait multiplier with zero burnout — but they do NOT build upgrades, continuously drag Security down, and drift randomly once per quarter.'));
 
@@ -159,7 +160,7 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
       makeEl('span', 'delta-chip is-good', `${model.baseSkill.toFixed(2)}× trait`),
       makeEl('span', 'delta-chip is-bad', `-${model.aiRiskPerMonth} Sec/mo`),
       makeEl('span', 'delta-chip is-warn', `Drift ${model.driftMin}..+${model.driftMax}/Q`),
-      makeEl('span', 'delta-chip', 'No Tech Build')
+      makeEl('span', 'delta-chip', 'No Upgrades')
     );
     m.appendChild(stats);
 
@@ -193,7 +194,8 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
       const pill = document.createElement('div');
       pill.className = 'active-agent-pill tabular';
       const driftTxt = a.lastDriftDelta ? ` (${a.lastDriftDelta > 0 ? '+' : ''}${a.lastDriftDelta.toFixed(2)})` : '';
-      pill.appendChild(makeEl('span', '', `🤖 ${a.name} · ${DEPT_LABEL[a.room] || a.room} · ${a.skill.toFixed(2)}×${driftTxt}`));
+      const effSkill = getUnitSkill(a, a.room);
+      pill.appendChild(makeEl('span', '', `🤖 ${a.name} · ${DEPT_LABEL[a.room] || a.room} · ${effSkill.toFixed(2)}×${driftTxt}`));
       const db = document.createElement('button');
       db.type = 'button';
       db.className = 'decomm-btn';
@@ -317,7 +319,7 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
   const staffingNote = makeEl(
     'div',
     'upgrade-staffing-note tabular',
-    `Note: Department crises pause construction until cleared. Completed upgrades require ≥${UPGRADE_STAFFING_THRESHOLD.toFixed(1)}× department staff for full passive trait boost (0% in deserted departments; Blue Options stay unlocked).`
+    `The room needs to be at or above 1.0x to finish an upgrade in one quarter. Department crises pause construction until cleared. Completed upgrades require ≥${UPGRADE_STAFFING_THRESHOLD.toFixed(1)}× department staff for full passive trait boost (0% in deserted departments; Blue Options stay unlocked).`
   );
   card.appendChild(staffingNote);
 

@@ -169,7 +169,7 @@ type SpeedSetting = 0 | 1 | 2;
 - `UPGRADE_STAFFING_THRESHOLD = 0.5` (minimum room multiplier for `100%` passive monthly upgrade bonuses).
 - `LOW_SECURITY_TRUST_THRESHOLD = 40` (below this Security score, Customer Trust bleeds `(40 - sec) * 0.15` pts/mo, up to `-6.0/mo`).
 - `LOW_SECURITY_DRAG_THRESHOLD = 20` (below this Security score, low-Security cash drag ramps linearly up to `LOW_SECURITY_MAX_MONTHLY_DRAG`).
-- `LOW_SECURITY_MAX_MONTHLY_DRAG = 18000` (USD/mo maximum cash & operating profit drag at `0%` Security).
+- `LOW_SECURITY_MAX_MONTHLY_DRAG = 28000` (USD/mo maximum cash & operating profit drag at `0%` Security).
 - `MONTH12_MAX_ALERT_PROGRESS = 0.48` (latest allowed `triggerProgress` for Month-12 scheduled incidents and poaching alerts).
 - `MAX_MEMO_LOG = 40` (engine `state.memoLog` retention cap; `memoLog` stays newest-first for compatibility, with monotonic `state.nextMemoSeq`).
 - `TEAM_CHAT_UI_CAP = 60` (UI-layer `chatFeed` cap; renders the latest 30 chronological entries oldest → newest at the bottom).
@@ -410,7 +410,7 @@ GrossMonthlyRevenue = BaseRevenue(month) * SeasonalMultiplier(month) * ProductFa
 TotalMonthlyPayroll = Sum(humans.monthlySalary)
 TotalAgentCompute   = Sum(agents.monthlyCompute)
 TotalCapexUpkeep    = Sum(completedAndDeployingTech.monthlyUpkeep)
-MonthlySecurityDrag = securityPosture < 20 ? ((20 - securityPosture) / 20) * 18000 : 0
+MonthlySecurityDrag = securityPosture < 20 ? ((20 - securityPosture) / 20) * 28000 : 0
 
 NetMonthlyCashFlow  = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalAgentCompute - TotalCapexUpkeep - MonthlySecurityDrag
 ```
@@ -439,7 +439,8 @@ NetMonthlyCashFlow  = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalAgentComp
 - **Room Crowding Diminishing Returns**:
   - `applyCrowdingCurve(outputs)` filters finite positive outputs, sorts descending, and multiplies each index by `ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`. Adding a weaker unit never reduces the strongest lead's contribution. Applied uniformly to `roomMultipliers`, `roomHumanMultipliers`, and active-event clearance speed (`computeRoomSpeed`).
 - **Quarterly AI Agent Skill Drift** (at start of Q2, Q3, Q4 — months `4, 7, 10`):
-  - Deterministic PRNG swing in `[driftMin, driftMax]` (min magnitude `0.04`, only nudging when not already at the boundary in `delta`'s direction so a bot at `SKILL_MIN = 0.15` receiving negative drift stays at `0.15`), clamped to `[0.15, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
+  - AI Bots operate at full `1.0×` skill effectiveness in all departments including Security (`sec`), while bots stationed in `sec` have their quarterly drift window shifted downward by `-0.10` (`[driftMin - 0.10, driftMax - 0.10]`).
+  - Deterministic PRNG swing in `[driftMin, driftMax]` (or `[driftMin - 0.10, driftMax - 0.10]` in `sec`; min magnitude `0.04`, only nudging when not already at the boundary in `delta`'s direction so a bot at `SKILL_MIN = 0.15` receiving negative drift stays at `0.15`), clamped to `[0.15, 2.0]`, logged into `quarterlyDriftLog` and the Quarterly Status Report.
 - **Victory Valuation Formula** (end of Month 12, anti-exploit):
   ```text
   QuarterlyHealth(kpis)   = clamp(0.5 + ((P + S + U + C) / 400) * 1.3, 0.5, 1.8)
@@ -578,7 +579,7 @@ interface RunSummary {
 
 - **`fiscalCalendar.json`**: 12 months (`1..12`), `baseMonthlyRevenue: 122000`, `monthDurationSec: 45`, Q1 seasonal `1.14/1.22/1.32`, escalating Q2–Q4 department surges (peaking at all 4 rooms in Nov/Dec), and 4 quarters (`1..4`: Q1 `45000` [12/15/18], Q2 `72000` [21/27/24], Q3 `93000` [28/31/34], Q4 `170000` [48/57/65]) with `targetProfit` matching sum of constituent months.
 - **`upgrades.json`**: **20 Master List upgrades** (5 per operating department, `$35k–$135k`, `deploySeconds: 128`; Elastic OpEx permanently retired). Most have `requires: []`; only genuine technical dependencies specify `requires: [...]`. Completed upgrades compound enterprise revenue (`devRevenueMultiplierDelta`, `+0.06` to `+0.14` each) and primary room trait rates (`+2.0` to `+5.0/mo`), while leaked non-Security `securityPostureMonthlyDelta` totals `+2.0`. Includes **2 `starterStaff` humans** (`Alice` `sec` `0.78×`, `Marcus` `infra` `0.76×`) and sub-1.0× `staffArchetypes`.
-- **`agents.json`**: 4-tier AI Agent curve (`0.45–1.22×`: `agent_intern_bot` `$8.5k/$2.2k` `0.45×` risk `0.6`, `agent_copilot_pro` `$15k/$3.8k` `0.68×` risk `1.1`, `agent_turbo_swarm` `$26k/$5.8k` `0.94×` risk `1.9`, `agent_frontier_oracle` `$40k/$8.0k` `1.22×` risk `2.9`; balanced quarterly drift; 1-month compute wind-down fee on decommission).
+- **`agents.json`**: 4-tier AI Agent curve (`0.34–1.25×` with strictly monotonically improving compute/1.0× and aiRisk/1.0× across Tiers 1–4: `agent_intern_bot` `$9.5k/$3.0k` `0.34×` risk `0.85`, `agent_copilot_pro` `$16k/$5.4k` `0.68×` risk `1.50`, `agent_turbo_swarm` `$26k/$7.6k` `0.98×` risk `2.15`, `agent_frontier_oracle` `$38k/$9.5k` `1.25×` risk `2.72`; full `1.0×` Security effectiveness with `-0.10` Security downward quarterly drift bias; 1-month compute wind-down fee on decommission).
 - **`candidates.json`**: HR Hiring Desk pool (`poolSize: 3`, `refreshFee: 10000`, `refreshFeeSchedule: [10000, 20000, 35000, 50000]`, `skillBounds: { min: 0.15, max: 2.0 }`, `humanGrowth.perMonthWorked: 0.08`, **10 balanced archetypes** — 2 each for `dev`, `sec`, `infra`, `cx`, `generalist`; specialists `0.62–0.85×`/`0.35–0.50×`, generalists `0.58–0.72×`/`0.55–0.68×`; `hireFee` & `monthlySalary` correlated 80/20 with normalized skill).
 - **`incidents.json`** (`version: 3`): **50 quarter-specific true-dilemma incidents** (`12` Q1, `12` Q2, `13` Q3, `13` Q4 across all 6 categories: `ransomware`, `rogue_ai`, `viral_ddos`, `phishing_fraud`, `supply_chain`, `compliance`). Every `blueOption.requiredUpgradeId` exists in `upgrades.json -> capex`, and **Q1 incidents ONLY reference root upgrades (`requires: []`)**. Schema per incident:
   - `id`, `title`, `category`, `severity` (`1..3`), `isOnboarding` (boolean), `quarter` (`1..4`), `minMonth`/`maxMonth` (matching quarter: Q1 `1–3`, Q2 `4–6`, Q3 `7–9`, Q4 `10–12`), `damageProfile` (`'short_term' | 'long_term' | 'both'`), `summary`.

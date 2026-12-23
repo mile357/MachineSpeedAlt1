@@ -55,7 +55,7 @@ export const HR_REFRESH_FEE_STEPS = [10000, 20000, 35000, 50000];
 export const UPGRADE_STAFFING_THRESHOLD = 0.5;
 export const LOW_SECURITY_TRUST_THRESHOLD = 40;
 export const LOW_SECURITY_DRAG_THRESHOLD = 20;
-export const LOW_SECURITY_MAX_MONTHLY_DRAG = 18000;
+export const LOW_SECURITY_MAX_MONTHLY_DRAG = 28000;
 export const MONTH12_MAX_ALERT_PROGRESS = 0.48;
 
 export function createEmptyQuarterSpend() {
@@ -588,9 +588,10 @@ export function planIncidentSchedule(rngState) {
 
     for (const month of monthsPool) {
       const k = monthCounts.get(month) || 0;
+      const isQuarterEnd = month % 3 === 0;
       if (k === 1) {
-        const lo = month === 1 ? 0.35 : month === 12 ? 0.14 : 0.16;
-        const hi = month === 12 ? MONTH12_MAX_ALERT_PROGRESS : 0.84;
+        const lo = month === 1 ? 0.35 : isQuarterEnd ? 0.14 : 0.16;
+        const hi = isQuarterEnd ? MONTH12_MAX_ALERT_PROGRESS : 0.84;
         let progress = pickFloat(lo, hi);
         let key = `${month}:${progress}`;
         let guard = 0;
@@ -602,8 +603,8 @@ export function planIncidentSchedule(rngState) {
         usedKeys.add(key);
         schedule.push({ quarter, month, triggerProgress: progress, triggered: false });
       } else if (k >= 2) {
-        const p1 = month === 12 ? pickFloat(0.12, 0.24) : pickFloat(month === 1 ? 0.25 : 0.16, 0.42);
-        const p2 = month === 12 ? pickFloat(0.34, MONTH12_MAX_ALERT_PROGRESS) : pickFloat(0.58, 0.84);
+        const p1 = isQuarterEnd ? pickFloat(0.12, 0.24) : pickFloat(month === 1 ? 0.25 : 0.16, 0.42);
+        const p2 = isQuarterEnd ? pickFloat(0.34, MONTH12_MAX_ALERT_PROGRESS) : pickFloat(0.58, 0.84);
         usedKeys.add(`${month}:${p1}`);
         usedKeys.add(`${month}:${p2}`);
         schedule.push({ quarter, month, triggerProgress: p1, triggered: false });
@@ -662,7 +663,7 @@ export function planPoachingSchedule(rngState, incidentSchedule = null) {
 
     let triggerProgress;
     const sameMonthInc = incidentsByMonth.get(month) || [];
-    if (month === 12) {
+    if (month % 3 === 0) {
       if (sameMonthInc.length > 0 && sameMonthInc[0] <= 0.28) {
         triggerProgress = pickFloat(0.36, 0.45);
       } else if (sameMonthInc.length > 0) {

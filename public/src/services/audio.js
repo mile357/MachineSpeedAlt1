@@ -31,6 +31,8 @@ export const DEFAULT_AUDIO_STORAGE_KEY = 'machine_speed_muted_v1';
 export const DEFAULT_MUSIC_STORAGE_KEY = 'machine_speed_music_muted_v1';
 
 export const MUSIC_MASTER_GAIN = 0.3;
+export const MUSIC_MAX_RETRIES = 3;
+export const MUSIC_RETRY_BACKOFF_MS = [2000, 6000, 15000];
 const MUSIC_MUTE_FADE_SEC = 0.25;
 const MUSIC_CRISIS_FADE_SEC = 0.5;
 const MUSIC_STANDARD_FADE_SEC = 1.8;
@@ -120,6 +122,8 @@ export class AudioEngine {
    *   fetchImpl?: Function|null,
    *   decodeAudioData?: Function|null,
    *   AudioContextClass?: Function|null,
+   *   nowFn?: Function,
+   *   doc?: Document|null,
    * }} [options]
    */
   constructor({
@@ -132,6 +136,8 @@ export class AudioEngine {
     fetchImpl = undefined,
     decodeAudioData = undefined,
     AudioContextClass = undefined,
+    nowFn = undefined,
+    doc = undefined,
   } = {}) {
     this.storageKey = storageKey;
     this.musicStorageKey = musicStorageKey;
@@ -142,13 +148,51 @@ export class AudioEngine {
     this._fetchImpl = fetchImpl;
     this._decodeAudioData = decodeAudioData;
     this._AudioContextClass = AudioContextClass;
+    this._nowFn = typeof nowFn === 'function' ? nowFn : () => Date.now();
+    this._doc = doc !== undefined ? doc : (typeof document !== 'undefined' ? document : null);
     this._ctx = null;
+    this._unlocked = false;
     this._customHandlers = {};
     this._musicLoadPromise = null;
     this._musicStarted = false;
+    this._musicLoadAttempts = 0;
+    this._musicNextRetryAt = 0;
     this._musicMasterGain = null;
     this._stemGains = null;
     this._stemSources = null;
+    this._visibilityListenerBound = false;
+    this._onVisibilityChange = () => this._handleVisibilityChange();
+    this._bindVisibilityListener();
+  }
+
+  _bindVisibilityListener() {
+    if (this._visibilityListenerBound) return;
+    if (this._doc && typeof this._doc.addEventListener === 'function') {
+      this._doc.addEventListener('visibilitychange', this._onVisibilityChange);
+      this._visibilityListenerBound = true;
+    }
+  }
+
+  _handleVisibilityChange() {
+    if (this._doc && this._doc.hidden) return;
+    const ctx = this._ctx;
+    if (!ctx) return;
+    const audioActive = !this._muted || (!this._musicMuted && this._musicStarted);
+    if (audioActive && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
+      this._resumeIfNeeded(ctx);
+    }
+  }
+
+  _resumeIfNeeded(ctx) {
+    if (!ctx || (ctx.state !== 'suspended' && ctx.state !== 'interrupted')) return false;
+    if (typeof ctx.resume !== 'function') return false;
+    try {
+      const res = ctx.resume();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   _readBool(key) {
@@ -204,9 +248,15 @@ export class AudioEngine {
     this._writeBool(this.musicStorageKey, this._musicMuted);
 
     if (this._musicMasterGain && this._ctx) {
+      if (!this._musicMuted) {
+        this._resumeIfNeeded(this._ctx);
+      }
       const target = this._musicMuted ? 0 : MUSIC_MASTER_GAIN;
       const fallbackCurrent = prevMuted ? 0 : MUSIC_MASTER_GAIN;
       this._rampGain(this._musicMasterGain, fallbackCurrent, target, MUSIC_MUTE_FADE_SEC);
+    } else if (!this._musicMuted && !this._musicStarted && this._unlocked && this._ctx) {
+      this._resumeIfNeeded(this._ctx);
+      this._loadAndStartMusic(this._ctx);
     }
 
     return this._musicMuted;
@@ -273,6 +323,7 @@ export class AudioEngine {
   }
 
   _ensureContext() {
+    this._bindVisibilityListener();
     if (this._ctx) return this._ctx;
     try {
       const AudioCtx =
@@ -334,6 +385,8 @@ export class AudioEngine {
   _loadAndStartMusic(ctx) {
     if (this._musicStarted) return Promise.resolve(true);
     if (this._musicLoadPromise) return this._musicLoadPromise;
+    if (this._musicLoadAttempts >= MUSIC_MAX_RETRIES) return Promise.resolve(false);
+    if (this._nowFn() < this._musicNextRetryAt) return Promise.resolve(false);
 
     const fetchFn = this._resolveFetch();
     const hasDecoder =
@@ -346,6 +399,9 @@ export class AudioEngine {
     ) {
       return Promise.resolve(false);
     }
+
+    const attemptNumber = this._musicLoadAttempts + 1;
+    this._musicLoadAttempts = attemptNumber;
 
     const loadPromise = (async () => {
       const entries = await Promise.all(
@@ -404,6 +460,8 @@ export class AudioEngine {
         this._stemGains = stemGains;
         this._stemSources = stemSources;
         this._musicStarted = true;
+        this._musicLoadAttempts = 0;
+        this._musicNextRetryAt = 0;
         return true;
       } catch (err) {
         for (const node of createdNodes) {
@@ -417,6 +475,11 @@ export class AudioEngine {
       }
     })().catch(() => {
       this._musicLoadPromise = null;
+      const delayIdx = Math.min(MUSIC_RETRY_BACKOFF_MS.length - 1, Math.max(0, attemptNumber - 1));
+      this._musicNextRetryAt =
+        attemptNumber >= MUSIC_MAX_RETRIES
+          ? Infinity
+          : this._nowFn() + MUSIC_RETRY_BACKOFF_MS[delayIdx];
       return false;
     });
 
@@ -442,20 +505,17 @@ export class AudioEngine {
   }
 
   /**
-   * Lazily create/resume AudioContext on first user gesture and start loading adaptive BGM stems.
-   * Safe to call repeatedly; stem fetching is guarded by a single in-flight promise.
+   * Lazily create/resume AudioContext on first user gesture and start loading adaptive BGM stems
+   * only when music is unmuted. Safe to call repeatedly; stem fetching is guarded and retry-capped.
    * @returns {Promise<boolean>|undefined}
    */
   unlock() {
     const ctx = this._ensureContext();
     if (!ctx) return undefined;
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      try {
-        const res = ctx.resume();
-        if (res && typeof res.catch === 'function') res.catch(() => {});
-      } catch {
-        // ignore autoplay restrictions
-      }
+    this._unlocked = true;
+    this._resumeIfNeeded(ctx);
+    if (this._musicMuted) {
+      return Promise.resolve(false);
     }
     return this._loadAndStartMusic(ctx);
   }
@@ -470,7 +530,7 @@ export class AudioEngine {
     const ctx = this._ensureContext();
     if (!ctx) return false;
 
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && typeof ctx.resume === 'function') {
       try {
         const res = ctx.resume();
         if (res && typeof res.catch === 'function') res.catch(() => {});

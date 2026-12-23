@@ -692,12 +692,15 @@ button:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 46px;
+  padding-right: 52px;
 }
 
 .sb-title-wrap {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
 }
 
 .sb-eyebrow {
@@ -724,6 +727,10 @@ button:focus-visible,
 }
 
 .menu-btn {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  z-index: 90;
   width: 44px;
   height: 44px;
   flex-shrink: 0;
@@ -968,9 +975,9 @@ button:focus-visible,
 .vitals-list { display: flex; flex-direction: column; gap: 6px; }
 .vital-row {
   display: grid;
-  grid-template-columns: 74px 1fr 34px 56px;
+  grid-template-columns: 68px 1fr 34px minmax(54px, auto);
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11px;
   font-weight: 700;
 }
@@ -1323,10 +1330,10 @@ button:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* ── Transient Toast (centered in 50px header strip; drops below pull-down banner when open) ── */
+/* ── Transient Toast (positioned below 50px header / planning banner so it never overlaps office-tip) ── */
 .board-memo-toast {
   position: absolute;
-  top: 11px;
+  top: 56px;
   left: calc((100vw - var(--sidebar-width)) / 2);
   transform: translateX(-50%);
   z-index: 48;
@@ -1337,16 +1344,12 @@ button:focus-visible,
   font-size: 11.5px;
   font-weight: 700;
   box-shadow: var(--shadow-overlay);
-  max-width: 620px;
+  max-width: min(620px, calc(100vw - var(--sidebar-width) - 24px));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
   pointer-events: none;
-}
-
-.app-shell:has(.planning-bar.is-open) .board-memo-toast {
-  top: 56px;
 }
 
 /* ── Overlays (Anchored OVER the Office ONLY — Quarterly Report stays 100% visible!) ── */

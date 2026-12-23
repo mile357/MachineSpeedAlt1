@@ -164,10 +164,12 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
       return `${lastQ?.quarter || 0}:${lastQ?.actualProfit || 0}:${Math.floor(state.treasury.cash / 1000)}:${(state.kpiHistory || []).length}`;
     }
     if (mode === 'scores') {
-      return `scope:${opts.scoresScope}:mode:${opts.leaderboardMode}:loc:${(opts.localLeaderboardEntries || []).length}`;
+      const confSig = (opts.leaderboardEntries || []).map((e) => `${e.id || ''}:${e.finalValuation || 0}`).join(',');
+      const locSig = (opts.localLeaderboardEntries || []).map((e) => `${e.id || ''}:${e.finalValuation || 0}`).join(',');
+      return `scope:${opts.scoresScope}:mode:${opts.leaderboardMode}:conf:${confSig}:loc:${locSig}`;
     }
     if (mode === 'report') {
-      return `sub:${opts.lastSubmitMeta?.mode || ''}:${opts.lastSubmitMeta?.rank ?? ''}:${opts.lastSubmitMeta?.savedToShared ? 1 : 0}`;
+      return `sub:${opts.lastSubmitMeta?.mode || ''}:${opts.lastSubmitMeta?.rank ?? ''}:${opts.lastSubmitMeta?.savedToShared ? 1 : 0}:${opts.lastSubmitMeta?.remoteReason || ''}:${opts.lastSubmitMeta?.retrying ? 1 : 0}`;
     }
     return '';
   }
@@ -206,6 +208,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
       pendingStartConfirm,
       leaderboardMode,
       scoresScope,
+      leaderboardEntries,
       localLeaderboardEntries,
       lastSubmitMeta
     };

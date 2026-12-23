@@ -445,6 +445,11 @@ function completeMonth(state, data) {
       state.phase = 'quarterly_review';
       state.speed = 0;
       state.reviewPickedRooms = [];
+      for (const alert of state.pendingAlerts || []) {
+        if ((alert.remainingSec ?? 0) < 10) {
+          alert.remainingSec = 10;
+        }
+      }
       events.push({
         type: 'QUARTERLY_REVIEW_STARTED',
         quarter: q,

@@ -525,6 +525,52 @@ describe('iteration 4: 6-station cap, persistent desks, paused door-queuing & qu
     assert.ok(arriveRes.events.some((e) => e.type === 'STAFF_ARRIVED' && e.staffId === 'st_1' && e.room === 'dev'));
   });
 
+  test('mid-hallway reverse-redirect computes true return distance and third-room redirect resets transitProgress (no teleport)', () => {
+    let s = createGame(DATA, { seed: 4105, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+
+    // 1. Walk Alice sec -> dev for 0.2s (10% of 2.0s transit)
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'dev' }).state;
+    s = step(s, 0.2).state;
+    let alice = s.staff.find((u) => u.id === 'st_1');
+    assert.closeTo(alice.transitProgress, 0.1, 0.01);
+
+    // 2. Reverse back to sec -> transitProgress becomes 0.9 (10% remaining to sec), departedFromDoor clears
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'sec' }).state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.originRoom, 'dev');
+    assert.equal(alice.targetRoom, 'sec');
+    assert.closeTo(alice.transitProgress, 0.9, 0.01);
+    assert.equal(alice.departedFromDoor, false);
+
+    // 3. Immediately redirect mid-hallway to a third room (cx) -> must reset transitProgress to 0 (no 0.2s teleport!)
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'cx' }).state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.targetRoom, 'cx');
+    assert.equal(alice.transitProgress, 0, 'Redirecting mid-hallway to a 3rd room must reset transitProgress to 0');
+
+    s = step(s, 0.5).state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.targetRoom, 'cx', 'Must NOT teleport into cx after 0.5s');
+    assert.inRange(alice.transitProgress, 0.2, 0.35);
+
+    s = step(s, 2.0).state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.room, 'cx', 'Must arrive in cx after full transit duration');
+    assert.equal(alice.targetRoom, null);
+
+    // 4. Reverse back to origin after 10% travel arrives back in ~10% of duration (0.3s), not 90%
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'dev' }).state;
+    s = step(s, 0.2).state;
+    s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'st_1', targetRoom: 'cx' }).state;
+    s = step(s, 0.3).state;
+    alice = s.staff.find((u) => u.id === 'st_1');
+    assert.equal(alice.room, 'cx', 'Reversing at 10% must return to origin within ~10% transit time');
+    assert.equal(alice.targetRoom, null);
+  });
+
   test('quarter rollover settles in-flight transits cleanly before entering quarterly_review', () => {
     let s = createGame(DATA, { seed: 4104, startPhase: 'kickoff' });
     s.plannedIncidentMonths = [];

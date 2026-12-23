@@ -46,7 +46,16 @@
     <!-- Diegetic CEO Spotlight Tour (sibling outside office-stage & sidebar so both can be inert) -->
     <div id="tour-layer" class="tour-layer hidden" aria-hidden="true"></div>
 
-    <!-- ••• Settings Popover -->
+    <!-- Always-accessible ••• Settings trigger & popover (outside inert stage, sidebar & overlays) -->
+    <button
+      id="global-menu-btn"
+      type="button"
+      class="menu-btn"
+      aria-label="Open settings menu"
+      aria-haspopup="menu"
+      aria-expanded="false"
+      data-testid="btn-menu"
+    >•••</button>
     <div id="menu-popover" class="menu-popover hidden" role="menu" aria-label="Executive Settings"></div>
   </div>
 

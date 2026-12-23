@@ -29,6 +29,7 @@ from server.db import (
     init_db,
     list_top_runs,
     submit_run,
+    validate_run_payload,
 )
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -142,9 +143,30 @@ class ServerConfig:
         ).strip()
 
 
+def _normalize_etag(tag: str) -> str:
+    t = tag.strip()
+    if t.startswith("W/") or t.startswith("w/"):
+        t = t[2:].strip()
+    return t
+
+
+def _etag_matches(if_none_match: str, current_etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = _normalize_etag(current_etag)
+    for raw_part in if_none_match.split(","):
+        candidate = raw_part.strip()
+        if not candidate:
+            continue
+        if candidate == "*" or _normalize_etag(candidate) == target:
+            return True
+    return False
+
+
 class MachineSpeedHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
     def __init__(self, server_address: tuple[str, int], config: ServerConfig) -> None:
         self.config = config
@@ -155,6 +177,17 @@ class MachineSpeedHTTPServer(http.server.ThreadingHTTPServer):
 class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
     server_version = "MachineSpeed/1.0"
     sys_version = ""
+
+    def setup(self) -> None:
+        if hasattr(self.request, "settimeout"):
+            self.request.settimeout(15)
+        super().setup()
+
+    def _safe_write(self, data: bytes) -> None:
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
 
     @property
     def cfg(self) -> ServerConfig:
@@ -243,7 +276,7 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header(k, v)
         self.end_headers()
         if getattr(self, "command", "GET") != "HEAD":
-            self.wfile.write(body)
+            self._safe_write(body)
 
     def _send_text_error(self, status: int, message: str) -> None:
         body = f"{status} {message}\n".encode("utf-8")
@@ -253,7 +286,7 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if getattr(self, "command", "GET") != "HEAD":
-            self.wfile.write(body)
+            self._safe_write(body)
 
     def _check_origin_for_mutation(self) -> bool:
         raw_origin = self._safe_header("Origin")
@@ -324,6 +357,34 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(413, {"error": "Payload too large"})
             return
 
+        body_bytes = self.rfile.read(content_len)
+        try:
+            payload = json.loads(body_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"error": "Malformed JSON body"})
+            return
+
+        entry, err = validate_run_payload(payload)
+        if err or entry is None:
+            self._send_json(400, {"error": err or "Invalid run summary"})
+            return
+
+        if entry["seedSource"] == "custom":
+            board = list_top_runs(self.cfg.db_path, limit=DEFAULT_LIST_LIMIT, include_custom=False)
+            self._send_json(
+                201,
+                {
+                    "entry": entry,
+                    "entries": board["entries"],
+                    "rank": None,
+                    "totalRuns": board["totalRuns"],
+                    "isPersonalBest": False,
+                    "savedToShared": False,
+                    "mode": "conference",
+                },
+            )
+            return
+
         allowed, retry_after = check_and_record_rate_limit(
             self.cfg.db_path,
             f"submit:{self._client_ip()}",
@@ -336,13 +397,6 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
                 {"error": "Too many submissions; please retry shortly", "retryAfter": retry_after},
                 extra_headers={"Retry-After": str(retry_after)},
             )
-            return
-
-        body_bytes = self.rfile.read(content_len)
-        try:
-            payload = json.loads(body_bytes.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(400, {"error": "Malformed JSON body"})
             return
 
         result, err = submit_run(self.cfg.db_path, payload)
@@ -409,7 +463,21 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             or mimetypes.guess_type(str(candidate))[0]
             or "application/octet-stream"
         )
-        cache_control = "public, max-age=86400" if ext in {".png", ".svg", ".ico"} else "no-cache"
+        cache_control = "public, max-age=86400" if ext in {".png", ".svg", ".ico", ".m4a"} else "no-cache"
+
+        try:
+            stat = candidate.stat()
+        except OSError:
+            self._send_text_error(500, "Internal Server Error")
+            return
+
+        etag = f'W/"{stat.st_size}-{stat.st_mtime_ns}"'
+        if _etag_matches(self._safe_header("If-None-Match"), etag):
+            self.send_response(304)
+            self._write_security_headers(cache_control)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
 
         try:
             data = candidate.read_bytes()
@@ -421,9 +489,10 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
         self._write_security_headers(cache_control)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("ETag", etag)
         self.end_headers()
         if getattr(self, "command", "GET") != "HEAD":
-            self.wfile.write(data)
+            self._safe_write(data)
 
 
 def create_server(

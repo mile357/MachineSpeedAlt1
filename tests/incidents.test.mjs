@@ -174,20 +174,23 @@ describe('live office feed alerts, ambiguous options & red room event bars', () 
     assert.equal(s.departments.sec.activeEvent.workRemaining, 30, 'Empty room must stall at 0.0x');
     assert.closeTo(s.kpiRates.securityPosture, baselineSecRate - 18, 0.25, 'Drain must reflect live in kpiRates');
 
-    // Move 1 human + 1 AI agent into sec -> combined speed ~2.0x (clears twice as fast as 1.0x!)
+    // Move 1 human (1.0x) + 1 AI agent (1.0x full effectiveness in Security) into sec -> combined speed ~2.0x
     s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'h_dev', targetRoom: 'sec' }).state;
     s = dispatch(s, { type: 'MOVE_STAFF', staffId: 'a_cx', targetRoom: 'sec' }).state;
     // Allow transit (2s) then observe progress over 5s
     s = step(s, 3).state;
     const remAfterArrive = s.departments.sec.activeEvent.workRemaining;
-    assert.ok(s.departments.sec.activeEvent.currentSpeed > 1.8, `Expected ~2.0x combined speed, got ${s.departments.sec.activeEvent.currentSpeed}`);
+    assert.ok(
+      s.departments.sec.activeEvent.currentSpeed >= 1.98 && s.departments.sec.activeEvent.currentSpeed <= 2.1,
+      `Expected ~2.0x combined speed (1.0x human + 1.0x bot in sec), got ${s.departments.sec.activeEvent.currentSpeed}`
+    );
 
     s = step(s, 5).state;
     const progressMade = remAfterArrive - s.departments.sec.activeEvent.workRemaining;
-    assert.ok(progressMade > 9.0, `Expected >9 work cleared in 5s at ~2.0x, got ${progressMade}`);
+    assert.ok(progressMade > 9.5, `Expected >9.5 work cleared in 5s at ~2.0x, got ${progressMade}`);
 
     // Finish clearing the event -> emits EVENT_CLEARED and removes activeEvent
-    const rDone = step(s, 15);
+    const rDone = step(s, 25);
     s = rDone.state;
     assert.equal(s.departments.sec.activeEvent, null);
     assert.ok(rDone.events.some((e) => e.type === 'EVENT_CLEARED' && e.room === 'sec'));
@@ -277,11 +280,11 @@ describe('iteration 3: scarcity, surges, escalating cadence & talent attrition',
       assert.inRange(v, 40, 60);
     }
 
-    // Verify off-role human (<0.5x) and FetchBot Lite (0.45x) are NOT clamped to 0.5
+    // Verify off-role human (<0.5x) and FetchBot Lite (0.34x) are NOT clamped to 0.5
     const alice = a1.staff.find((u) => u.id === 'st_1');
     assert.inRange(alice.skills.cx, 0.35, 0.50);
     const sBot = dispatch(a1, { type: 'DEPLOY_AGENT', modelId: 'agent_intern_bot', targetRoom: 'cx' }).state;
-    assert.equal(sBot.roomMultipliers.cx, 0.45, 'FetchBot Lite must report exact 0.45x');
+    assert.equal(sBot.roomMultipliers.cx, 0.34, 'FetchBot Lite must report exact 0.34x');
     assert.equal(sBot.roomMultipliers.sec, alice.skills.sec, 'Alice reports exact sub-1.0x home skill');
   });
 
@@ -390,6 +393,25 @@ describe('iteration 3: scarcity, surges, escalating cadence & talent attrition',
     sExp = resExp.state;
     assert.ok(!sExp.staff.some((u) => u.id === eId), 'Unanswered poaching alert must lose human');
     assert.ok(resExp.events.some((e) => e.type === 'STAFF_DEPARTED' && e.reason === 'poaching_missed'));
+
+    // 5. Ghost employee: resolving bonus or raise after target already departed charges $0 and logs HR memo
+    for (const actionOpt of ['opt_poach_bonus', 'opt_poach_raise']) {
+      let sGhost = setupPoach(actionOpt === 'opt_poach_bonus' ? 1405 : 1406);
+      const ghostId = sGhost.pendingAlerts[0].targetStaffId;
+      sGhost.staff = sGhost.staff.filter((u) => u.id !== ghostId);
+      sGhost = dispatch(sGhost, { type: 'OPEN_ALERT', alertId: sGhost.pendingAlerts[0].id }).state;
+      const cashBeforeGhost = sGhost.treasury.cash;
+      const hrBeforeGhost = sGhost.treasury.cumulativeSpend.hrFees || 0;
+      const resGhost = dispatch(sGhost, { type: 'CHOOSE_INCIDENT_OPTION', optionId: actionOpt });
+      assert.ok(!resGhost.events.some((e) => e.type === 'ACTION_REJECTED'));
+      assert.equal(resGhost.state.treasury.cash, cashBeforeGhost, `${actionOpt} on departed employee must charge $0`);
+      assert.equal(resGhost.state.treasury.cumulativeSpend.hrFees || 0, hrBeforeGhost, `${actionOpt} must not log hrFees`);
+      assert.equal(resGhost.state.incidentHistory[0].rolledCost, 0);
+      assert.ok(
+        resGhost.state.memoLog[0].text.toLowerCase().includes('already departed'),
+        `Expected already-departed HR memo for ${actionOpt}, got: ${resGhost.state.memoLog[0].text}`
+      );
+    }
   });
 
   test('human hitting 100% burnout resigns with STAFF_DEPARTED (reason: burnout)', () => {
@@ -428,8 +450,8 @@ describe('pass 3: variance normalization, true dilemmas, option shuffle, auto-ex
       counts.add(slots.length);
       for (const sl of slots) {
         assert.inRange(sl.quarter, 2, 4, `poaching quarter must be Q2-Q4 (got ${sl.quarter})`);
-        if (sl.month === 12) {
-          assert.ok(sl.triggerProgress <= 0.45, `seed ${seed} M12 poaching triggerProgress=${sl.triggerProgress} > 0.45`);
+        if (sl.month % 3 === 0) {
+          assert.ok(sl.triggerProgress <= 0.45, `seed ${seed} M${sl.month} poaching triggerProgress=${sl.triggerProgress} > 0.45`);
         }
       }
     }

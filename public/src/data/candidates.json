@@ -136,7 +136,7 @@
       "id": "arch_flex_swiss",
       "primaryRole": "generalist",
       "title": "Full-Stack Swiss Army Knife",
-      "bio": "Unlocks any room's Tech Tree and jumps straight into whichever fire burns hottest.",
+      "bio": "Builds Upgrades in any room and jumps straight into whichever fire burns hottest.",
       "hireFeeRange": [24000, 32000],
       "salaryRange": [12500, 15000],
       "primarySkillRange": [0.58, 0.72],

@@ -574,30 +574,44 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     const targetName = targetUnit?.name || alert.targetStaffName || 'Teammate';
 
     if (opt.retentionAction === 'bonus') {
-      rolledCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
-      spendCash(state, 'hrFees', rolledCost, { affectsActualProfit: true });
-      if (targetUnit) {
+      if (!targetUnit) {
+        pushMemo(
+          state,
+          `${targetName} already departed before the retention bonus reached them — $0 charged.`,
+          'warn',
+          { sender: 'HR Desk', senderKind: 'exec' }
+        );
+      } else {
+        rolledCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
+        spendCash(state, 'hrFees', rolledCost, { affectsActualProfit: true });
         targetUnit.burnout = clamp((targetUnit.burnout || 0) - 15, 0, 100);
+        pushMemo(
+          state,
+          `Thanks for the $${Math.round(rolledCost / 1000)}k bonus — I'm staying! (-15% burnout)`,
+          'good',
+          { sender: targetName, senderKind: 'human' }
+        );
       }
-      pushMemo(
-        state,
-        `Thanks for the $${Math.round(rolledCost / 1000)}k bonus — I'm staying! (-15% burnout)`,
-        'good',
-        { sender: targetName, senderKind: 'human' }
-      );
     } else if (opt.retentionAction === 'raise') {
-      const sRange = Array.isArray(opt.salaryDeltaRange) ? opt.salaryDeltaRange : [2500, 4500];
-      const rawDelta = rollRangeInt(rolls, sRange);
-      const salaryDelta = Math.round(rawDelta / 500) * 500;
-      if (targetUnit) {
+      if (!targetUnit) {
+        pushMemo(
+          state,
+          `${targetName} already departed before the counter-offer reached them — no raise applied.`,
+          'warn',
+          { sender: 'HR Desk', senderKind: 'exec' }
+        );
+      } else {
+        const sRange = Array.isArray(opt.salaryDeltaRange) ? opt.salaryDeltaRange : [2500, 4500];
+        const rawDelta = rollRangeInt(rolls, sRange);
+        const salaryDelta = Math.round(rawDelta / 500) * 500;
         targetUnit.monthlySalary = (targetUnit.monthlySalary || 0) + salaryDelta;
+        pushMemo(
+          state,
+          `Appreciate the +$${(salaryDelta / 1000).toFixed(1)}k/mo match — staying put!`,
+          'warn',
+          { sender: targetName, senderKind: 'human' }
+        );
       }
-      pushMemo(
-        state,
-        `Appreciate the +$${(salaryDelta / 1000).toFixed(1)}k/mo match — staying put!`,
-        'warn',
-        { sender: targetName, senderKind: 'human' }
-      );
     } else if (opt.retentionAction === 'depart') {
       if (targetIdx >= 0) {
         const [removed] = state.staff.splice(targetIdx, 1);

@@ -1486,7 +1486,7 @@
         "id": "opt_blue_trust_eu",
         "requiredUpgradeId": "capex_cx_soc2_trust_center",
         "label": "Instant Evidence Pack & Board Waiver",
-        "description": "Automated Trust Center updates consent records instantly and answers the Dublin thread with proof.",
+        "description": "Automated Trust Center shares current data-processing disclosures and a verified fix timeline while CX tracks the banner update.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -1513,7 +1513,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "She switched her review to five stars and adopted two virtual corgis."
+        "resolutionMemo": "Transparent privacy docs cooled the Dublin thread while the gated consent toggle rolled out to prod."
       }
     },
     {
@@ -3692,7 +3692,7 @@
         "id": "opt_blue_sbom_cdn",
         "requiredUpgradeId": "capex_dev_sbom_signing",
         "label": "Verify Signatures & Block Poisoned Build",
-        "description": "Automated signing checks catch the leaked key and revoke it cleanly with zero downtime.",
+        "description": "Signed CI/CD pipelines verify no build artifacts were poisoned and roll out a fresh, rotated CDN signing key cleanly.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -3724,7 +3724,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "Pipeline secret-scanning shut down the hotlink leak automatically."
+        "resolutionMemo": "Verified build provenance cleared the pipeline and rolled out fresh CDN keys without breaking mobile clients."
       }
     },
     {
@@ -4444,7 +4444,7 @@
         "id": "opt_blue_status_dns",
         "requiredUpgradeId": "capex_cx_status_ai",
         "label": "One-Click Transparent Pet-Owner Update",
-        "description": "Redundant Status Hub keeps verified customer comms reachable while the spoofed transfer dies.",
+        "description": "Status Hub publishes on an independent domain to warn customers and share verified channels while Infra contests the registrar transfer.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -4476,7 +4476,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "Verified status comms kept enterprise buyers completely calm."
+        "resolutionMemo": "Out-of-band status updates kept buyers on verified channels while the spoofed transfer was blocked."
       }
     },
     {
@@ -5539,7 +5539,7 @@
         "id": "opt_blue_imm_holiday",
         "requiredUpgradeId": "capex_infra_immutable_backups",
         "label": "Refuse Ransom & Instant-Failover",
-        "description": "Immutable vault signatures confirm zero archive tampering in minutes, turning bluff to dust.",
+        "description": "Immutable backups guarantee clean recovery without paying ransom, buying Security calm room to verify egress logs for exfiltration.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -5571,7 +5571,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "Vault checksums exposed the bluff before champagne popped."
+        "resolutionMemo": "Verified clean recovery points took ransom off the table while egress logs confirmed no archive dump left the network."
       }
     },
     {
@@ -6458,7 +6458,7 @@
         "id": "opt_blue_status_store",
         "requiredUpgradeId": "capex_cx_status_ai",
         "label": "One-Click Transparent Pet-Owner Update",
-        "description": "Live Status Hub reassures subscribers immediately while verified metadata sails past review.",
+        "description": "Status Hub proactively notifies subscribers about the temporary review hold while the team files the updated privacy manifest.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -6485,7 +6485,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "Not a single holiday download missed \u2014 five-star streak preserved."
+        "resolutionMemo": "Clear updates kept existing users calm and prevented panic churn while the privacy label cleared review."
       }
     }
   ]

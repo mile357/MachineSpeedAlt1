@@ -14,7 +14,9 @@ import {
   DEFAULT_AUDIO_STORAGE_KEY,
   DEFAULT_MUSIC_STORAGE_KEY,
   MUSIC_MASTER_GAIN,
+  MUSIC_MAX_RETRIES,
   MUSIC_MODES,
+  MUSIC_RETRY_BACKOFF_MS,
   createAudioEngine,
 } from '../public/src/services/audio.js';
 
@@ -330,6 +332,9 @@ describe('AudioEngine Web Audio synth & HybridLeaderboardStore', () => {
       archetype: { id: 'wartime_legend', title: 'Wartime Legend' },
     });
     assert.equal(sub.savedToShared, true);
+    assert.equal(sub.seedSource, 'random');
+    assert.equal(sub.remoteReason, 'ok');
+    assert.equal(sub.remoteError, null);
     assert.equal(sub.rank, 1);
     assert.equal(sub.entries[0].playerLabel, 'SkiCISO');
 
@@ -342,6 +347,9 @@ describe('AudioEngine Web Audio synth & HybridLeaderboardStore', () => {
       finalValuation: 9_000_000,
     });
     assert.equal(customSub.savedToShared, false);
+    assert.equal(customSub.seedSource, 'custom');
+    assert.equal(customSub.remoteReason, 'custom_seed');
+    assert.equal(customSub.remoteError, null);
     assert.equal(remoteBoard.length, 1);
 
     // Offline/static fallback (404 from static http.server) degrades seamlessly to local
@@ -352,6 +360,89 @@ describe('AudioEngine Web Audio synth & HybridLeaderboardStore', () => {
     const localList = await offlineStore.listTop(10);
     assert.equal(offlineStore.getMode(), 'local');
     assert.equal(localList.length, 2, 'offline fallback reads locally saved runs');
+  });
+
+  test('HybridLeaderboardStore reports remoteReason accurately and retryRemoteUpload avoids local duplicates', async () => {
+    const mem = new Map();
+    const fakeStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    };
+
+    const runSummary = {
+      id: 'run_retry_1',
+      seed: 77771234,
+      seedSource: 'random',
+      outcome: 'victory',
+      monthsSurvived: 12,
+      finalValuation: 1_900_000,
+    };
+
+    // 429 -> rate_limited
+    const rateLimitedStore = new HybridLeaderboardStore({
+      storage: fakeStorage,
+      fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({ error: 'busy' }) }),
+    });
+    const r429 = await rateLimitedStore.submitRun(runSummary);
+    assert.equal(r429.savedToShared, false);
+    assert.equal(r429.seedSource, 'random');
+    assert.equal(r429.remoteReason, 'rate_limited');
+    assert.ok(typeof r429.remoteError === 'string' && r429.remoteError.length > 0);
+    assert.equal((await rateLimitedStore.listLocalTop(10)).length, 1);
+
+    // 500 -> server_error
+    const serverErrStore = new HybridLeaderboardStore({
+      storage: fakeStorage,
+      fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({ error: 'boom' }) }),
+    });
+    const r500 = await serverErrStore.retryRemoteUpload(runSummary);
+    assert.equal(r500.savedToShared, false);
+    assert.equal(r500.remoteReason, 'server_error');
+    assert.ok(typeof r500.remoteError === 'string' && r500.remoteError.length > 0);
+    assert.equal((await serverErrStore.listLocalTop(10)).length, 1, 'retry must not duplicate local entries');
+
+    // Network failure -> offline
+    const offlineStore = new HybridLeaderboardStore({
+      storage: fakeStorage,
+      fetchImpl: async () => { throw new Error('network down'); },
+    });
+    const rOff = await offlineStore.retryRemoteUpload(runSummary);
+    assert.equal(rOff.savedToShared, false);
+    assert.equal(rOff.remoteReason, 'offline');
+    assert.ok(typeof rOff.remoteError === 'string' && rOff.remoteError.length > 0);
+    assert.equal((await offlineStore.listLocalTop(10)).length, 1, 'retry must not duplicate local entries');
+
+    // Subsequent retry succeeds -> ok, remote saved, still only 1 local entry!
+    let postCalls = 0;
+    const recoveredStore = new HybridLeaderboardStore({
+      storage: fakeStorage,
+      fetchImpl: async (_url, opts = {}) => {
+        if (opts.method === 'POST') postCalls += 1;
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            entry: runSummary,
+            entries: [runSummary],
+            rank: 1,
+            totalRuns: 1,
+            isPersonalBest: true,
+            savedToShared: true,
+          }),
+        };
+      },
+    });
+    const rOk = await recoveredStore.retryRemoteUpload(runSummary);
+    assert.equal(postCalls, 1);
+    assert.equal(rOk.savedToShared, true);
+    assert.equal(rOk.seedSource, 'random');
+    assert.equal(rOk.remoteReason, 'ok');
+    assert.equal(rOk.remoteError, null);
+    assert.equal(rOk.rank, 1);
+    assert.equal(rOk.totalRuns, 1);
+    assert.equal(rOk.mode, 'conference');
+    assert.equal((await recoveredStore.listLocalTop(10)).length, 1, 'successful retry must not duplicate local entries');
   });
 });
 
@@ -641,7 +732,7 @@ describe('AudioEngine synchronized 3-stem adaptive music', () => {
     assert.equal(new Set(instances[0].sources.map((s) => s.startedAt)).size, 1);
   });
 
-  test('missing/failing fetch degrades silently without breaking SFX and allows retry', async () => {
+  test('missing/failing fetch degrades silently without breaking SFX and respects retry backoff & cap', async () => {
     const { FakeMusicAudioContext, instances } = makeFakeAudioContextClass();
 
     // Missing fetch
@@ -654,9 +745,12 @@ describe('AudioEngine synchronized 3-stem adaptive music', () => {
     assert.equal(noFetchEngine.playChime('select'), true);
     assert.equal(instances[0].oscillators.length, 1);
 
-    // Rejecting / non-OK fetch
+    // Rejecting / non-OK fetch respects backoff (2s) and succeeds after backoff elapses
+    let now = 10_000;
     let shouldFail = true;
+    let fetchCalls = 0;
     const flakyFetch = async () => {
+      fetchCalls += 1;
       if (shouldFail) throw new Error('network down');
       return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) };
     };
@@ -664,13 +758,117 @@ describe('AudioEngine synchronized 3-stem adaptive music', () => {
       storage: null,
       AudioContextClass: FakeMusicAudioContext,
       fetchImpl: flakyFetch,
+      nowFn: () => now,
     });
     assert.equal(await flakyEngine.unlock(), false);
+    assert.equal(fetchCalls, 3, 'attempt 1 fetches 3 stems');
     assert.equal(flakyEngine.playChime('select'), true);
 
-    // Recovery succeeds cleanly on subsequent unlock()
+    // Immediate retry before backoff window MUST NOT re-fetch
     shouldFail = false;
+    assert.equal(await flakyEngine.unlock(), false);
+    assert.equal(fetchCalls, 3, 'no retry allowed before backoff expires');
+
+    // Recovery succeeds cleanly once backoff elapses
+    now += MUSIC_RETRY_BACKOFF_MS[0];
     assert.equal(await flakyEngine.unlock(), true);
+    assert.equal(fetchCalls, 6);
     assert.equal(instances[1].sources.length, 3);
+
+    // Hard retry cap at MUSIC_MAX_RETRIES (3 attempts) with 2s / 6s backoff
+    let capNow = 0;
+    let capFetches = 0;
+    const alwaysFail = async () => {
+      capFetches += 1;
+      throw new Error('wifi offline');
+    };
+    const cappedEngine = createAudioEngine({
+      storage: null,
+      AudioContextClass: FakeMusicAudioContext,
+      fetchImpl: alwaysFail,
+      nowFn: () => capNow,
+    });
+    assert.equal(MUSIC_MAX_RETRIES, 3);
+    assert.equal(await cappedEngine.unlock(), false); // attempt 1
+    assert.equal(capFetches, 3);
+    capNow += 1999;
+    assert.equal(await cappedEngine.unlock(), false); // still backed off
+    assert.equal(capFetches, 3);
+    capNow += 1; // 2000ms
+    assert.equal(await cappedEngine.unlock(), false); // attempt 2
+    assert.equal(capFetches, 6);
+    capNow += 5999;
+    assert.equal(await cappedEngine.unlock(), false); // still backed off
+    assert.equal(capFetches, 6);
+    capNow += 1; // +6000ms
+    assert.equal(await cappedEngine.unlock(), false); // attempt 3 (final)
+    assert.equal(capFetches, 9);
+    capNow += 60_000;
+    assert.equal(await cappedEngine.unlock(), false); // capped permanently
+    assert.equal(capFetches, 9, 'must never issue a 4th attempt after 3 failures');
+  });
+
+  test('unlock() defers music stem fetch while muted and loads once unmuted', async () => {
+    const { FakeMusicAudioContext, instances } = makeFakeAudioContextClass();
+    const { fetchImpl, urls } = makeOkFetch();
+
+    const engine = createAudioEngine({
+      storage: null,
+      musicMuted: true,
+      AudioContextClass: FakeMusicAudioContext,
+      fetchImpl,
+    });
+    assert.equal(await engine.unlock(), false);
+    assert.equal(urls.length, 0, 'must not fetch .m4a stems while music is muted');
+
+    // Unmuting after unlock triggers stem loading cleanly
+    engine.setMusicMuted(false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(urls.length, 3, 'unmuting after unlock must fetch all 3 stems');
+    assert.equal(instances[0].sources.length, 3);
+  });
+
+  test('AudioEngine resumes iPad Safari interrupted AudioContext on unlock, playChime, and visibilitychange', () => {
+    const listeners = {};
+    const fakeDoc = {
+      hidden: false,
+      addEventListener(type, fn) {
+        listeners[type] = fn;
+      },
+    };
+
+    const { FakeMusicAudioContext, instances } = makeFakeAudioContextClass();
+    const engine = createAudioEngine({
+      storage: null,
+      musicMuted: true,
+      AudioContextClass: FakeMusicAudioContext,
+      doc: fakeDoc,
+    });
+
+    // unlock() creates ctx (suspended -> resumed)
+    engine.unlock();
+    const ctx = instances[0];
+    assert.equal(ctx.resumeCalls, 1);
+
+    // Simulate iPad Safari interrupting context -> unlock() resumes
+    ctx.state = 'interrupted';
+    engine.unlock();
+    assert.equal(ctx.resumeCalls, 2);
+
+    // Interrupted again -> playChime() resumes
+    ctx.state = 'interrupted';
+    assert.equal(engine.playChime('select'), true);
+    assert.equal(ctx.resumeCalls, 3);
+
+    // visibilitychange while hidden does NOT resume
+    ctx.state = 'interrupted';
+    fakeDoc.hidden = true;
+    listeners.visibilitychange();
+    assert.equal(ctx.resumeCalls, 3);
+
+    // visibilitychange returning to foreground DOES resume
+    fakeDoc.hidden = false;
+    listeners.visibilitychange();
+    assert.equal(ctx.resumeCalls, 4);
   });
 });

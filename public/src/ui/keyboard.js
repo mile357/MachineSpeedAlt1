@@ -6,6 +6,8 @@
 
 export function bindKeyboardShortcuts({
   onActivity,
+  isMenuOpen,
+  onCloseMenu,
   onEscape,
   isOverlayBlocked,
   isTourOpen,
@@ -20,6 +22,11 @@ export function bindKeyboardShortcuts({
   const onKeyDown = (e) => {
     onActivity?.();
     if (e.key === 'Escape') {
+      if (isMenuOpen?.()) {
+        e.preventDefault();
+        onCloseMenu?.();
+        return;
+      }
       if (isTourOpen?.()) {
         e.preventDefault();
         onTourSkip?.();
@@ -51,10 +58,16 @@ export function bindKeyboardShortcuts({
       return;
     }
     if (e.code === 'Space') {
-      if (target && target.closest && target.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]')) {
+      const interactiveEl = target && target.closest && target.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]');
+      const testId = interactiveEl?.getAttribute?.('data-testid') || '';
+      const isSpeedBtn = testId === 'btn-pause' || testId === 'btn-speed-1' || testId === 'btn-speed-2';
+      const isMenuBtn = testId === 'btn-menu';
+      const isKeyboardFocused = Boolean(interactiveEl?.matches?.(':focus-visible'));
+      const phase = getPhase?.();
+      if (interactiveEl && isKeyboardFocused && !(phase === 'running' && (isSpeedBtn || isMenuBtn))) {
         return;
       }
-      if (getPhase?.() === 'running') {
+      if (phase === 'running') {
         e.preventDefault();
         onTogglePause?.(getSpeed?.());
       }

@@ -33,7 +33,7 @@ function formatChatInitials(sender, senderKind, isAlertNotice) {
   return (parts[0] || 'OP').slice(0, 2).toUpperCase();
 }
 
-export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callbacks }) {
+export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fiscalCalendar, callbacks }) {
   sidebarEl.textContent = '';
 
   // ── 1. Clipboard Header ──
@@ -52,19 +52,16 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   period.textContent = 'Month 1 · Jan · FY26';
   titleWrap.append(eyebrow, title, period);
 
-  const menuBtn = document.createElement('button');
-  menuBtn.type = 'button';
-  menuBtn.className = 'menu-btn';
-  menuBtn.setAttribute('aria-label', 'Open settings menu');
-  menuBtn.setAttribute('aria-haspopup', 'menu');
-  menuBtn.setAttribute('aria-expanded', 'false');
-  menuBtn.setAttribute('data-testid', 'btn-menu');
-  menuBtn.textContent = '•••';
-  menuBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    callbacks.onToggleMenu();
-  });
-  header.append(titleWrap, menuBtn);
+  // Global ••• trigger lives outside inert sidebar/stage/overlays (#global-menu-btn)
+  const menuBtn = menuBtnEl || document.getElementById('global-menu-btn');
+  if (menuBtn) {
+    menuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onToggleMenu();
+      if (e.detail > 0 && typeof menuBtn.blur === 'function') menuBtn.blur();
+    });
+  }
+  header.append(titleWrap);
 
   // ── 2. Cash on Hand & Monthly Profit Card ──
   const treasuryCard = document.createElement('div');
@@ -205,14 +202,14 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const rate = document.createElement('span');
     rate.className = 'vital-rate is-flat';
     rate.setAttribute('data-testid', `vital-rate-${def.key}`);
-    rate.textContent = '— 0.0/m';
+    rate.textContent = '— 0.0';
     row.append(lbl, svg, val, rate);
     vitalsList.appendChild(row);
     vitalRefs[def.key] = { def, fill, val, rate };
   }
   vitalsCard.append(vLabel, vitalsList);
 
-  // ── 5. Team & AI Agents Summary ──
+  // ── 5. Team & AI Bots Summary ──
   const wfRow = document.createElement('div');
   wfRow.className = 'workforce-row tabular is-kickoff-collapsible';
   const humanPill = document.createElement('div');
@@ -229,7 +226,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
   agentPill.className = 'wf-pill';
   const agentVal = document.createElement('span');
   agentVal.className = 'wf-val';
-  agentVal.textContent = '🤖 0 AI Agents';
+  agentVal.textContent = '🤖 0 AI Bots';
   const agentSub = document.createElement('span');
   agentSub.className = 'wf-sub';
   agentSub.textContent = '0 Security drag';
@@ -325,18 +322,28 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     hint.className = 'kbd-hint';
     hint.textContent = `(${kbdHint})`;
     b.append(txt, hint);
-    b.addEventListener('click', onClick);
+    b.addEventListener('click', (e) => {
+      onClick(e);
+      if (e.detail > 0 && typeof b.blur === 'function') b.blur();
+    });
     return b;
   }
 
   let confirmRestart = false;
+
+  function blurMenuFocusOnPointer(e, btn) {
+    if (e.detail > 0) {
+      if (btn && typeof btn.blur === 'function') btn.blur();
+      if (menuBtn && typeof menuBtn.blur === 'function') menuBtn.blur();
+    }
+  }
 
   function renderMenu({ open, darkTheme, muted, musicMuted = false, autoResume, reduceMotion, tutorialEnabled = true }) {
     const key = `${open}|${darkTheme}|${muted}|${musicMuted}|${autoResume}|${reduceMotion}|${tutorialEnabled}`;
     if (key === lastMenuKey) return;
     lastMenuKey = key;
 
-    menuBtn.setAttribute('aria-expanded', String(open));
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', String(open));
     menuEl.classList.toggle('hidden', !open);
     if (!open) {
       confirmRestart = false;
@@ -367,6 +374,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
       btn.append(lbl, st);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        blurMenuFocusOnPointer(e, btn);
         it.action();
       });
       menuEl.appendChild(btn);
@@ -381,9 +389,10 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     scoresBtn.className = 'menu-item';
     scoresBtn.setAttribute('role', 'menuitem');
     scoresBtn.setAttribute('data-testid', 'menu-scores');
-    scoresBtn.textContent = 'Local High Scores';
+    scoresBtn.textContent = 'High Scores';
     scoresBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      blurMenuFocusOnPointer(e, scoresBtn);
       callbacks.onOpenScores();
     });
 
@@ -395,6 +404,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     seedBtn.textContent = 'Specify Seed…';
     seedBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      blurMenuFocusOnPointer(e, seedBtn);
       callbacks.onOpenSeedModal();
     });
 
@@ -407,6 +417,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     restartBtn.classList.toggle('is-confirming', confirmRestart);
     restartBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      blurMenuFocusOnPointer(e, restartBtn);
       if (!confirmRestart) {
         confirmRestart = true;
         restartBtn.textContent = 'Tap Again to Restart FY26';
@@ -540,7 +551,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
 
       const rateVal = state.kpiRates?.[def.key] ?? 0;
       const fmt = formatTraitRate(rateVal);
-      setText(ref.rate, fmt.text);
+      setText(ref.rate, fmt.text.replace(/\/m$/, ''));
       const nextRateCls = `vital-rate ${fmt.cls}`;
       if (ref.rate.className !== nextRateCls) ref.rate.className = nextRateCls;
     }
@@ -550,8 +561,8 @@ export function createQuarterlyReport({ sidebarEl, menuEl, fiscalCalendar, callb
     const agents = state.staff.filter((u) => u.kind === 'agent');
     const agentRisk = agents.reduce((sum, a) => sum + (a.aiRiskPerMonth || 0), 0);
     setText(humanVal, `👤 ${humans.length} ${humans.length === 1 ? 'Human' : 'Humans'}`);
-    setText(agentVal, `🤖 ${agents.length} AI ${agents.length === 1 ? 'Agent' : 'Agents'}`);
-    setText(agentSub, agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Tech Build` : '0 Security drag');
+    setText(agentVal, `🤖 ${agents.length} AI ${agents.length === 1 ? 'Bot' : 'Bots'}`);
+    setText(agentSub, agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Upgrades` : '0 Security drag');
     agentPill.classList.toggle('is-risk', agentRisk >= 4);
 
     // Team Chat — Pending Red Alerts (bottom-pinned right above speed cluster, cached DOM nodes)

@@ -11,10 +11,10 @@ export const KICKOFF_TUTORIAL_BEATS = [
     totalSteps: 5,
     badge: '1/5 · Your Goal',
     title: 'Welcome aboard, CIO',
-    lead: 'You have $320k and 4 departments — 2 start empty right now.',
+    lead: '$320k cash, 4 depts (2 start empty). Staff at 1.0× to hold steady.',
     bullets: [
-      { icon: '●', tone: 'neutral', text: 'Departments: Product / Dev · Security · Servers & Cloud · Help Desk' },
-      { icon: '●', tone: 'emerald', text: 'Win: Maximize Cash + H2 Profit Run-Rate × Health' },
+      { icon: '●', tone: 'neutral', text: 'Break-even: ≥1.0× grows a dept, <1.0× slips (1.5× during Surges)' },
+      { icon: '●', tone: 'emerald', text: 'Win: Max Cash + H2 Profit × Health (Security <40% hurts Customers, <20% drains Cash)' },
       { icon: '▲', tone: 'crimson', text: 'Early Loss: Cash below -$50k or 0% Customers' },
     ],
     nextLabel: 'Next: People →',
@@ -27,7 +27,7 @@ export const KICKOFF_TUTORIAL_BEATS = [
     senderKind: 'ceo',
     isTutorial: true,
     tone: 'tutorial',
-    text: 'You have $320k and 4 departments — 2 start empty right now. Departments: Product / Dev · Security · Servers & Cloud · Help Desk. Win: Maximize Cash + H2 Profit Run-Rate × Health. Early Loss: Cash below -$50k or 0% Customers.',
+    text: '$320k cash, 4 depts (2 start empty). Break-even: ≥1.0× grows a dept, <1.0× slips (1.5× during Surges). Win: Max Cash + H2 Profit × Health (Security <40% hurts Customers, <20% drains Cash). Early Loss: Cash below -$50k or 0% Customers.',
   },
   {
     id: 'kickoff_2',
@@ -62,8 +62,8 @@ export const KICKOFF_TUTORIAL_BEATS = [
     lead: 'Fast, tireless backup to fill gaps — with real trade-offs.',
     bullets: [
       { icon: '✓', tone: 'emerald', text: 'Cheaper & instant · zero burnout or poaching' },
-      { icon: '⚠', tone: 'amber', text: 'Drag Security down every month' },
-      { icon: '⚠', tone: 'amber', text: 'Drift quarterly · never build Upgrades' },
+      { icon: '⚠', tone: 'amber', text: 'Add monthly Security drag · drift quarterly' },
+      { icon: '⚠', tone: 'amber', text: "Can't build Upgrades (People only)" },
     ],
     nextLabel: 'Next: Upgrades →',
     spotlights: {
@@ -75,7 +75,7 @@ export const KICKOFF_TUTORIAL_BEATS = [
     senderKind: 'ceo',
     isTutorial: true,
     tone: 'tutorial',
-    text: 'Fast, tireless backup to fill gaps — with real trade-offs. Cheaper & instant · zero burnout or poaching. Drag Security down every month. Drift quarterly · never build Upgrades.',
+    text: "Fast, tireless backup to fill gaps — with real trade-offs. Cheaper & instant · zero burnout or poaching. Add monthly Security drag · drift quarterly. Can't build Upgrades (People only).",
   },
   {
     id: 'kickoff_4',
@@ -130,11 +130,11 @@ export const KICKOFF_TUTORIAL_BEATS = [
 export const TUTORIAL_COACHING = {
   firstIncident(title) {
     const label = title ? ` "${title}"` : '';
-    return `Red Alert${label}! Clock auto-paused — click the red card below to choose. Ignoring it triggers a harsher hit.`;
+    return `Red Alert${label}! Clock auto-paused — click the red alert card below within 20s to respond. Ignoring triggers worst-case impact.`;
   },
   firstPoaching(title) {
     const label = title ? ` (${title})` : '';
-    return `Poaching alert${label}! Clock auto-paused — check their profile below to match the offer or let them walk (-4 dept score if ignored).`;
+    return `Poaching alert${label}! Clock auto-paused — click the red alert card below Team Chat to match the offer or let them walk (-4 dept score if ignored).`;
   },
   firstReview(nextQuarter) {
     return `Q${nextQuarter} planning is open! Queue Upgrades on your open departments (People build them; AI Bots don't; crises pause builds), then press ▶ 1x / 2x.`;

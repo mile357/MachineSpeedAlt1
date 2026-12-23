@@ -105,7 +105,7 @@ export function createProfileCard({ profileCardEl, callbacks }) {
       riskChip.textContent = `-${u.aiRiskPerMonth} Sec/mo`;
       const noBuild = document.createElement('span');
       noBuild.className = 'delta-chip is-warn';
-      noBuild.textContent = 'No Tech Build';
+      noBuild.textContent = 'No Upgrades';
       tags.append(riskChip, noBuild);
       if (drift !== 0) {
         const dChip = document.createElement('span');

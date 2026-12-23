@@ -328,6 +328,32 @@ export function createLeaderboardStore(options) {
  * Uses same-origin `/api/leaderboard` when hosted on the Python/SQLite server
  * and seamlessly falls back to `LocalLeaderboardStore` on static/offline hosts.
  */
+function classifyRemoteError(err) {
+  const status = Number(err?.status ?? 0);
+  if (status === 429) {
+    return {
+      remoteReason: 'rate_limited',
+      remoteError: 'Shared leaderboard is busy (HTTP 429)',
+    };
+  }
+  if (status >= 400) {
+    return {
+      remoteReason: 'server_error',
+      remoteError: `Shared leaderboard error (HTTP ${status})`,
+    };
+  }
+  if (err?.name === 'AbortError') {
+    return {
+      remoteReason: 'offline',
+      remoteError: 'Upload timed out — server unreachable',
+    };
+  }
+  return {
+    remoteReason: 'offline',
+    remoteError: 'Network error — could not reach shared leaderboard',
+  };
+}
+
 export class HybridLeaderboardStore {
   constructor({
     baseUrl = '',
@@ -412,7 +438,9 @@ export class HybridLeaderboardStore {
       });
       if (!res || !res.ok) {
         const status = res ? res.status : 0;
-        throw new Error(`HTTP ${status}`);
+        const err = new Error(`HTTP ${status}`);
+        err.status = status;
+        throw err;
       }
       return await res.json();
     } finally {
@@ -441,14 +469,9 @@ export class HybridLeaderboardStore {
     return this.local.listTop(cap);
   }
 
-  async submitRun(summary) {
-    const enriched = {
-      ...summary,
-      playerLabel: sanitizePlayerLabel(summary?.playerLabel || this.getPlayerLabel()),
-    };
-    const localRes = await this.local.submitRun(enriched);
-
-    if (enriched.seedSource === 'custom') {
+  async _submitRemoteOnly(enriched, localRes) {
+    const seedSource = enriched.seedSource === 'custom' ? 'custom' : 'random';
+    if (seedSource === 'custom') {
       return {
         ...localRes,
         localEntries: localRes.entries,
@@ -456,6 +479,9 @@ export class HybridLeaderboardStore {
         savedToShared: false,
         mode: this._mode,
         totalRuns: this._totalRemoteRuns,
+        seedSource: 'custom',
+        remoteReason: 'custom_seed',
+        remoteError: null,
       };
     }
 
@@ -469,6 +495,7 @@ export class HybridLeaderboardStore {
         this._mode = 'conference';
         this._remoteEntries = remote.entries.map(sanitizeEntry).filter(Boolean);
         this._totalRemoteRuns = Number(remote.totalRuns) || this._remoteEntries.length;
+        const savedToShared = Boolean(remote.savedToShared);
         return {
           entry: sanitizeEntry(remote.entry) || localRes.entry,
           entries: this._remoteEntries,
@@ -476,21 +503,70 @@ export class HybridLeaderboardStore {
           rank: remote.rank ?? null,
           totalRuns: this._totalRemoteRuns,
           isPersonalBest: Boolean(remote.isPersonalBest),
-          savedToShared: Boolean(remote.savedToShared),
+          savedToShared,
           mode: 'conference',
+          seedSource,
+          remoteReason: savedToShared ? 'ok' : 'custom_seed',
+          remoteError: null,
         };
       }
-    } catch {
-      // Offline / static / rate-limited: local save already succeeded
+      return {
+        ...localRes,
+        localEntries: localRes.entries,
+        savedToShared: false,
+        mode: this._mode,
+        totalRuns: this._totalRemoteRuns,
+        seedSource,
+        remoteReason: 'server_error',
+        remoteError: 'Unexpected response from shared leaderboard',
+      };
+    } catch (err) {
+      const { remoteReason, remoteError } = classifyRemoteError(err);
+      return {
+        ...localRes,
+        localEntries: localRes.entries,
+        savedToShared: false,
+        mode: this._mode,
+        totalRuns: this._totalRemoteRuns,
+        seedSource,
+        remoteReason,
+        remoteError,
+      };
     }
+  }
 
-    return {
-      ...localRes,
-      localEntries: localRes.entries,
-      savedToShared: false,
-      mode: this._mode,
-      totalRuns: this._totalRemoteRuns,
+  async submitRun(summary) {
+    const seedSource = summary?.seedSource === 'custom' ? 'custom' : 'random';
+    const enriched = {
+      ...summary,
+      seedSource,
+      playerLabel: sanitizePlayerLabel(summary?.playerLabel || this.getPlayerLabel()),
     };
+    const localRes = await this.local.submitRun(enriched);
+    return this._submitRemoteOnly(enriched, localRes);
+  }
+
+  /**
+   * Retry ONLY the remote POST /api/leaderboard upload without duplicating the local entry.
+   * @param {object} summary
+   */
+  async retryRemoteUpload(summary) {
+    const seedSource = summary?.seedSource === 'custom' ? 'custom' : 'random';
+    const enriched = {
+      ...summary,
+      seedSource,
+      playerLabel: sanitizePlayerLabel(summary?.playerLabel || this.getPlayerLabel()),
+    };
+    const localEntries = await this.local.listTop(this.local.maxEntries);
+    const matchedIdx = enriched.id ? localEntries.findIndex((e) => e.id === enriched.id) : -1;
+    const entry = matchedIdx >= 0 ? localEntries[matchedIdx] : sanitizeEntry(enriched);
+    const localRes = {
+      entry,
+      entries: localEntries,
+      rank: matchedIdx >= 0 ? matchedIdx + 1 : null,
+      isPersonalBest: false,
+    };
+    return this._submitRemoteOnly(enriched, localRes);
   }
 
   async clear() {

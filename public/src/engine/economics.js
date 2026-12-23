@@ -332,8 +332,18 @@ export function applyQuarterlyAgentDrift(state) {
 
   for (const unit of state.staff) {
     if (unit.kind !== 'agent') continue;
-    const minD = typeof unit.driftMin === 'number' ? unit.driftMin : -0.3;
-    const maxD = typeof unit.driftMax === 'number' ? unit.driftMax : 0.3;
+    let minD = typeof unit.driftMin === 'number' ? unit.driftMin : -0.3;
+    let maxD = typeof unit.driftMax === 'number' ? unit.driftMax : 0.3;
+
+    // CISO Easter egg: Autonomous AI bots can genuinely help defend Security at
+    // full speed on day one, but attackers actively target and probe SecOps bots
+    // over time (prompt-injection, poisoning, evasion). So we quietly tip their
+    // quarterly drift window downward (-0.10) — static "set-and-forget" Security
+    // bots degrade unless you rotate or replace them.
+    if (!unit.targetRoom && unit.room === 'sec') {
+      minD = round2(minD - 0.1);
+      maxD = round2(maxD - 0.1);
+    }
 
     const r = nextFloat(state.rngState);
     state.rngState = r.nextState;
@@ -532,7 +542,7 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (agentCount >= 3 && cumulativeSpend.agentCompute > cumulativeSpend.payroll * 0.35) {
+  if (agentCount >= 3 && cumulativeSpend.agentCompute > cumulativeSpend.payroll * 0.25) {
     return {
       id: 'agent_gambler',
       title: 'Agent Fleet Gambler',
@@ -548,19 +558,19 @@ export function classifyCioArchetype(state, valuationInfo) {
     };
   }
 
-  if (valuationInfo.healthMultiplier >= 1.22 && blueUsed >= 2 && totalExpired === 0 && missedQ <= 1) {
-    return {
-      id: 'wartime_legend',
-      title: 'Wartime Legend',
-      tagline: 'Turned crises into non-events while compounding enterprise valuation at machine speed.',
-    };
-  }
-
   if (secCapexCount >= 3 && state.kpis.securityPosture >= 80 && capexCount >= 6) {
     return {
       id: 'over_engineered_bunker',
       title: 'Over-Engineered Bunker',
       tagline: 'Fort Knox for virtual corgis — zero breaches, bulletproof audit vault.',
+    };
+  }
+
+  if (valuationInfo.healthMultiplier >= 1.22 && blueUsed >= 2 && totalExpired === 0 && missedQ <= 1) {
+    return {
+      id: 'wartime_legend',
+      title: 'Wartime Legend',
+      tagline: 'Turned crises into non-events while compounding enterprise valuation at machine speed.',
     };
   }
 

@@ -10,19 +10,34 @@ import tempfile
 import unittest
 
 from server import ServerConfig
-from server.app import MachineSpeedRequestHandler
+from server.app import MachineSpeedHTTPServer, MachineSpeedRequestHandler
 from server.db import connect_db, init_db, sanitize_player_label, validate_run_payload
 
 
 class _FakeSocket:
     """In-memory socket shim exercising full HTTP/1.1 wire framing without opening TCP ports."""
 
-    def __init__(self, raw_request: bytes) -> None:
+    def __init__(self, raw_request: bytes, *, raise_on_write: Exception | None = None) -> None:
         self._in = io.BytesIO(raw_request)
         self._out = io.BytesIO()
+        self.timeout_set = None
+        self._raise_on_write = raise_on_write
+
+    def settimeout(self, timeout: float | None) -> None:
+        self.timeout_set = timeout
 
     def makefile(self, mode: str, *_args, **_kwargs):
-        return self._in if "r" in mode else self._out
+        if "r" in mode:
+            return self._in
+        if self._raise_on_write is not None:
+            exc = self._raise_on_write
+
+            class _FailingWriter(io.BytesIO):
+                def write(self, b):
+                    raise exc
+
+            return _FailingWriter()
+        return self._out
 
     def sendall(self, data: bytes) -> None:
         self._out.write(data)
@@ -178,12 +193,120 @@ class TestServerHttpAndSecurity(unittest.TestCase):
             st, _, _ = self.fx.request("GET", blocked)
             self.assertEqual(st, 403, f"Expected 403 for {blocked}, got {st}")
 
-    def test_audio_m4a_mime_type_and_nosniff(self) -> None:
+    def test_audio_m4a_mime_type_caching_etag_304_and_nosniff(self) -> None:
         status, hdrs, body = self.fx.request("GET", "/assets/bgm-calm.m4a")
         self.assertEqual(status, 200)
         self.assertEqual(hdrs["content-type"], "audio/mp4")
         self.assertEqual(hdrs["x-content-type-options"], "nosniff")
+        self.assertEqual(hdrs["cache-control"], "public, max-age=86400")
+        etag = hdrs.get("etag", "")
+        self.assertTrue(etag.startswith('W/"') and etag.endswith('"'), f"Expected weak ETag, got {etag!r}")
         self.assertGreater(len(body), 0)
+
+        # Matching weak ETag returns 304 Not Modified with empty body + security headers
+        st304, hdrs304, body304 = self.fx.request(
+            "GET",
+            "/assets/bgm-calm.m4a",
+            headers={"If-None-Match": etag},
+        )
+        self.assertEqual(st304, 304)
+        self.assertEqual(body304, b"")
+        self.assertEqual(hdrs304["etag"], etag)
+        self.assertEqual(hdrs304["cache-control"], "public, max-age=86400")
+        self.assertEqual(hdrs304["x-content-type-options"], "nosniff")
+        self.assertIn("default-src 'self'", hdrs304["content-security-policy"])
+
+        # Comma-separated / strong-form ETag comparison also yields 304
+        strong_tag = etag[2:]
+        st304_list, _, body304_list = self.fx.request(
+            "GET",
+            "/assets/bgm-calm.m4a",
+            headers={"If-None-Match": f'"other", {strong_tag}'},
+        )
+        self.assertEqual(st304_list, 304)
+        self.assertEqual(body304_list, b"")
+
+        # Non-matching ETag serves full 200
+        st200, _, body200 = self.fx.request(
+            "GET",
+            "/assets/bgm-calm.m4a",
+            headers={"If-None-Match": 'W/"0-0"'},
+        )
+        self.assertEqual(st200, 200)
+        self.assertEqual(body200, body)
+
+        # JS files also carry weak ETag + 304 while staying no-cache
+        st_js, hdrs_js, _ = self.fx.request("GET", "/src/main.js")
+        self.assertEqual(st_js, 200)
+        self.assertEqual(hdrs_js["cache-control"], "no-cache")
+        self.assertTrue(hdrs_js["etag"].startswith('W/"'))
+        st_js_304, hdrs_js_304, body_js_304 = self.fx.request(
+            "GET",
+            "/src/main.js",
+            headers={"If-None-Match": hdrs_js["etag"]},
+        )
+        self.assertEqual(st_js_304, 304)
+        self.assertEqual(body_js_304, b"")
+        self.assertEqual(hdrs_js_304["cache-control"], "no-cache")
+
+    def test_server_burst_queue_socket_timeout_and_write_errors(self) -> None:
+        self.assertGreaterEqual(MachineSpeedHTTPServer.request_queue_size, 128)
+
+        raw_req = b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:8000\r\nConnection: close\r\n\r\n"
+        sock = _FakeSocket(raw_req)
+        MachineSpeedRequestHandler(sock, ("127.0.0.1", 54321), self.fx._server)
+        self.assertEqual(sock.timeout_set, 15)
+
+        # Client aborting mid-write must not raise BrokenPipeError / ConnectionResetError / TimeoutError
+        for exc in (BrokenPipeError("broken"), ConnectionResetError("reset"), TimeoutError("timeout")):
+            failing_sock = _FakeSocket(raw_req, raise_on_write=exc)
+            MachineSpeedRequestHandler(failing_sock, ("127.0.0.1", 54321), self.fx._server)
+            self.assertEqual(failing_sock.timeout_set, 15)
+
+    def test_custom_seed_and_invalid_post_do_not_consume_rate_limit(self) -> None:
+        fx = _ServerFixture(rate_limit_per_min=1)
+        try:
+            origin = f"http://127.0.0.1:{fx.port}"
+            json_hdrs = {"Content-Type": "application/json", "Origin": origin}
+
+            # Invalid JSON and empty object must not burn the 1-req/min bucket
+            st_bad, _, _ = fx.request("POST", "/api/leaderboard", "{bad json", headers=json_hdrs)
+            self.assertEqual(st_bad, 400)
+            st_empty, _, _ = fx.request("POST", "/api/leaderboard", "{}", headers=json_hdrs)
+            self.assertEqual(st_empty, 400)
+
+            # Multiple custom-seed submissions must not burn the 1-req/min bucket
+            for i in range(3):
+                st_c, _, b_c = fx.request(
+                    "POST",
+                    "/api/leaderboard",
+                    json.dumps(sample_run(id=f"cust_{i}", seedSource="custom")),
+                    headers=json_hdrs,
+                )
+                self.assertEqual(st_c, 201)
+                self.assertFalse(json.loads(b_c)["savedToShared"])
+
+            # First real random-seed run still succeeds
+            st_r1, _, b_r1 = fx.request(
+                "POST",
+                "/api/leaderboard",
+                json.dumps(sample_run(id="rand_1", seedSource="random")),
+                headers=json_hdrs,
+            )
+            self.assertEqual(st_r1, 201)
+            self.assertTrue(json.loads(b_r1)["savedToShared"])
+
+            # Second random-seed run hits the rate limit (429)
+            st_r2, hdrs_r2, _ = fx.request(
+                "POST",
+                "/api/leaderboard",
+                json.dumps(sample_run(id="rand_2", seedSource="random")),
+                headers=json_hdrs,
+            )
+            self.assertEqual(st_r2, 429)
+            self.assertIn("retry-after", hdrs_r2)
+        finally:
+            fx.close()
 
     def test_health_and_leaderboard_round_trip_ranking_and_seed_isolation(self) -> None:
         for health_path in ("/api/health", "/api/health/"):

@@ -107,7 +107,9 @@ export function getRoomOccupancy(state, deptId) {
 
 export function getUnitSkill(unit, deptId) {
   if (!unit) return 1.0;
-  if (unit.kind === 'agent') return Number(unit.skill ?? 1.0);
+  if (unit.kind === 'agent') {
+    return Number(unit.skill ?? 1.0);
+  }
   if (unit.skills && typeof unit.skills[deptId] === 'number') return unit.skills[deptId];
   return unit.role === deptId ? 0.75 : (unit.role === 'generalist' ? 0.62 : 0.42);
 }

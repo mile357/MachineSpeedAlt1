@@ -251,9 +251,12 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
   });
 
   function bindActivate(node, handler) {
-    node.addEventListener('click', handler);
+    node.addEventListener('click', (e) => {
+      handler(e);
+      if (e.detail > 0 && typeof node.blur === 'function') node.blur();
+    });
     node.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
+      if (e.key === 'Enter' || (e.key === ' ' && node.matches?.(':focus-visible'))) {
         e.preventDefault();
         handler(e);
       }
@@ -948,7 +951,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       const { u, x, y, pose, stride, isQueued, isWalking, isSel } = item;
       const showDest = Boolean(u.targetRoom && (isQueued || isWalking) && gatherState.mode === 'office');
       const drift = u.kind === 'agent' ? (u.lastDriftDelta || 0) : 0;
-      const shortName = u.kind === 'agent' ? u.name.split(' ')[0].slice(0, 8) : u.name.split(' ')[0];
+      const shortName = u.name.split(' ')[0];
       const sk = getUnitSkill(u, u.targetRoom || u.room);
       const plateTxt = showDest
         ? `${shortName} → ${DEPT_SHORT[u.targetRoom] || u.targetRoom}`
@@ -974,7 +977,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
         rec.key = structKey;
         ag.textContent = '';
         ag.setAttribute('class', `svg-actor${isSel ? ' is-selected' : ''}`);
-        ag.setAttribute('aria-label', `${u.name}, ${u.kind === 'agent' ? 'AI Agent' : 'Human'}, ${ariaSkill}x`);
+        ag.setAttribute('aria-label', `${u.name}, ${u.kind === 'agent' ? 'AI Bot' : 'Human'}, ${ariaSkill}x`);
 
         el('rect', { x: -29, y: -32, width: 58, height: 60, rx: 10, fill: 'transparent' }, ag);
         el('circle', {
@@ -989,7 +992,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
         if (u.kind === 'agent') drawPixelBot(ag, 0, -4, u, pose === 'walk');
         else drawPixelHuman(ag, 0, 0, u, pose, stride);
 
-        const plateW = Math.max(62, plateTxt.length * 6.0 + 12);
+        const plateW = Math.max(62, Math.ceil(plateTxt.length * 6.0 + 14));
         const plateTop = 9;
         const plateFill = showDest ? p.plateDest.fill : p.labelBg;
         const plateStroke = showDest

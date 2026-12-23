@@ -291,10 +291,14 @@ export function dispatchStaffMove(state, staffId, targetRoom, data) {
   if (unit.targetRoom) {
     unit.targetRoom = targetRoom;
     unit.targetStationIndex = slot;
-    if ((unit.transitProgress || 0) <= 0) {
-      unit.queuedWhilePaused = isPaused;
-      unit.departedFromDoor = isPaused;
+    if ((unit.transitProgress || 0) > 0) {
+      // Prevent carrying over a high transitProgress (e.g. 0.9 after reversing A->B back to A)
+      // into a new corridor leg toward a third room C, which would teleport the unit to C.
+      unit.transitProgress = 0;
+      unit.transitDurationSec = getTransitDuration(unit, data);
     }
+    unit.queuedWhilePaused = isPaused;
+    unit.departedFromDoor = isPaused;
   } else {
     unit.originRoom = unit.room;
     unit.originStationIndex = Number.isInteger(unit.stationIndex) ? unit.stationIndex : null;

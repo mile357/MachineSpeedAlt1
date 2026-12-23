@@ -40,7 +40,8 @@ import {
   getProductFactor,
   getSecurityIncidentMultiplier,
 } from '../public/src/engine/economics.js';
-import { getBurnoutFactor } from '../public/src/engine/staff.js';
+import { getBurnoutFactor, getEffectiveRoomOutput, previewStaffSelection } from '../public/src/engine/staff.js';
+import { getUnitSkill } from '../public/src/ui/shared.js';
 import {
   buildPendingAlert,
   queueAlert,
@@ -353,7 +354,7 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     const alert = buildPendingAlert(sEmpty, getData(sEmpty), incDef);
     assert.equal(alert.blueOptionUnlocked, true, 'Blue Option must stay unlocked in deserted room');
 
-    // 2. Partial staffing (0.2x AI bot with 0 risk): 40% passive bonus (3.5 * 0.4 = +1.4/mo)
+    // 2. Partial staffing (0.2x effective room output — 0.2x AI bot at full 1.0x in Security): 40% passive bonus
     const sPartial = setupRoom([
       {
         id: 'bot_02',
@@ -429,26 +430,69 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
   test('Month-12 alerts clamp triggerProgress <= 0.48 across 20 seeds; remaining pendingAlerts auto-expire before victory/defeat', () => {
     assert.equal(MONTH12_MAX_ALERT_PROGRESS, 0.48);
 
-    // 1. 20 seeds: every Month-12 incident & poaching slot <= 0.48
+    // 1. 20 seeds: every quarter-end month (3, 6, 9, 12) incident & poaching slot <= 0.48
     for (let seed = 1000; seed < 1020; seed += 1) {
       const incPlan = planIncidentSchedule(seed * 7919);
       for (const sl of incPlan.schedule) {
-        if (sl.month === 12) {
+        if (sl.month % 3 === 0) {
           assert.ok(
             sl.triggerProgress <= MONTH12_MAX_ALERT_PROGRESS,
-            `Seed ${seed} M12 incident triggerProgress=${sl.triggerProgress} exceeded ${MONTH12_MAX_ALERT_PROGRESS}`
+            `Seed ${seed} M${sl.month} incident triggerProgress=${sl.triggerProgress} exceeded ${MONTH12_MAX_ALERT_PROGRESS}`
           );
         }
       }
       const poachPlan = planPoachingSchedule(incPlan.rngState);
       for (const sl of poachPlan.schedule) {
-        if (sl.month === 12) {
+        if (sl.month % 3 === 0) {
           assert.ok(
             sl.triggerProgress <= MONTH12_MAX_ALERT_PROGRESS,
-            `Seed ${seed} M12 poaching triggerProgress=${sl.triggerProgress} exceeded ${MONTH12_MAX_ALERT_PROGRESS}`
+            `Seed ${seed} M${sl.month} poaching triggerProgress=${sl.triggerProgress} exceeded ${MONTH12_MAX_ALERT_PROGRESS}`
           );
         }
       }
+    }
+
+    // 1b. Entering quarterly_review floors surviving pendingAlerts with remainingSec < 10 up to 10
+    {
+      let sQ = createGame(DATA, { seed: 5109, startPhase: 'kickoff' });
+      sQ.plannedIncidentMonths = [];
+      sQ.plannedPoachingSlots = [];
+      sQ.month = 3;
+      sQ.quarter = 1;
+      sQ.monthProgress = 0.99;
+      sQ.treasury.cash = 500000;
+      sQ.boardHistory = [
+        { month: 1, quarter: 1, targetProfit: 16000, actualProfit: 40000, operatingProfit: 40000, missedTarget: false },
+        { month: 2, quarter: 1, targetProfit: 20000, actualProfit: 40000, operatingProfit: 40000, missedTarget: false },
+      ];
+      sQ = dispatch(sQ, { type: 'START_QUARTER', speed: 1 }).state;
+      sQ.pendingAlerts = [
+        {
+          id: 'alert_low_rem',
+          incidentId: 'inc_low_rem',
+          quarter: 1,
+          title: 'Low Timer Alert',
+          remainingSec: 3.5,
+          totalSec: ALERT_TIMEOUT_SEC,
+          options: [{ id: 'opt_w', label: 'W', costRange: [5000, 5000], isWorstDefault: true, roomImpacts: [] }],
+        },
+        {
+          id: 'alert_high_rem',
+          incidentId: 'inc_high_rem',
+          quarter: 1,
+          title: 'Healthy Timer Alert',
+          remainingSec: 15,
+          totalSec: ALERT_TIMEOUT_SEC,
+          options: [{ id: 'opt_w2', label: 'W', costRange: [5000, 5000], isWorstDefault: true, roomImpacts: [] }],
+        },
+      ];
+      const rQ = step(sQ, 1.0);
+      assert.equal(rQ.state.phase, 'quarterly_review');
+      const lowAlert = rQ.state.pendingAlerts.find((a) => a.id === 'alert_low_rem');
+      const highAlert = rQ.state.pendingAlerts.find((a) => a.id === 'alert_high_rem');
+      assert.ok(lowAlert && lowAlert.remainingSec >= 10, `Expected floored remainingSec >= 10, got ${lowAlert?.remainingSec}`);
+      assert.equal(lowAlert.remainingSec, 10);
+      assert.ok(highAlert && highAlert.remainingSec >= 10, `Expected high alert preserved >= 10, got ${highAlert?.remainingSec}`);
     }
 
     // 2. Non-fatal pendingAlert at end of Month 12 is auto-executed via isWorstDefault before victory
@@ -636,7 +680,7 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     assert.equal(blueAtZero.cost, 10000);
     assert.equal(blueAtZero.work, 20);
 
-    // 2. Security = 0% applies -6.0/mo Trust bleed into kpiRates.customerTrust and $18,000/mo monthlySecurityDrag into netMonthlyCashFlow
+    // 2. Security = 0% applies -6.0/mo Trust bleed into kpiRates.customerTrust and $28,000/mo monthlySecurityDrag into netMonthlyCashFlow
     let sClean = createGame(DATA, { seed: 5108, startPhase: 'kickoff' });
     sClean.plannedIncidentMonths = [];
     sClean.plannedPoachingSlots = [];
@@ -650,7 +694,7 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     sExposed = dispatch(sExposed, { type: 'START_QUARTER', speed: 1 }).state;
 
     assert.equal(sClean.treasury.monthlySecurityDrag, 0);
-    assert.equal(sExposed.treasury.monthlySecurityDrag, 18000);
+    assert.equal(sExposed.treasury.monthlySecurityDrag, 28000);
     assert.closeTo(
       sClean.kpiRates.customerTrust - sExposed.kpiRates.customerTrust,
       6.0,
@@ -659,24 +703,101 @@ describe('iteration 5 (pass 1): valuation integrity, burnout/staffing guardrails
     );
     assert.equal(
       sClean.treasury.netMonthlyCashFlow - sExposed.treasury.netMonthlyCashFlow,
-      18000,
-      'Security=0% must subtract $18,000/mo monthlySecurityDrag from netMonthlyCashFlow'
+      28000,
+      'Security=0% must subtract $28,000/mo monthlySecurityDrag from netMonthlyCashFlow'
     );
   });
 });
 
 describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused builds, correlated HR & missed-quarter penalty', () => {
-  test('bot 4-tier curve, 1-month decommission wind-down fee, and SKILL_MIN drift floor (no upward bounce)', () => {
+  test('bot 4-tier curve, full 1.0x Security output, downward sec drift, 1-month decommission wind-down fee & SKILL_MIN floor', () => {
     const expectedSkills = {
-      agent_intern_bot: 0.45,
+      agent_intern_bot: 0.34,
       agent_copilot_pro: 0.68,
-      agent_turbo_swarm: 0.94,
-      agent_frontier_oracle: 1.22,
+      agent_turbo_swarm: 0.98,
+      agent_frontier_oracle: 1.25,
     };
     const models = DATA.agents.models;
     assert.equal(models.length, 4);
     for (const m of models) {
       assert.equal(m.baseSkill, expectedSkills[m.id], `Unexpected baseSkill for ${m.id}`);
+    }
+
+    // Higher tiers strictly beat FetchBot Lite on monthly compute & Security drag per 1.0x output
+    const fetchBot = models.find((m) => m.id === 'agent_intern_bot');
+    const fetchCostPer = fetchBot.monthlyCompute / fetchBot.baseSkill;
+    const fetchRiskPer = fetchBot.aiRiskPerMonth / fetchBot.baseSkill;
+    for (const m of models) {
+      if (m.tier >= 2) {
+        assert.ok(
+          m.monthlyCompute / m.baseSkill < fetchCostPer,
+          `${m.id} compute/1.0x must beat FetchBot Lite`
+        );
+        assert.ok(
+          m.aiRiskPerMonth / m.baseSkill < fetchRiskPer,
+          `${m.id} risk/1.0x must beat FetchBot Lite`
+        );
+      }
+    }
+
+    // getEffectiveRoomOutput, previewStaffSelection, and getUnitSkill report full 1.0x bot skill in sec (matching dev)
+    {
+      let sSec = createGame(DATA, { seed: 6199, startPhase: 'kickoff' });
+      sSec = dispatch(sSec, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: 'sec' }).state;
+      const botSec = sSec.staff.find((u) => u.kind === 'agent');
+      assert.closeTo(getEffectiveRoomOutput(sSec, botSec, 'sec', getData(sSec)), botSec.skill, 1e-6);
+      assert.closeTo(getEffectiveRoomOutput(sSec, botSec, 'dev', getData(sSec)), botSec.skill, 1e-6);
+      const prev = previewStaffSelection(sSec, botSec.id, getData(sSec));
+      assert.equal(prev.rooms.sec.multiplier, 0.98);
+      assert.equal(prev.rooms.dev.multiplier, 0.98);
+      assert.equal(getUnitSkill(botSec, 'sec'), 0.98);
+      assert.equal(getUnitSkill(botSec, 'dev'), 0.98);
+      assert.ok(sSec.roomMultipliers.sec >= sSec.staff.find((u) => u.id === 'st_1').skills.sec + 0.9);
+    }
+
+    // Quarterly drift for a bot stationed in sec biases downward (-0.10) vs non-sec rooms
+    {
+      const makeDriftState = (room) => {
+        const s = createGame(DATA, { seed: 6198, startPhase: 'running' });
+        s.month = 4;
+        s.quarter = 2;
+        s.rngState = 123456789;
+        s.staff = [
+          {
+            id: 'ag_drift',
+            kind: 'agent',
+            modelId: 'agent_copilot_pro',
+            name: 'DriftBot',
+            initials: 'AI',
+            room,
+            stationIndex: 0,
+            originRoom: null,
+            originStationIndex: null,
+            targetRoom: null,
+            targetStationIndex: null,
+            transitProgress: 0,
+            transitDurationSec: 1.5,
+            queuedWhilePaused: false,
+            departedFromDoor: false,
+            skill: 0.9,
+            aiRiskPerMonth: 1.25,
+            driftMin: -0.14,
+            driftMax: 0.15,
+            lastDriftDelta: 0,
+            burnout: 0,
+            monthlyCompute: 3800,
+            monthlySalary: 3800,
+            hiredMonth: 1,
+          },
+        ];
+        return s;
+      };
+      const sSecD = makeDriftState('sec');
+      const sDevD = makeDriftState('dev');
+      const dSec = applyQuarterlyAgentDrift(sSecD)[0];
+      const dDev = applyQuarterlyAgentDrift(sDevD)[0];
+      assert.closeTo(dSec.delta, dDev.delta - 0.1, 0.05, 'Bot in sec must drift ~0.10 lower than identical bot in dev');
+      assert.ok(dSec.delta < dDev.delta, `Expected sec drift (${dSec.delta}) < dev drift (${dDev.delta})`);
     }
 
     // Compressed ProductFactor bounds [0.75, 1.35]
@@ -691,7 +812,7 @@ describe('iteration 6 (pass 2): bot economics, crowding curve, crisis-paused bui
     s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
     const bot = s.staff.find((u) => u.kind === 'agent');
     const fee = bot.monthlyCompute;
-    assert.equal(fee, 5800);
+    assert.equal(fee, 7600);
     const cashBefore = s.treasury.cash;
     const opBefore = s.treasury.monthOperatingProfit;
     const actualBefore = s.treasury.monthActualProfit;
@@ -1023,7 +1144,7 @@ describe('economic hardening & CIO archetypes (SIM-8 & OpEx retirement)', () => 
           { id: 'a3', kind: 'agent' }
         );
         s.treasury.cumulativeSpend.payroll = 200000;
-        s.treasury.cumulativeSpend.agentCompute = 90000;
+        s.treasury.cumulativeSpend.agentCompute = 56000; // 28% > 25% threshold (was 35%)
       }),
       'agent_gambler'
     );
@@ -1048,9 +1169,14 @@ describe('economic hardening & CIO archetypes (SIM-8 & OpEx retirement)', () => 
     );
     assert.equal(
       makeWin((s) => {
-        s._testHealth = 1.2;
+        // Qualifies for BOTH wartime_legend AND over_engineered_bunker; bunker must win priority
+        s._testHealth = 1.3;
         s.kpis.securityPosture = 84;
         s.departments.sec.capexOwned = ['sec_sso_mfa', 'sec_edr_alerts', 'capex_sec_zero_trust'];
+        s.incidentHistory = [
+          { usedBlueOption: true, autoExpired: false },
+          { usedBlueOption: true, autoExpired: false },
+        ];
       }),
       'over_engineered_bunker'
     );

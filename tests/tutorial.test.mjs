@@ -211,7 +211,7 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.ok(inc1 && inc1.shouldPause === true && inc1.reason === 'first_incident');
     assert.equal(inc1.message.isTutorial, true);
     assert.equal(inc1.message.badge, 'ALERT TIP');
-    assert.ok(inc1.message.text.includes('Red Alert') && inc1.message.text.includes('harsher hit'));
+    assert.ok(inc1.message.text.includes('Red Alert') && inc1.message.text.includes('20s') && inc1.message.text.includes('worst-case impact'));
     assert.equal(tut.autoPauseReason, 'first_incident');
     assert.equal(getAlertCoaching(tut, { kind: 'incident', title: 'Second Incident' }), null);
 
@@ -220,7 +220,7 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.ok(poach1 && poach1.shouldPause === true && poach1.reason === 'first_poaching');
     assert.equal(poach1.message.isTutorial, true);
     assert.equal(poach1.message.badge, 'POACHING TIP');
-    assert.ok(poach1.message.text.includes('Poaching alert') && poach1.message.text.includes('-4 dept score'));
+    assert.ok(poach1.message.text.includes('Poaching alert') && poach1.message.text.includes('red alert card below Team Chat') && poach1.message.text.includes('-4 dept score'));
     assert.equal(tut.autoPauseReason, 'first_poaching');
     assert.equal(getAlertCoaching(tut, { kind: 'poaching', title: 'Poaching Alert: Marcus' }), null);
 

@@ -36,7 +36,6 @@ import {
 
 const THEME_KEY = 'machine_speed_theme_v1';
 const MOTION_KEY = 'machine_speed_reduce_motion_v1';
-const IDLE_RESET_MS = 3 * 60 * 1000;
 
 const EVENT_TO_AUDIO = {
   TECH_QUEUED: 'buy',
@@ -123,8 +122,8 @@ async function boot() {
   const leaderboard = createHybridLeaderboardStore();
   const audio = new AudioEngine();
 
-  let leaderboardEntries = await leaderboard.listTop(10);
   let localLeaderboardEntries = await leaderboard.listLocalTop(10);
+  let leaderboardEntries = localLeaderboardEntries;
   let state = createGame(data, { seed: parseUrlSeed() ?? nextSeed() });
 
   const ui = {
@@ -169,6 +168,7 @@ async function boot() {
 
   const sidebarEl = document.getElementById('quarterly-sidebar');
   const menuEl = document.getElementById('menu-popover');
+  const menuBtnEl = document.getElementById('global-menu-btn');
   const buildingSvgEl = document.getElementById('building-svg');
   const officeTipEl = document.getElementById('office-tip');
   const planningBarEl = document.getElementById('planning-bar');
@@ -221,12 +221,16 @@ async function boot() {
       audio.playChime('select');
     }
     renderAll();
+    if (tourOverlay.isOpen()) tourOverlay.focusPrimary();
   }
 
   function handleTourBack() {
     lastActivityMs = performance.now();
     const res = stepBackKickoffTutorial(ui.tutorial);
-    if (res) renderAll();
+    if (res) {
+      renderAll();
+      if (tourOverlay.isOpen()) tourOverlay.focusPrimary();
+    }
   }
 
   function handleTourSkip() {
@@ -328,19 +332,28 @@ async function boot() {
   }
   applyPreferences();
 
+  function resumeRunAfterModal() {
+    if (!ui.modalPausedRun) return;
+    ui.modalPausedRun = false;
+    if (state.phase === 'running' && state.speed === 0) {
+      const res = dispatch(state, { type: 'SET_SPEED', speed: ui.preModalSpeed === 2 ? 2 : 1 });
+      state = res.state;
+    }
+  }
+
   function closeModals() {
     const closingModal = ui.activeModal;
+    const closingSeed = ui.showSeedModal;
+    const closingScores = ui.showScoresModal;
     ui.activeModal = 'none';
     ui.techTreeRoom = null;
     ui.showScoresModal = false;
     ui.showSeedModal = false;
     ui.pendingStartConfirm = null;
-    if (ui.modalPausedRun) {
+    if (closingModal === 'hr' || closingModal === 'ai_lab' || closingSeed || closingScores) {
+      resumeRunAfterModal();
+    } else if (ui.modalPausedRun) {
       ui.modalPausedRun = false;
-      if ((closingModal === 'hr' || closingModal === 'ai_lab') && state.phase === 'running' && state.speed === 0) {
-        const res = dispatch(state, { type: 'SET_SPEED', speed: ui.preModalSpeed === 2 ? 2 : 1 });
-        state = res.state;
-      }
     }
   }
 
@@ -357,6 +370,7 @@ async function boot() {
 
   function openSeedModal() {
     ui.menuOpen = false;
+    pauseRunForModal();
     ui.showSeedModal = true;
     audio.playChime('select');
     renderAll();
@@ -364,6 +378,9 @@ async function boot() {
 
   function closeSeedModal() {
     ui.showSeedModal = false;
+    if (ui.activeModal === 'none' && !ui.showScoresModal) {
+      resumeRunAfterModal();
+    }
     renderAll();
   }
 
@@ -561,7 +578,11 @@ async function boot() {
         rank: res.rank ?? null,
         totalRuns: res.totalRuns ?? leaderboardEntries.length,
         savedToShared: Boolean(res.savedToShared),
-        mode: res.mode || leaderboard.getMode()
+        mode: res.mode || leaderboard.getMode(),
+        seedSource: res.seedSource ?? ui.seedSource,
+        remoteReason: res.remoteReason ?? null,
+        remoteError: res.remoteError ?? null,
+        retrying: false
       };
       if (leaderboard.getMode() === 'conference' && ui.scoresScope !== 'local') {
         ui.scoresScope = 'conference';
@@ -570,15 +591,64 @@ async function boot() {
     } catch { /* ignore */ }
   }
 
-  async function openScoresModal() {
+  async function retryLeaderboardUpload() {
+    if (ui.lastSubmitMeta?.retrying) return;
+    const summary = state.summary || getRunSummary(state);
+    if (!summary || typeof leaderboard.retryRemoteUpload !== 'function') return;
+    ui.lastSubmitMeta = { ...(ui.lastSubmitMeta || {}), retrying: true };
+    renderAll();
+    try {
+      const res = await leaderboard.retryRemoteUpload({ ...summary, seedSource: ui.seedSource });
+      if (Array.isArray(res?.entries)) leaderboardEntries = res.entries;
+      if (Array.isArray(res?.localEntries)) localLeaderboardEntries = res.localEntries;
+      ui.lastSubmitMeta = {
+        rank: res?.rank ?? ui.lastSubmitMeta?.rank ?? null,
+        totalRuns: res?.totalRuns ?? leaderboardEntries.length,
+        savedToShared: Boolean(res?.savedToShared),
+        mode: res?.mode || leaderboard.getMode(),
+        seedSource: res?.seedSource ?? ui.seedSource,
+        remoteReason: res?.remoteReason ?? null,
+        remoteError: res?.remoteError ?? null,
+        retrying: false
+      };
+      if (leaderboard.getMode() === 'conference' && ui.scoresScope !== 'local') {
+        ui.scoresScope = 'conference';
+      }
+    } catch (err) {
+      ui.lastSubmitMeta = {
+        ...(ui.lastSubmitMeta || {}),
+        savedToShared: false,
+        remoteReason: ui.lastSubmitMeta?.remoteReason || 'server_error',
+        remoteError: err?.message ? String(err.message) : 'Upload failed',
+        retrying: false
+      };
+    }
+    renderAll();
+  }
+
+  function openScoresModal() {
     ui.menuOpen = false;
-    leaderboardEntries = await leaderboard.listTop(10);
-    localLeaderboardEntries = await leaderboard.listLocalTop(10);
+    pauseRunForModal();
     if (leaderboard.getMode() !== 'conference') {
       ui.scoresScope = 'local';
     }
     ui.showScoresModal = true;
     renderAll();
+    leaderboard.listLocalTop(10).then((local) => {
+      if (Array.isArray(local)) {
+        localLeaderboardEntries = local;
+        if (ui.showScoresModal) renderAll();
+      }
+    }).catch(() => { /* ignore */ });
+    leaderboard.listTop(10).then((remote) => {
+      if (Array.isArray(remote)) {
+        leaderboardEntries = remote;
+        if (leaderboard.getMode() !== 'conference') {
+          ui.scoresScope = 'local';
+        }
+        if (ui.showScoresModal) renderAll();
+      }
+    }).catch(() => { /* ignore */ });
   }
 
   function sendAction(action) {
@@ -626,6 +696,7 @@ async function boot() {
   const report = createQuarterlyReport({
     sidebarEl,
     menuEl,
+    menuBtnEl,
     fiscalCalendar: data.fiscalCalendar,
     callbacks: {
       onSetSpeed(speed) {
@@ -1008,12 +1079,18 @@ async function boot() {
       onChooseIncidentOption(optionId) {
         sendAction({ type: 'CHOOSE_INCIDENT_OPTION', optionId });
       },
-      async onOpenScores() {
-        await openScoresModal();
+      onOpenScores() {
+        openScoresModal();
       },
       onCloseScores() {
         ui.showScoresModal = false;
+        if (ui.activeModal === 'none' && !ui.showSeedModal) {
+          resumeRunAfterModal();
+        }
         renderAll();
+      },
+      onRetryLeaderboardUpload() {
+        retryLeaderboardUpload();
       },
       onSwitchScoresScope(scope) {
         ui.scoresScope = scope === 'local' ? 'local' : 'conference';
@@ -1202,11 +1279,21 @@ async function boot() {
     const anyWasOpen = modalWasOpen || tourWasOpen;
     const anyOpen = modalOpen || tourOpen;
     if (anyOpen && !anyWasOpen) {
-      lastFocusedBeforeModal = focusBeforeRender && focusBeforeRender !== document.body ? focusBeforeRender : null;
+      const candidate = focusBeforeRender && focusBeforeRender !== document.body ? focusBeforeRender : null;
+      const isSpeedBtn = Boolean(candidate?.closest?.('.speed-cluster'));
+      const isMenuFocus = Boolean(candidate?.closest?.('.menu-btn, #menu-popover'));
+      const isKeyboardFocused = Boolean(candidate?.matches?.(':focus-visible'));
+      lastFocusedBeforeModal = candidate && !isMenuFocus && (!isSpeedBtn || isKeyboardFocused) ? candidate : null;
     } else if (!anyOpen && anyWasOpen) {
       const target = lastFocusedBeforeModal;
       lastFocusedBeforeModal = null;
-      if (target && target.isConnected && typeof target.focus === 'function' && !target.closest('[inert]')) {
+      if (
+        target
+        && target.isConnected
+        && typeof target.focus === 'function'
+        && !target.closest('[inert]')
+        && !target.closest('.menu-btn, #menu-popover')
+      ) {
         target.focus();
       }
     }
@@ -1226,17 +1313,34 @@ async function boot() {
     audio.unlock();
     if (ui.menuOpen && !e.target.closest('#menu-popover') && !e.target.closest('.menu-btn')) {
       ui.menuOpen = false;
+      menuBtnEl?.blur?.();
       renderMenu();
     }
-  });
+  }, true);
 
   bindKeyboardShortcuts({
     onActivity() {
       lastActivityMs = performance.now();
       audio.unlock();
     },
-    onEscape() {
+    isMenuOpen() {
+      return ui.menuOpen;
+    },
+    onCloseMenu() {
       ui.menuOpen = false;
+      const active = document.activeElement;
+      if (active && (active === menuBtnEl || menuEl.contains(active)) && typeof active.blur === 'function') {
+        active.blur();
+      }
+      renderMenu();
+    },
+    onEscape() {
+      if (ui.menuOpen) {
+        ui.menuOpen = false;
+        menuBtnEl?.blur?.();
+        renderMenu();
+        return;
+      }
       closeModals();
       ui.selectedStaffId = null;
       ui.hoveredRoomId = null;
@@ -1339,16 +1443,6 @@ async function boot() {
           renderAll(0, { force: false });
         }
       }
-    } else if ((state.phase === 'victory' || state.phase === 'defeat') && !ui.showScoresModal) {
-      if (nowMs - lastActivityMs > IDLE_RESET_MS) {
-        startNewRun({
-          seed: nextSeed(),
-          startGame: false,
-          seedSource: 'random',
-          resetTutorialEnabled: true,
-          dtVisual: dt
-        });
-      }
     }
   }
 
@@ -1377,6 +1471,17 @@ async function boot() {
   chat.reset(state, { tutorialEnabled: ui.tutorial.enabled });
   renderAll();
   requestAnimationFrame(frame);
+
+  // Hydrate shared leaderboard in the background so Title screen never blocks on network latency
+  leaderboard.listTop(10).then((remote) => {
+    if (Array.isArray(remote)) {
+      leaderboardEntries = remote;
+      if (leaderboard.getMode() === 'conference' && !ui.showScoresModal) {
+        ui.scoresScope = 'conference';
+      }
+      renderAll();
+    }
+  }).catch(() => { /* stay on local fallback */ });
 }
 
 boot().catch((err) => {
