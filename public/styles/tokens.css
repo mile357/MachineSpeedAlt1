@@ -11,6 +11,7 @@
   --radius-md: 10px;
   --radius-pill: 999px;
   --sidebar-width: 344px;
+  --stage-header-height: 64px;
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

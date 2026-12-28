@@ -7,7 +7,6 @@ import { createHybridLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
 import {
   DEPT_NAMES,
-  setText,
   getRoomOccupancy as getStateRoomOccupancy
 } from './ui/shared.js';
 import { createQuarterlyReport } from './ui/topStrip.js';
@@ -135,6 +134,8 @@ async function boot() {
     tutorial: createTutorialState({ enabled: true }),
     lastRunSpeed: 1,
     menuOpen: false,
+    menuPausedRun: false,
+    preMenuSpeed: 1,
     showScoresModal: false,
     scoresScope: leaderboard.getMode() === 'conference' ? 'conference' : 'local',
     lastSubmitMeta: null,
@@ -170,7 +171,7 @@ async function boot() {
   const menuEl = document.getElementById('menu-popover');
   const menuBtnEl = document.getElementById('global-menu-btn');
   const buildingSvgEl = document.getElementById('building-svg');
-  const officeTipEl = document.getElementById('office-tip');
+  const timelineHostEl = document.getElementById('profit-timeline-host');
   const planningBarEl = document.getElementById('planning-bar');
   const profileCardEl = document.getElementById('unit-profile-card');
   const quarterBannerEl = document.getElementById('quarter-banner');
@@ -368,8 +369,50 @@ async function boot() {
     }
   }
 
-  function openSeedModal() {
+  function openMenu() {
+    ui.menuOpen = true;
+    if (state.phase === 'running' && state.speed > 0) {
+      ui.menuPausedRun = true;
+      ui.preMenuSpeed = state.speed === 2 ? 2 : 1;
+      ui.lastRunSpeed = ui.preMenuSpeed;
+      ui.crisisAutoPaused = false;
+      const res = dispatch(state, { type: 'SET_SPEED', speed: 0 });
+      state = res.state;
+      renderAll();
+    } else {
+      renderMenu();
+    }
+  }
+
+  function closeMenu({ transferPauseToModal = false } = {}) {
+    if (!ui.menuOpen && !ui.menuPausedRun) return;
     ui.menuOpen = false;
+    if (transferPauseToModal && ui.menuPausedRun) {
+      ui.modalPausedRun = true;
+      ui.preModalSpeed = ui.preMenuSpeed === 2 ? 2 : 1;
+      ui.menuPausedRun = false;
+      renderMenu();
+      return;
+    }
+    if (ui.menuPausedRun) {
+      ui.menuPausedRun = false;
+      const modalBlocking = ui.activeModal !== 'none'
+        || ui.showScoresModal
+        || ui.showSeedModal
+        || Boolean(ui.pendingStartConfirm)
+        || (state.phase === 'quarterly_review' && ui.quarterlySlideOpen);
+      if (state.phase === 'running' && state.speed === 0 && !modalBlocking) {
+        const res = dispatch(state, { type: 'SET_SPEED', speed: ui.preMenuSpeed === 2 ? 2 : 1 });
+        state = res.state;
+      }
+      renderAll();
+      return;
+    }
+    renderMenu();
+  }
+
+  function openSeedModal() {
+    closeMenu({ transferPauseToModal: true });
     pauseRunForModal();
     ui.showSeedModal = true;
     audio.playChime('select');
@@ -393,6 +436,7 @@ async function boot() {
     dtVisual = 0
   } = {}) {
     ui.menuOpen = false;
+    ui.menuPausedRun = false;
     closeModals();
     ui.selectedStaffId = null;
     ui.hoveredRoomId = null;
@@ -627,7 +671,7 @@ async function boot() {
   }
 
   function openScoresModal() {
-    ui.menuOpen = false;
+    closeMenu({ transferPauseToModal: true });
     pauseRunForModal();
     if (leaderboard.getMode() !== 'conference') {
       ui.scoresScope = 'local';
@@ -695,12 +739,14 @@ async function boot() {
 
   const report = createQuarterlyReport({
     sidebarEl,
+    timelineHostEl,
     menuEl,
     menuBtnEl,
     fiscalCalendar: data.fiscalCalendar,
     callbacks: {
       onSetSpeed(speed) {
         lastActivityMs = performance.now();
+        ui.menuPausedRun = false;
         if (state.phase === 'title') {
           sendAction({ type: 'START_GAME' });
           return;
@@ -722,6 +768,7 @@ async function boot() {
         lastActivityMs = performance.now();
         if (isQuarterBlocking()) return;
         ui.menuOpen = false;
+        ui.menuPausedRun = false;
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
         ui.tutorial.autoPauseReason = null;
@@ -753,8 +800,8 @@ async function boot() {
         renderAll();
       },
       onToggleMenu() {
-        ui.menuOpen = !ui.menuOpen;
-        renderMenu();
+        if (!ui.menuOpen) openMenu();
+        else closeMenu();
       },
       onToggleTheme() {
         ui.darkTheme = !ui.darkTheme;
@@ -1013,6 +1060,7 @@ async function boot() {
       },
       onReplayKickoffTutorial() {
         ui.menuOpen = false;
+        ui.menuPausedRun = false;
         closeModals();
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
@@ -1138,21 +1186,6 @@ async function boot() {
     return null;
   }
 
-  function updateOfficeTip() {
-    if (!officeTipEl) return;
-    const planningBarShowing = state.phase === 'kickoff'
-      || state.phase === 'quarterly_review'
-      || (state.phase === 'running' && state.speed === 0);
-    officeTipEl.classList.toggle('hidden', planningBarShowing);
-    if (state.phase === 'kickoff') {
-      setText(officeTipEl, 'Kickoff: Hire in HR/AI Lab · Click departments for Q1 upgrades · Press ▶ 1x / 2x to start');
-    } else if (state.phase === 'quarterly_review') {
-      setText(officeTipEl, 'Quarterly Review: Click any department to choose its next upgrade, then press ▶ 1x / 2x to start');
-    } else {
-      setText(officeTipEl, 'Click HR or AI Lab to hire · Click any person or bot to move · 1.0× holds dept score steady');
-    }
-  }
-
   function renderFloorplanOnly(dtVisual = 0) {
     const selectedPreview = ui.selectedStaffId
       ? getPreview(state, { type: 'SELECT_STAFF', staffId: ui.selectedStaffId })
@@ -1214,7 +1247,6 @@ async function boot() {
     const tourWasOpen = tourOverlay.isOpen();
     const focusBeforeRender = document.activeElement;
 
-    updateOfficeTip();
     updateReportSidebar(tourSpotlight);
     renderMenu();
     quarterTransition.renderBanner();
@@ -1247,7 +1279,7 @@ async function boot() {
       tutorialEnabled: ui.tutorial.enabled,
       tutorialAutoPause: ui.tutorial.autoPauseReason,
       victoryReportReady,
-      hidePlanningBar: blockingQuarter,
+      hidePlanningBar: blockingQuarter || ui.activeModal === 'hr' || ui.activeModal === 'ai_lab' || ui.activeModal === 'tech_tree',
       showScoresModal: ui.showScoresModal,
       showSeedModal: ui.showSeedModal,
       pendingStartConfirm: ui.pendingStartConfirm,
@@ -1312,9 +1344,8 @@ async function boot() {
     lastActivityMs = performance.now();
     audio.unlock();
     if (ui.menuOpen && !e.target.closest('#menu-popover') && !e.target.closest('.menu-btn')) {
-      ui.menuOpen = false;
       menuBtnEl?.blur?.();
-      renderMenu();
+      closeMenu();
     }
   }, true);
 
@@ -1327,18 +1358,16 @@ async function boot() {
       return ui.menuOpen;
     },
     onCloseMenu() {
-      ui.menuOpen = false;
       const active = document.activeElement;
       if (active && (active === menuBtnEl || menuEl.contains(active)) && typeof active.blur === 'function') {
         active.blur();
       }
-      renderMenu();
+      closeMenu();
     },
     onEscape() {
       if (ui.menuOpen) {
-        ui.menuOpen = false;
         menuBtnEl?.blur?.();
-        renderMenu();
+        closeMenu();
         return;
       }
       closeModals();

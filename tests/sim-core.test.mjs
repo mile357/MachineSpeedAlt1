@@ -21,7 +21,12 @@ import {
   SKILL_MIN,
   TRAIT_SCALE_PER_MONTH,
   cloneState,
+  pushTimelineEvent,
 } from '../public/src/engine/state.js';
+import {
+  checkScheduledPoaching,
+  queueAlert,
+} from '../public/src/engine/incidents.js';
 import { createRng } from '../public/src/engine/rng.js';
 
 const DATA = await loadTestData();
@@ -841,5 +846,218 @@ describe('core simulation hardening (SIM-6, SIM-7 & dt-chunking invariance)', ()
         `${label}: transited staff room must match`
       );
     }
+  });
+});
+
+describe('timelineEvents tracking', () => {
+  test('timelineEvents starts empty, deep-clones without aliasing, and resets on RESTART', () => {
+    let s = createGame(DATA, { seed: 8801 });
+    assert.deepEqual(s.timelineEvents, []);
+
+    const evt = pushTimelineEvent(s, {
+      kind: 'incident',
+      month: 2,
+      monthProgress: 0.5,
+      label: 'Test Event',
+      tone: 'amber',
+      icon: '◆',
+    });
+    assert.equal(evt.month, 2);
+    assert.equal(evt.monthProgress, 0.5);
+    assert.equal(evt.x, 1.5);
+    assert.equal(s.timelineEvents.length, 1);
+
+    const cloned = cloneState(s);
+    assert.ok(cloned.timelineEvents !== s.timelineEvents, 'timelineEvents array must not be aliased');
+    assert.ok(cloned.timelineEvents[0] !== s.timelineEvents[0], 'timelineEvents entries must not be aliased');
+    cloned.timelineEvents[0].label = 'Mutated';
+    cloned.timelineEvents.push({ id: 'extra', kind: 'upgrade', month: 3, monthProgress: 0, x: 2, label: 'X', tone: 'emerald', icon: '🔧' });
+    assert.equal(s.timelineEvents.length, 1);
+    assert.equal(s.timelineEvents[0].label, 'Test Event');
+
+    const restarted = dispatch(s, { type: 'RESTART', seed: 8802 }).state;
+    assert.deepEqual(restarted.timelineEvents, []);
+  });
+
+  test('completing an upgrade pushes an emerald upgrade timeline event at continuous x', () => {
+    let s = createGame(DATA, { seed: 8802, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'BUY_TECH', nodeId: 'sec_sso_mfa' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+
+    // Fast-forward just short of completion by placing deployment near totalSec
+    const dep = s.departments.sec.deployments[0];
+    dep.progressSec = dep.totalSec - 0.05;
+    s.month = 2;
+    s.quarter = 1;
+    s.monthProgress = 0.4;
+    const rngBefore = s.rngState;
+
+    const res = step(s, 1.0);
+    s = res.state;
+    assert.equal(s.rngState, rngBefore, 'pushTimelineEvent must not mutate state.rngState');
+    assert.ok(res.events.some((e) => e.type === 'TECH_COMPLETED' && e.nodeId === 'sec_sso_mfa'));
+
+    const upEvts = s.timelineEvents.filter((e) => e.kind === 'upgrade');
+    assert.equal(upEvts.length, 1);
+    const entry = upEvts[0];
+    assert.equal(entry.icon, '🔧');
+    assert.equal(entry.tone, 'emerald');
+    assert.equal(entry.label, dep.shortName);
+    assert.inRange(entry.x, 0, 12);
+    assert.closeTo(entry.x, (entry.month - 1) + entry.monthProgress, 0.002);
+    assert.equal(entry.month, 2);
+    assert.inRange(entry.monthProgress, 0.4, 0.45);
+  });
+
+  test('standard incidents (normal, blue option, auto-expired) and poaching record timelineX and timelineEvents', () => {
+    const incDef = DATA.incidents.incidents.find((inc) => inc.blueOption?.requiredUpgradeId);
+    assert.ok(incDef, 'Expected an incident with a blueOption');
+    const reqUpgradeId = incDef.blueOption.requiredUpgradeId;
+
+    // 1. Standard (normal) incident option
+    let sNormal = createGame(DATA, { seed: 8803, startPhase: 'kickoff' });
+    sNormal.plannedIncidentMonths = [];
+    sNormal.plannedPoachingSlots = [];
+    sNormal = dispatch(sNormal, { type: 'START_QUARTER', speed: 1 }).state;
+    sNormal.month = 3;
+    sNormal.quarter = 1;
+    sNormal.monthProgress = 0.25;
+    queueAlert(sNormal, sNormal._data, incDef);
+    const normalAlertId = sNormal.pendingAlerts[0].id;
+    sNormal = dispatch(sNormal, { type: 'OPEN_ALERT', alertId: normalAlertId }).state;
+    const normalOpt = sNormal.activeIncident.options.find((o) => !o.isBlue);
+    const rngNormal = sNormal.rngState;
+    sNormal = dispatch(sNormal, { type: 'CHOOSE_INCIDENT_OPTION', optionId: normalOpt.id }).state;
+    assert.equal(sNormal.rngState, rngNormal, 'standard incident timeline event must not mutate rngState');
+    assert.equal(sNormal.incidentHistory.length, 1);
+    assert.equal(sNormal.incidentHistory[0].monthProgress, 0.25);
+    assert.equal(sNormal.incidentHistory[0].timelineX, 2.25);
+    assert.equal(sNormal.timelineEvents.length, 1);
+    assert.deepEqual(
+      {
+        kind: sNormal.timelineEvents[0].kind,
+        tone: sNormal.timelineEvents[0].tone,
+        icon: sNormal.timelineEvents[0].icon,
+        label: sNormal.timelineEvents[0].label,
+        month: sNormal.timelineEvents[0].month,
+        monthProgress: sNormal.timelineEvents[0].monthProgress,
+        x: sNormal.timelineEvents[0].x,
+      },
+      {
+        kind: 'incident',
+        tone: 'amber',
+        icon: '◆',
+        label: incDef.title,
+        month: 3,
+        monthProgress: 0.25,
+        x: 2.25,
+      }
+    );
+
+    // 2. Blue Option incident resolution
+    let sBlue = createGame(DATA, { seed: 8804, startPhase: 'kickoff' });
+    sBlue.plannedIncidentMonths = [];
+    sBlue.plannedPoachingSlots = [];
+    const reqUp = sBlue._data.capexById.get(reqUpgradeId);
+    sBlue.departments[reqUp.department].capexOwned.push(reqUpgradeId);
+    sBlue = dispatch(sBlue, { type: 'START_QUARTER', speed: 1 }).state;
+    sBlue.month = 4;
+    sBlue.quarter = 2;
+    sBlue.monthProgress = 0.6;
+    queueAlert(sBlue, sBlue._data, incDef);
+    sBlue = dispatch(sBlue, { type: 'OPEN_ALERT', alertId: sBlue.pendingAlerts[0].id }).state;
+    const blueOpt = sBlue.activeIncident.options.find((o) => o.isBlue && !o.locked);
+    assert.ok(blueOpt, 'Expected unlocked blue option');
+    sBlue = dispatch(sBlue, { type: 'CHOOSE_INCIDENT_OPTION', optionId: blueOpt.id }).state;
+    assert.equal(sBlue.incidentHistory.length, 1);
+    assert.equal(sBlue.incidentHistory[0].monthProgress, 0.6);
+    assert.equal(sBlue.incidentHistory[0].timelineX, 3.6);
+    assert.equal(sBlue.timelineEvents.length, 1);
+    assert.deepEqual(
+      {
+        kind: sBlue.timelineEvents[0].kind,
+        tone: sBlue.timelineEvents[0].tone,
+        icon: sBlue.timelineEvents[0].icon,
+        label: sBlue.timelineEvents[0].label,
+        x: sBlue.timelineEvents[0].x,
+      },
+      {
+        kind: 'blue_option',
+        tone: 'cobalt',
+        icon: '✦',
+        label: incDef.title,
+        x: 3.6,
+      }
+    );
+
+    // 3. Auto-expired standard incident
+    let sExp = createGame(DATA, { seed: 8805, startPhase: 'kickoff' });
+    sExp.plannedIncidentMonths = [];
+    sExp.plannedPoachingSlots = [];
+    sExp = dispatch(sExp, { type: 'START_QUARTER', speed: 1 }).state;
+    sExp.month = 5;
+    sExp.quarter = 2;
+    sExp.monthProgress = 0.2;
+    queueAlert(sExp, sExp._data, incDef);
+    sExp.pendingAlerts[0].remainingSec = 0.05;
+    sExp = step(sExp, 0.5).state;
+    assert.equal(sExp.incidentHistory.length, 1);
+    assert.equal(sExp.incidentHistory[0].autoExpired, true);
+    assert.inRange(sExp.incidentHistory[0].timelineX, 4.2, 4.25);
+    assert.equal(sExp.timelineEvents.length, 1);
+    assert.equal(sExp.timelineEvents[0].kind, 'incident');
+    assert.equal(sExp.timelineEvents[0].tone, 'crimson');
+    assert.equal(sExp.timelineEvents[0].icon, '◆');
+    assert.equal(sExp.timelineEvents[0].label, incDef.title);
+    assert.closeTo(sExp.timelineEvents[0].x, sExp.incidentHistory[0].timelineX, 1e-6);
+
+    // 4. Poaching alert (retained vs departed vs auto-expired)
+    const makePoachState = (seed) => {
+      let s = createGame(DATA, { seed, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [{ quarter: 2, month: 6, triggerProgress: 0.3, triggered: false }];
+      s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+      s.month = 6;
+      s.quarter = 2;
+      s.monthProgress = 0.35;
+      checkScheduledPoaching(s, s._data);
+      assert.equal(s.pendingAlerts.length, 1);
+      assert.equal(s.pendingAlerts[0].kind, 'poaching');
+      return s;
+    };
+
+    let sRetain = makePoachState(8806);
+    const poachTitle = sRetain.pendingAlerts[0].title;
+    sRetain = dispatch(sRetain, { type: 'OPEN_ALERT', alertId: sRetain.pendingAlerts[0].id }).state;
+    sRetain = dispatch(sRetain, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_bonus' }).state;
+    assert.equal(sRetain.incidentHistory[0].monthProgress, 0.35);
+    assert.equal(sRetain.incidentHistory[0].timelineX, 5.35);
+    assert.equal(sRetain.timelineEvents.length, 1);
+    assert.equal(sRetain.timelineEvents[0].kind, 'incident');
+    assert.equal(sRetain.timelineEvents[0].tone, 'amber');
+    assert.equal(sRetain.timelineEvents[0].icon, '◆');
+    assert.equal(sRetain.timelineEvents[0].label, poachTitle);
+    assert.equal(sRetain.timelineEvents[0].x, 5.35);
+
+    let sWalk = makePoachState(8807);
+    sWalk = dispatch(sWalk, { type: 'OPEN_ALERT', alertId: sWalk.pendingAlerts[0].id }).state;
+    sWalk = dispatch(sWalk, { type: 'CHOOSE_INCIDENT_OPTION', optionId: 'opt_poach_walk' }).state;
+    assert.equal(sWalk.incidentHistory[0].monthProgress, 0.35);
+    assert.equal(sWalk.incidentHistory[0].timelineX, 5.35);
+    assert.equal(sWalk.timelineEvents[0].kind, 'incident');
+    assert.equal(sWalk.timelineEvents[0].tone, 'crimson');
+    assert.equal(sWalk.timelineEvents[0].icon, '◆');
+
+    let sPoachExp = makePoachState(8808);
+    sPoachExp.pendingAlerts[0].remainingSec = 0.05;
+    sPoachExp = step(sPoachExp, 0.5).state;
+    assert.equal(sPoachExp.incidentHistory[0].autoExpired, true);
+    assert.inRange(sPoachExp.incidentHistory[0].timelineX, 5.35, 5.4);
+    assert.equal(sPoachExp.timelineEvents[0].kind, 'incident');
+    assert.equal(sPoachExp.timelineEvents[0].tone, 'crimson');
+    assert.equal(sPoachExp.timelineEvents[0].icon, '◆');
+    assert.closeTo(sPoachExp.timelineEvents[0].x, sPoachExp.incidentHistory[0].timelineX, 1e-6);
   });
 });

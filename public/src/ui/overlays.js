@@ -216,7 +216,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
 
     if (mode === 'none') {
       overlayEl.classList.add('hidden');
-      overlayEl.classList.remove('is-quarterly');
+      overlayEl.classList.remove('is-quarterly', 'is-below-header');
       overlayEl.textContent = '';
       overlayEl.removeAttribute('aria-labelledby');
       lastRenderKey = 'none';
@@ -232,6 +232,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
 
     overlayEl.classList.remove('hidden');
     overlayEl.classList.toggle('is-quarterly', mode === 'quarterly_status');
+    overlayEl.classList.toggle('is-below-header', mode === 'hr' || mode === 'ai_lab' || mode === 'tech_tree');
     overlayEl.textContent = '';
     if (mode !== 'ai_lab') confirmDecommState.agentId = null;
 

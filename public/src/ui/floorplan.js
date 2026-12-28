@@ -440,10 +440,23 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
   // ── Layer D: Room Signs, Trait Badges, Live Multiplier Pills & Bottom Upgrade Progress Bars ──
   function renderRoomChromeLayer(state, { isKickoff, isReview, inPlanningWindow, darkTheme }, p) {
     const hrCount = state.hr?.candidates?.length ?? 3;
+    const humanCount = state.staff.filter((u) => (u.kind || 'human') === 'human').length;
     const agentCount = state.staff.filter((u) => u.kind === 'agent').length;
+    const agentRisk = state.staff
+      .filter((u) => u.kind === 'agent')
+      .reduce((sum, a) => sum + (a.aiRiskPerMonth || 0), 0);
     const activeSurges = Array.isArray(state.activeSurges) ? state.activeSurges : [];
 
-    const chromeKeyParts = [hrCount, agentCount, state.phase, state.quarter, darkTheme ? 1 : 0, activeSurges.join(',')];
+    const chromeKeyParts = [
+      hrCount,
+      humanCount,
+      agentCount,
+      agentRisk.toFixed(1),
+      state.phase,
+      state.quarter,
+      darkTheme ? 1 : 0,
+      activeSurges.join(',')
+    ];
     for (const meta of OPS_META) {
       const d = state.departments[meta.id];
       const mult = state.roomMultipliers?.[meta.id] ?? 0;
@@ -470,7 +483,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
     const supportDefs = [
       { id: 'hr', x: 20, y: 16, w: 272, h: 208, title: 'HR Office', pill: `Hire (${hrCount})`, pillBg: '#1D4ED8', pillFg: '#FFFFFF' },
       { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : (state.quarter >= 4 ? 'Year-End Board' : `Q${state.quarter} Review`), pillBg: isReview ? '#B45309' : p.labelBg, pillFg: isReview ? '#FFFFFF' : p.labelFg },
-      { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: `${agentCount} ${agentCount === 1 ? 'Bot' : 'Bots'}`, pillBg: agentCount > 0 ? '#047857' : '#1D4ED8', pillFg: '#FFFFFF' }
+      { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: 'Deploy', pillBg: '#1D4ED8', pillFg: '#FFFFFF', ariaLabel: `AI Lab: Deploy (${agentCount} active, ${agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo` : '0 Sec drag'})` }
     ];
     for (const sr of supportDefs) {
       const bgHit = el('g', { class: 'svg-room-btn', 'aria-hidden': 'true' }, supportZoneLayer);
@@ -482,7 +495,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
         role: 'button',
         tabindex: '0',
         'data-testid': `room-${sr.id}`,
-        'aria-label': `${sr.title}: ${sr.pill}`
+        'aria-label': sr.ariaLabel || `${sr.title}: ${sr.pill}`
       }, chromeLayer);
       bindActivate(rg, (e) => { e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); });
 
@@ -494,6 +507,39 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       const pt = el('text', { x: sr.x + sr.w - 50, y: sr.y + sr.h - 13, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: sr.pillFg }, rg);
       pt.textContent = sr.pill;
     }
+
+    // HR Office top-wall workforce telemetry pills (pointer-events: none so clicking anywhere opens HR)
+    const hrRb = ROOM_BOUNDS.hr;
+    const hrHumansG = el('g', { 'data-testid': 'room-hr-humans', 'pointer-events': 'none' }, chromeLayer);
+    el('rect', { x: hrRb.x + 8, y: hrRb.y + 4, width: 112, height: 22, rx: 11, fill: p.labelBg, stroke: p.wall, 'stroke-width': 1.5 }, hrHumansG);
+    const hrHumansTxt = el('text', { x: hrRb.x + 8 + 56, y: hrRb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: p.labelFg }, hrHumansG);
+    hrHumansTxt.textContent = `👤 ${humanCount} ${humanCount === 1 ? 'Human' : 'Humans'}`;
+
+    const hrNoteG = el('g', { 'data-testid': 'room-hr-note', 'pointer-events': 'none' }, chromeLayer);
+    el('rect', { x: hrRb.x + hrRb.w - 108, y: hrRb.y + 4, width: 100, height: 22, rx: 11, fill: p.picked.bg, stroke: p.picked.stroke, 'stroke-width': 1.4 }, hrNoteG);
+    const hrNoteTxt = el('text', { x: hrRb.x + hrRb.w - 58, y: hrRb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.0', 'font-weight': '800', fill: p.picked.fg }, hrNoteG);
+    hrNoteTxt.textContent = 'Build + Grow';
+
+    // AI Lab top-wall workforce telemetry pills (pointer-events: none so clicking anywhere opens AI Lab)
+    const aiRb = ROOM_BOUNDS.ai_lab;
+    const botTone = agentCount > 0
+      ? { bg: p.btnBg, bd: p.btnStroke, fg: p.btnFg }
+      : { bg: p.labelBg, bd: p.wall, fg: p.labelFg };
+    const aiBotsG = el('g', { 'data-testid': 'room-ai-bots', 'pointer-events': 'none' }, chromeLayer);
+    el('rect', { x: aiRb.x + 8, y: aiRb.y + 4, width: 96, height: 22, rx: 11, fill: botTone.bg, stroke: botTone.bd, 'stroke-width': 1.5 }, aiBotsG);
+    const aiBotsTxt = el('text', { x: aiRb.x + 8 + 48, y: aiRb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.5', 'font-weight': '800', fill: botTone.fg }, aiBotsG);
+    aiBotsTxt.textContent = `🤖 ${agentCount} ${agentCount === 1 ? 'Bot' : 'Bots'}`;
+
+    const riskTone = agentRisk >= 4.0 ? p.occFull : agentRisk > 0 ? p.occNear : p.occNorm;
+    const riskText = agentRisk >= 4.0
+      ? `⚠ -${agentRisk.toFixed(1)} Sec/mo`
+      : agentRisk > 0
+        ? `-${agentRisk.toFixed(1)} Sec/mo`
+        : '0 Security drag';
+    const aiRiskG = el('g', { 'data-testid': 'room-ai-risk', 'pointer-events': 'none' }, chromeLayer);
+    el('rect', { x: aiRb.x + aiRb.w - 154, y: aiRb.y + 4, width: 146, height: 22, rx: 11, fill: riskTone.bg, stroke: riskTone.bd, 'stroke-width': 1.4 }, aiRiskG);
+    const aiRiskTxt = el('text', { x: aiRb.x + aiRb.w - 81, y: aiRb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.0', 'font-weight': '800', fill: riskTone.fg }, aiRiskG);
+    aiRiskTxt.textContent = riskText;
 
     // Operating rooms: top header band + bottom-of-room Upgrade Building Progress Bar
     for (const meta of OPS_META) {

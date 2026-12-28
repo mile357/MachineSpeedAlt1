@@ -77,46 +77,53 @@ button:focus-visible,
 }
 
 .office-header-bar {
-  height: 50px;
-  min-height: 50px;
+  height: var(--stage-header-height);
+  min-height: var(--stage-header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 6px;
+  padding: 0 4px;
   gap: 8px;
   flex-shrink: 0;
 }
 
 .office-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  max-width: 112px;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.05;
   color: var(--ink-primary);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .office-brand-tag {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: var(--radius-pill);
   background: var(--cobalt-bg);
   color: var(--cobalt);
   border: 1px solid var(--cobalt-border);
 }
 
-.office-tip {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-muted);
-  white-space: nowrap;
+.profit-timeline-host {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ── In-Room Profile & Move Card (Click/Tap Avatar — Desktop & iPad Parity) ── */
@@ -683,10 +690,6 @@ button:focus-visible,
   z-index: 60;
 }
 
-.report-sidebar.is-chat-expanded .is-kickoff-collapsible {
-  display: none;
-}
-
 .sb-header {
   display: flex;
   align-items: center;
@@ -959,17 +962,38 @@ button:focus-visible,
   border-color: var(--crimson-border);
 }
 
-/* FY26 Profit Slide SVG */
-.sparkline-svg { width: 100%; height: 76px; display: block; }
+/* Wide Top-Bar FY26 Profit Roadmap SVG */
+.sparkline-svg { width: 100%; height: 54px; display: block; }
 .spark-gridline { stroke: var(--spark-grid); stroke-width: 1; }
+.spark-q-divider { stroke: var(--border-default); stroke-width: 1.25; }
 .spark-zero { stroke: var(--border-default); stroke-width: 1; }
-.spark-target-line { fill: none; stroke: var(--spark-target); stroke-width: 1.75; stroke-dasharray: 4 3; }
-.spark-actual-line { fill: none; stroke: var(--spark-actual); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.spark-target-line { fill: none; stroke: var(--spark-target); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.spark-actual-line { fill: none; stroke: var(--spark-actual); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
 .spark-actual-line.is-negative { stroke: var(--spark-actual-neg); }
 .spark-playhead { stroke: var(--spark-playhead); stroke-width: 1.5; stroke-dasharray: 2 2; }
 .spark-playhead-dot { fill: var(--spark-playhead); stroke: var(--bg-surface); stroke-width: 2; }
-.spark-q-label { fill: var(--ink-muted); font-size: 9px; font-weight: 700; }
-.spark-milestone { font-size: 11px; }
+.spark-q-label { fill: var(--ink-muted); font-size: 9px; font-weight: 800; }
+.spark-legend-title { fill: var(--ink-primary); font-size: 9px; font-weight: 800; }
+.spark-legend-item { fill: var(--ink-muted); font-size: 8.5px; font-weight: 700; }
+.spark-milestone { fill: var(--ink-primary); font-size: 10.5px; cursor: default; }
+
+/* Timeline Event Flags (WCAG AA >= 4.5:1 in Daylight & Dark Slate via semantic bg/border/ink tokens) */
+.spark-flag { cursor: default; }
+.spark-flag-stem { stroke-width: 1.25; }
+.spark-flag-stem.is-cobalt { stroke: var(--cobalt-border); }
+.spark-flag-stem.is-emerald { stroke: var(--emerald-border); }
+.spark-flag-stem.is-amber { stroke: var(--amber-border); }
+.spark-flag-stem.is-crimson { stroke: var(--crimson-border); }
+.spark-flag-bg { stroke-width: 1.2; }
+.spark-flag-bg.is-cobalt { fill: var(--cobalt-bg); stroke: var(--cobalt); }
+.spark-flag-bg.is-emerald { fill: var(--emerald-bg); stroke: var(--emerald); }
+.spark-flag-bg.is-amber { fill: var(--amber-bg); stroke: var(--amber); }
+.spark-flag-bg.is-crimson { fill: var(--crimson-bg); stroke: var(--crimson); }
+.spark-flag-icon { font-size: 9px; font-weight: 800; }
+.spark-flag-icon.is-cobalt { fill: var(--cobalt); }
+.spark-flag-icon.is-emerald { fill: var(--emerald); }
+.spark-flag-icon.is-amber { fill: var(--amber-text); }
+.spark-flag-icon.is-crimson { fill: var(--crimson); }
 
 /* 4 Department Vital Bars (Score + Live Increase/Decrease Rate) */
 .vitals-list { display: flex; flex-direction: column; gap: 6px; }
@@ -997,21 +1021,6 @@ button:focus-visible,
 .vital-rate.is-up { color: var(--emerald); }
 .vital-rate.is-flat { color: var(--ink-muted); }
 .vital-rate.is-down { color: var(--crimson); }
-
-/* Team & AI Summary Row */
-.workforce-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.wf-pill {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: 8px;
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.wf-val { font-size: 13px; font-weight: 800; color: var(--ink-primary); }
-.wf-sub { font-size: 9.5px; font-weight: 700; color: var(--ink-muted); }
-.wf-pill.is-risk .wf-sub { color: var(--crimson); }
 
 /* Team Chat (Chronological Messages + Bottom-Pinned Red Alerts) */
 .memo-card {
@@ -1330,10 +1339,10 @@ button:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* ── Transient Toast (positioned below 50px header / planning banner so it never overlaps office-tip) ── */
+/* ── Transient Toast (positioned below unified stage header / planning banner) ── */
 .board-memo-toast {
   position: absolute;
-  top: 56px;
+  top: calc(var(--stage-header-height) + 6px);
   left: calc((100vw - var(--sidebar-width)) / 2);
   transform: translateX(-50%);
   z-index: 48;
@@ -1367,12 +1376,20 @@ button:focus-visible,
   z-index: 50;
 }
 
+/* Option A: keep live FY26 Profit Timeline visible above mid-quarter HR / AI Lab / Upgrade modals */
+.overlay-backdrop.is-below-header {
+  top: var(--stage-header-height);
+}
+.overlay-backdrop.is-below-header .overlay-card {
+  max-height: calc(100dvh - var(--stage-header-height) - 24px);
+}
+
 /* Tall status slides scroll inside the card instead of spilling over the Conference Room */
 .overlay-backdrop.is-quarterly .overlay-card { max-height: 100%; overflow-y: auto; }
 
 /* Quarterly Review keeps the entire Conference Room bright & unobstructed! */
 .overlay-backdrop.is-quarterly {
-  top: 296px;
+  top: calc(var(--stage-header-height) + 236px);
   background: rgba(15, 23, 42, 0.22);
   align-items: flex-end;
   padding: 8px 16px 14px 16px;
@@ -1839,14 +1856,14 @@ button:focus-visible,
 .delta-chip.is-bad { background: var(--crimson-bg); color: var(--crimson); }
 .delta-chip.is-cobalt-chip { background: var(--cobalt-bg); color: var(--cobalt); }
 
-/* ── Unified Pull-Down Paused / Planning Banner (exact-fit 50px header overlay, never shifts map) ── */
+/* ── Unified Pull-Down Paused / Planning Banner (exact-fit header overlay, never shifts map) ── */
 .planning-bar {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 50px;
-  min-height: 50px;
+  height: var(--stage-header-height);
+  min-height: var(--stage-header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1874,8 +1891,8 @@ button:focus-visible,
 }
 .planning-bar.is-paused-banner {
   padding: 0 12px;
-  height: 50px;
-  min-height: 50px;
+  height: var(--stage-header-height);
+  min-height: var(--stage-header-height);
   background: var(--amber);
   color: #FFFFFF;
   border-bottom: 2px solid var(--outline-ink);
@@ -2324,7 +2341,7 @@ button:focus-visible,
 
 .tour-layer.pos-top {
   align-items: flex-start;
-  padding-top: 58px;
+  padding-top: calc(var(--stage-header-height) + 8px);
 }
 
 .tour-layer.pos-bottom {

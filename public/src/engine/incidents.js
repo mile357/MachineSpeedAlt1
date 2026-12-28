@@ -22,6 +22,7 @@ import {
   hasOwnedUpgrade,
   pickRoomSpeaker,
   pushMemo,
+  pushTimelineEvent,
   round2,
   roundMoney,
   spendCash,
@@ -649,6 +650,8 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     }
 
     const memo = opt.resolutionMemo || `${alert.title} resolved.`;
+    const mp = Number(clamp(state.monthProgress || 0, 0, 1).toFixed(3));
+    const timelineX = Number(((state.month - 1) + mp).toFixed(3));
     state.incidentHistory.push({
       id: alert.incidentId,
       alertId: alert.id,
@@ -662,6 +665,14 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
       roomsAffected: [],
       memo,
       month: state.month,
+      monthProgress: mp,
+      timelineX,
+    });
+    pushTimelineEvent(state, {
+      kind: 'incident',
+      label: alert.title,
+      icon: '◆',
+      tone: (autoExpired || opt.retentionAction === 'depart') ? 'crimson' : 'amber',
     });
 
     events.unshift({
@@ -772,6 +783,8 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
 
   const roomsAffected = appliedImpacts.map((imp) => imp.room);
   const memo = opt.resolutionMemo || `${alert.title} resolved.`;
+  const mp = Number(clamp(state.monthProgress || 0, 0, 1).toFixed(3));
+  const timelineX = Number(((state.month - 1) + mp).toFixed(3));
   const historyEntry = {
     id: alert.incidentId,
     alertId: alert.id,
@@ -786,8 +799,25 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
     roomsAffected,
     memo,
     month: state.month,
+    monthProgress: mp,
+    timelineX,
   };
   state.incidentHistory.push(historyEntry);
+  if (opt.isBlue) {
+    pushTimelineEvent(state, {
+      kind: 'blue_option',
+      label: alert.title,
+      icon: '✦',
+      tone: 'cobalt',
+    });
+  } else {
+    pushTimelineEvent(state, {
+      kind: 'incident',
+      label: alert.title,
+      icon: '◆',
+      tone: autoExpired ? 'crimson' : 'amber',
+    });
+  }
 
   if (autoExpired) {
     pushMemo(state, `Missed alert: ${alert.title} — worst-case impact struck!`, 'bad', {

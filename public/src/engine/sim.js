@@ -53,6 +53,7 @@ import {
   makeStaffUnit,
   pickRoomSpeaker,
   pushMemo,
+  pushTimelineEvent,
   round2,
   roundMoney,
   spendCash,
@@ -266,6 +267,12 @@ function tickDeployments(state, data, dt) {
         const speaker = pickRoomSpeaker(state, deptId);
         const memo = `✓ ${dep.shortName} is live in ${ROOM_CHAT_LABEL[deptId] || deptId.toUpperCase()}!`;
         pushMemo(state, memo, 'good', { sender: speaker.name, senderKind: speaker.kind });
+        pushTimelineEvent(state, {
+          kind: 'upgrade',
+          label: up?.shortName || dep.shortName || dep.name,
+          tone: 'emerald',
+          icon: '🔧',
+        });
         events.push({
           type: 'TECH_COMPLETED',
           nodeId: dep.nodeId,

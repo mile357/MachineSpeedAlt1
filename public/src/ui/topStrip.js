@@ -1,9 +1,10 @@
 /**
- * Side "Quarterly Board Report" Executive Clipboard (topStrip.js)
+ * Side "Quarterly Board Report" Executive Clipboard + Top-Bar FY26 Profit Timeline (topStrip.js)
  * Right-hand ~28% sidebar (~344px at 1280×800), ALWAYS visible even during overlays.
- * Displays: Report Header, Cash on Hand + Monthly Profit (+ Runway when < 0),
- * FY26 Profit Slide SVG, 4 Uniform Room Trait Bars (with live score + increase/decrease rate),
- * Team/AI Summary, Team Chat (with bottom-pinned Red Alerts), and bottom Speed Controls + ••• Menu.
+ * Top bar displays the wide FY26 Profit Roadmap SVG with seasonal surge milestones & event flags.
+ * Sidebar displays: Report Header, Cash on Hand + Monthly Profit (+ Runway when < 0),
+ * 4 Uniform Room Trait Bars (with live score + increase/decrease rate),
+ * Team Chat (with bottom-pinned Red Alerts), and bottom Speed Controls + ••• Menu.
  */
 
 import { STARTING_CASH, ALERT_TIMEOUT_SEC } from '../engine/state.js';
@@ -33,7 +34,10 @@ function formatChatInitials(sender, senderKind, isAlertNotice) {
   return (parts[0] || 'OP').slice(0, 2).toUpperCase();
 }
 
-export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fiscalCalendar, callbacks }) {
+const VALID_FLAG_TONES = new Set(['cobalt', 'emerald', 'amber', 'crimson']);
+const MILESTONE_ICONS = ['🐶', '📋', '🛍', '🎄'];
+
+export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl, menuBtnEl = null, fiscalCalendar, callbacks }) {
   sidebarEl.textContent = '';
 
   // ── 1. Clipboard Header ──
@@ -97,79 +101,234 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
 
   treasuryCard.append(tLabel, cashRow, costMini, runwayEl, previewEl);
 
-  // ── 3. FY26 Profit Slide (Inline SVG Chart) ──
-  const slideCard = document.createElement('div');
-  slideCard.className = 'sb-card is-kickoff-collapsible';
-  slideCard.setAttribute('data-tour-target', 'slide');
-  const sLabel = document.createElement('div');
-  sLabel.className = 'sb-card-label';
-  const sLeft = document.createElement('span');
-  sLeft.textContent = 'FY26 Profit Slide';
-  const sRight = document.createElement('span');
-  sRight.textContent = '⋯ Target  ─ Actual';
-  sLabel.append(sLeft, sRight);
-
-  const VB_W = 300;
-  const VB_H = 74;
-  const PAD_L = 8;
-  const PAD_R = 10;
-  const PAD_T = 16;
-  const PAD_B = 13;
-  const PLOT_W = VB_W - PAD_L - PAD_R;
-  const PLOT_H = VB_H - PAD_T - PAD_B;
-
-  const sparkSvg = svgEl('svg', {
-    class: 'sparkline-svg',
-    viewBox: `0 0 ${VB_W} ${VB_H}`,
-    preserveAspectRatio: 'none',
-    role: 'img',
-    'aria-label': 'FY26 board profit trajectory chart'
-  });
-
+  // ── Wide Top-Bar FY26 Profit Timeline SVG (1:1 aspect synced via ResizeObserver) ──
   const months = fiscalCalendar?.months || [];
   const targets = months.map((m) => m.targetProfit || 0);
-  const maxTarget = Math.max(140000, ...targets);
+  const maxTarget = Math.max(90000, ...targets);
   const minVal = -40000;
   const maxVal = maxTarget * 1.18;
 
-  const xForMonth = (mFloat) => PAD_L + (Math.max(0, Math.min(12, mFloat)) / 12) * PLOT_W;
+  const VB_H = 54;
+  const PAD_L = 10;
+  const PAD_R = 10;
+  const PAD_T = 16;
+  const PAD_B = 11;
+  const PLOT_H = VB_H - PAD_T - PAD_B;
+  const BASELINE_Y = VB_H - PAD_B;
+
+  let vbW = 760;
+  if (timelineHostEl && timelineHostEl.clientWidth > 0) {
+    vbW = Math.max(240, Math.round(timelineHostEl.clientWidth));
+  }
+
+  const xForMonth = (mFloat) => PAD_L + (Math.max(0, Math.min(12, mFloat)) / 12) * Math.max(10, vbW - PAD_L - PAD_R);
   const yForVal = (v) => {
     const clamped = Math.max(minVal, Math.min(maxVal, v));
     return PAD_T + (1 - (clamped - minVal) / (maxVal - minVal)) * PLOT_H;
   };
-
   const zeroY = yForVal(0);
-  svgEl('line', { class: 'spark-zero', x1: PAD_L, y1: zeroY, x2: VB_W - PAD_R, y2: zeroY }, sparkSvg);
-  for (let q = 0; q < 4; q++) {
-    const qx = xForMonth(q * 3);
-    svgEl('line', { class: 'spark-gridline', x1: qx, y1: PAD_T - 2, x2: qx, y2: VB_H - PAD_B }, sparkSvg);
-    const lbl = svgEl('text', { class: 'spark-q-label', x: qx + 3, y: VB_H - 1 }, sparkSvg);
-    lbl.textContent = `Q${q + 1}`;
-  }
-  svgEl('line', { class: 'spark-gridline', x1: xForMonth(12), y1: PAD_T - 2, x2: xForMonth(12), y2: VB_H - PAD_B }, sparkSvg);
 
-  const targetPts = [`${xForMonth(0).toFixed(1)},${yForVal((targets[0] || 16000) * 0.7).toFixed(1)}`];
-  for (let i = 0; i < months.length; i++) {
-    targetPts.push(`${xForMonth(i + 1).toFixed(1)},${yForVal(targets[i]).toFixed(1)}`);
-  }
-  svgEl('polyline', { class: 'spark-target-line', points: targetPts.join(' ') }, sparkSvg);
+  let sparkSvg = null;
+  let staticLayer = null;
+  let actualLine = null;
+  let flagsLayer = null;
+  let playheadLine = null;
+  let playheadDot = null;
+  let lastFlagsKey = '';
+  let lastTimelineState = null;
 
-  const viralMonth = months.find((m) => m.milestoneIcon === '🐶');
-  if (viralMonth) {
-    const ic = svgEl('text', { class: 'spark-milestone', x: xForMonth(viralMonth.month - 0.5), y: 11, 'text-anchor': 'middle' }, sparkSvg);
-    ic.textContent = '🐶';
-  }
-  const holidayMonth = months.find((m) => m.milestoneIcon === '🎄');
-  if (holidayMonth) {
-    const ic = svgEl('text', { class: 'spark-milestone', x: xForMonth(holidayMonth.month - 0.5), y: 11, 'text-anchor': 'middle' }, sparkSvg);
-    ic.textContent = '🎄';
+  const milestones = [];
+  for (const icon of MILESTONE_ICONS) {
+    const found = months.find((m) => m.milestoneIcon === icon);
+    if (found) milestones.push(found);
   }
 
-  const actualLine = svgEl('polyline', { class: 'spark-actual-line', points: '' }, sparkSvg);
-  const playheadLine = svgEl('line', { class: 'spark-playhead', x1: PAD_L, y1: PAD_T - 2, x2: PAD_L, y2: VB_H - PAD_B }, sparkSvg);
-  const playheadDot = svgEl('circle', { class: 'spark-playhead-dot', cx: PAD_L, cy: zeroY, r: 4 }, sparkSvg);
+  function rebuildTimelineStatic() {
+    if (!sparkSvg || !staticLayer) return;
+    setAttr(sparkSvg, 'viewBox', `0 0 ${vbW} ${VB_H}`);
+    staticLayer.textContent = '';
 
-  slideCard.append(sLabel, sparkSvg);
+    // Inline top-left legend (compact so M4 milestone clears cleanly even at 1024×768)
+    const legendTitle = svgEl('text', { class: 'spark-legend-title', x: PAD_L, y: 10 }, staticLayer);
+    legendTitle.textContent = 'FY26 Profit';
+    const legendItem = svgEl('text', { class: 'spark-legend-item', x: PAD_L + 54, y: 10 }, staticLayer);
+    legendItem.textContent = '⋯ Target  ─ Actual';
+
+    // Horizontal zero-profit reference line
+    svgEl('line', { class: 'spark-zero', x1: PAD_L, y1: zeroY, x2: vbW - PAD_R, y2: zeroY }, staticLayer);
+
+    // Faint monthly ticks (months 1..11 non-quarter boundaries)
+    for (let m = 1; m < 12; m++) {
+      if (m % 3 === 0) continue;
+      const mx = xForMonth(m);
+      svgEl('line', { class: 'spark-gridline', x1: mx, y1: PAD_T, x2: mx, y2: BASELINE_Y }, staticLayer);
+    }
+
+    // Stronger quarter vertical dividers + Q1..Q4 labels
+    for (let q = 0; q < 4; q++) {
+      const qx = xForMonth(q * 3);
+      svgEl('line', { class: 'spark-q-divider', x1: qx, y1: PAD_T - 2, x2: qx, y2: BASELINE_Y }, staticLayer);
+      const lbl = svgEl('text', { class: 'spark-q-label', x: qx + 4, y: VB_H - 2 }, staticLayer);
+      lbl.textContent = `Q${q + 1}`;
+    }
+    svgEl('line', { class: 'spark-q-divider', x1: xForMonth(12), y1: PAD_T - 2, x2: xForMonth(12), y2: BASELINE_Y }, staticLayer);
+
+    // Dashed target curve
+    const targetPts = [`${xForMonth(0).toFixed(1)},${yForVal((targets[0] || 12000) * 0.7).toFixed(1)}`];
+    for (let i = 0; i < months.length; i++) {
+      targetPts.push(`${xForMonth(i + 1).toFixed(1)},${yForVal(targets[i]).toFixed(1)}`);
+    }
+    svgEl('polyline', { class: 'spark-target-line', points: targetPts.join(' ') }, staticLayer);
+
+    // Seasonal surge milestones along the top rail with tooltips
+    for (const ms of milestones) {
+      const ic = svgEl('text', {
+        class: 'spark-milestone',
+        x: xForMonth(ms.month - 0.5).toFixed(1),
+        y: 11,
+        'text-anchor': 'middle'
+      }, staticLayer);
+      ic.textContent = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : ms.milestoneIcon;
+      const tip = svgEl('title', {}, ic);
+      tip.textContent = `M${ms.month} · ${ms.milestoneLabel || ms.label || ''}`;
+    }
+
+    lastFlagsKey = '';
+  }
+
+  function renderTimelineDynamic(state) {
+    if (!sparkSvg || !actualLine || !flagsLayer || !playheadLine || !playheadDot || !state) return;
+
+    const t = state.treasury || {};
+    const flow = Math.round(t.effectiveNetMonthlyCashFlow ?? t.netMonthlyCashFlow ?? 0);
+    const history = state.boardHistory || [];
+    const curX = (state.month - 1) + (state.monthProgress || 0);
+    const curProfit = t.monthActualProfit !== undefined && state.phase !== 'title' && state.phase !== 'kickoff'
+      ? (state.monthProgress > 0.05 ? t.monthActualProfit / Math.max(0.15, state.monthProgress) : flow)
+      : flow;
+
+    const pts = [];
+    if (history.length > 0) {
+      pts.push(`${xForMonth(0).toFixed(1)},${yForVal(history[0].actualProfit * 0.7).toFixed(1)}`);
+      for (const h of history) {
+        pts.push(`${xForMonth(h.month).toFixed(1)},${yForVal(h.actualProfit).toFixed(1)}`);
+      }
+    } else if (state.elapsedSec > 0) {
+      pts.push(`${xForMonth(0).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
+    }
+    if (state.phase !== 'title' && state.phase !== 'kickoff') {
+      pts.push(`${xForMonth(curX).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
+    }
+    setAttr(actualLine, 'points', pts.join(' '));
+    actualLine.classList.toggle('is-negative', curProfit < 0);
+
+    // Event flags (diffed by memoized key so rAF never thrashes DOM)
+    const rawEvents = Array.isArray(state.timelineEvents) ? state.timelineEvents : [];
+    const flagsKey = `${vbW}|${rawEvents.map((ev) => `${ev.id || ''}:${Number(ev.x ?? 0).toFixed(2)}:${ev.month || 1}:${ev.kind || ''}:${ev.tone || ''}:${ev.icon || ''}:${ev.label || ''}`).join('|')}`;
+    if (flagsKey !== lastFlagsKey) {
+      lastFlagsKey = flagsKey;
+      flagsLayer.textContent = '';
+
+      const sorted = rawEvents
+        .map((ev, idx) => ({ ev, idx, x: Number.isFinite(ev?.x) ? ev.x : Math.max(0, (Number(ev?.month || 1) - 1) + Number(ev?.monthProgress || 0)) }))
+        .sort((a, b) => (a.x - b.x) || (a.idx - b.idx));
+
+      const placed = [];
+      const pillW = 17;
+      const pillH = 13;
+      const minX = PAD_L + pillW / 2;
+      const maxX = Math.max(minX, vbW - PAD_R - pillW / 2);
+
+      for (const item of sorted) {
+        const { ev, x } = item;
+        const nearby = placed.filter((p) => Math.abs(x - p.rawX) < 0.22);
+        const clusterIdx = nearby.length;
+        let nudge = 0;
+        if (clusterIdx > 0) {
+          const step = Math.min(10, 5 + Math.floor((clusterIdx - 1) / 2) * 5);
+          nudge = (clusterIdx % 2 === 1 ? 1 : -1) * step;
+        }
+        const fx = Math.max(minX, Math.min(maxX, xForMonth(x) + nudge));
+        const pillY = clusterIdx % 2 === 0 ? 15 : 24;
+        placed.push({ rawX: x, fx, pillY });
+
+        const tone = VALID_FLAG_TONES.has(ev.tone) ? ev.tone : 'cobalt';
+        const icon = String(ev.icon || (ev.kind === 'upgrade' ? '🔧' : ev.kind === 'blue_option' ? '✦' : '◆'));
+        const monthNum = Math.max(1, Math.min(12, Math.round(Number(ev.month || (Math.floor(x) + 1)))));
+        const label = String(ev.label || ev.kind || 'Event');
+
+        const fg = svgEl('g', { class: 'spark-flag' }, flagsLayer);
+        const tip = svgEl('title', {}, fg);
+        tip.textContent = `M${monthNum}: ${label}`;
+
+        svgEl('line', {
+          class: `spark-flag-stem is-${tone}`,
+          x1: fx.toFixed(1),
+          y1: (pillY + pillH).toFixed(1),
+          x2: fx.toFixed(1),
+          y2: BASELINE_Y.toFixed(1)
+        }, fg);
+
+        svgEl('rect', {
+          class: `spark-flag-bg is-${tone}`,
+          x: (fx - pillW / 2).toFixed(1),
+          y: pillY.toFixed(1),
+          width: pillW,
+          height: pillH,
+          rx: 3.5
+        }, fg);
+
+        const iconEl = svgEl('text', {
+          class: `spark-flag-icon is-${tone}`,
+          x: fx.toFixed(1),
+          y: (pillY + 9.8).toFixed(1),
+          'text-anchor': 'middle'
+        }, fg);
+        iconEl.textContent = icon;
+      }
+    }
+
+    const px = xForMonth(curX).toFixed(1);
+    const py = yForVal(curProfit).toFixed(1);
+    setAttr(playheadLine, 'x1', px);
+    setAttr(playheadLine, 'x2', px);
+    setAttr(playheadDot, 'cx', px);
+    setAttr(playheadDot, 'cy', py);
+  }
+
+  if (timelineHostEl) {
+    timelineHostEl.textContent = '';
+    sparkSvg = svgEl('svg', {
+      class: 'sparkline-svg',
+      viewBox: `0 0 ${vbW} ${VB_H}`,
+      preserveAspectRatio: 'xMidYMid meet',
+      role: 'img',
+      'aria-label': 'FY26 board profit trajectory chart'
+    });
+    staticLayer = svgEl('g', { class: 'spark-static-layer' }, sparkSvg);
+    actualLine = svgEl('polyline', { class: 'spark-actual-line', points: '' }, sparkSvg);
+    flagsLayer = svgEl('g', { class: 'spark-flags-layer' }, sparkSvg);
+    playheadLine = svgEl('line', { class: 'spark-playhead', x1: PAD_L, y1: PAD_T - 2, x2: PAD_L, y2: BASELINE_Y }, sparkSvg);
+    playheadDot = svgEl('circle', { class: 'spark-playhead-dot', cx: PAD_L, cy: zeroY, r: 4 }, sparkSvg);
+    rebuildTimelineStatic();
+    timelineHostEl.appendChild(sparkSvg);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        const nextW = Math.round(entry?.contentRect?.width || timelineHostEl.clientWidth || 0);
+        if (nextW > 0) {
+          const clampedW = Math.max(240, nextW);
+          if (clampedW !== vbW) {
+            vbW = clampedW;
+            rebuildTimelineStatic();
+            if (lastTimelineState) renderTimelineDynamic(lastTimelineState);
+          }
+        }
+      });
+      ro.observe(timelineHostEl);
+    }
+  }
 
   // ── 4. Four Uniform Department Health Bars (Score + Live Increase/Decrease Rate) ──
   const vitalsCard = document.createElement('div');
@@ -209,31 +368,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
   }
   vitalsCard.append(vLabel, vitalsList);
 
-  // ── 5. Team & AI Bots Summary ──
-  const wfRow = document.createElement('div');
-  wfRow.className = 'workforce-row tabular is-kickoff-collapsible';
-  const humanPill = document.createElement('div');
-  humanPill.className = 'wf-pill';
-  const humanVal = document.createElement('span');
-  humanVal.className = 'wf-val';
-  humanVal.textContent = '👤 2 Humans';
-  const humanSub = document.createElement('span');
-  humanSub.className = 'wf-sub';
-  humanSub.textContent = 'Build Upgrades + Grow';
-  humanPill.append(humanVal, humanSub);
-
-  const agentPill = document.createElement('div');
-  agentPill.className = 'wf-pill';
-  const agentVal = document.createElement('span');
-  agentVal.className = 'wf-val';
-  agentVal.textContent = '🤖 0 AI Bots';
-  const agentSub = document.createElement('span');
-  agentSub.className = 'wf-sub';
-  agentSub.textContent = '0 Security drag';
-  agentPill.append(agentVal, agentSub);
-  wfRow.append(humanPill, agentPill);
-
-  // ── 6. Team Chat (Chronological Stream + Bottom-Pinned Red Alerts) ──
+  // ── 4. Team Chat (Chronological Stream + Bottom-Pinned Red Alerts) ──
   const memoCard = document.createElement('div');
   memoCard.className = 'sb-card memo-card';
   memoCard.setAttribute('data-tour-target', 'chat');
@@ -302,11 +437,10 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
   btn2x.setAttribute('data-testid', 'btn-speed-2');
   cluster.append(btnPause, btn1x, btn2x);
 
-  sidebarEl.append(header, treasuryCard, slideCard, vitalsCard, wfRow, memoCard, cluster);
+  sidebarEl.append(header, treasuryCard, vitalsCard, memoCard, cluster);
 
   let lastMemoKey = '';
   let lastAlertsCount = 0;
-  let lastExpandTeamChat = false;
   let lastTutorialStep = '';
   let lastMenuKey = '';
   const alertNodeCache = new Map();
@@ -433,8 +567,6 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
 
   function update(state, previewInfo = null, speedOpts = null) {
     if (!state) return;
-    const expandTeamChat = Boolean(speedOpts?.expandTeamChat);
-    sidebarEl.classList.toggle('is-chat-expanded', expandTeamChat);
 
     const tourSpotlight = speedOpts?.tourSpotlight || null;
     const tourActive = Boolean(tourSpotlight);
@@ -442,7 +574,6 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
     sidebarEl.classList.toggle('is-tour-active', tourActive);
     const tourTargets = {
       treasury: treasuryCard,
-      slide: slideCard,
       vitals: vitalsCard,
       chat: memoCard,
       speed: cluster
@@ -511,34 +642,16 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
       }
     }
 
-    // Profit Slide SVG
-    const history = state.boardHistory || [];
-    const curX = (state.month - 1) + (state.monthProgress || 0);
-    const curProfit = t.monthActualProfit !== undefined && state.phase !== 'title' && state.phase !== 'kickoff'
-      ? (state.monthProgress > 0.05 ? t.monthActualProfit / Math.max(0.15, state.monthProgress) : flow)
-      : flow;
-
-    const pts = [];
-    if (history.length > 0) {
-      pts.push(`${xForMonth(0).toFixed(1)},${yForVal(history[0].actualProfit * 0.7).toFixed(1)}`);
-      for (const h of history) {
-        pts.push(`${xForMonth(h.month).toFixed(1)},${yForVal(h.actualProfit).toFixed(1)}`);
+    // Wide Top-Bar Profit Timeline SVG (sync width immediately if container changed before ResizeObserver tick)
+    lastTimelineState = state;
+    if (timelineHostEl && timelineHostEl.clientWidth > 0) {
+      const measuredW = Math.max(240, Math.round(timelineHostEl.clientWidth));
+      if (measuredW !== vbW) {
+        vbW = measuredW;
+        rebuildTimelineStatic();
       }
-    } else if (state.elapsedSec > 0) {
-      pts.push(`${xForMonth(0).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
     }
-    if (state.phase !== 'title' && state.phase !== 'kickoff') {
-      pts.push(`${xForMonth(curX).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
-    }
-    setAttr(actualLine, 'points', pts.join(' '));
-    actualLine.classList.toggle('is-negative', curProfit < 0);
-
-    const px = xForMonth(curX).toFixed(1);
-    const py = yForVal(curProfit).toFixed(1);
-    setAttr(playheadLine, 'x1', px);
-    setAttr(playheadLine, 'x2', px);
-    setAttr(playheadDot, 'cx', px);
-    setAttr(playheadDot, 'cy', py);
+    renderTimelineDynamic(state);
 
     // 4 Uniform Room Trait Bars + Live Rate/mo
     for (const def of VITAL_DEFS) {
@@ -555,15 +668,6 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
       const nextRateCls = `vital-rate ${fmt.cls}`;
       if (ref.rate.className !== nextRateCls) ref.rate.className = nextRateCls;
     }
-
-    // Team & AI Summary
-    const humans = state.staff.filter((u) => (u.kind || 'human') === 'human');
-    const agents = state.staff.filter((u) => u.kind === 'agent');
-    const agentRisk = agents.reduce((sum, a) => sum + (a.aiRiskPerMonth || 0), 0);
-    setText(humanVal, `👤 ${humans.length} ${humans.length === 1 ? 'Human' : 'Humans'}`);
-    setText(agentVal, `🤖 ${agents.length} AI ${agents.length === 1 ? 'Bot' : 'Bots'}`);
-    setText(agentSub, agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo · No Upgrades` : '0 Security drag');
-    agentPill.classList.toggle('is-risk', agentRisk >= 4);
 
     // Team Chat — Pending Red Alerts (bottom-pinned right above speed cluster, cached DOM nodes)
     const alerts = state.pendingAlerts || [];
@@ -654,11 +758,9 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
     const visibleChats = chats.slice(-30);
     const memoKey = visibleChats.map((m) => `${m.id || m.text}:${m.month ?? ''}:${m.isTutorial || m.senderKind === 'ceo' ? 1 : 0}:${m.badge || ''}`).join('|');
     const alertsCountChanged = alerts.length !== lastAlertsCount;
-    const expandChanged = expandTeamChat !== lastExpandTeamChat;
     const tutorialStepKey = tutorialPrompt?.step === undefined || tutorialPrompt?.step === null ? '' : String(tutorialPrompt.step);
     const tutorialStepChanged = tutorialStepKey !== lastTutorialStep;
     lastAlertsCount = alerts.length;
-    lastExpandTeamChat = expandTeamChat;
     lastTutorialStep = tutorialStepKey;
     if (memoKey !== lastMemoKey) {
       lastMemoKey = memoKey;
@@ -740,7 +842,7 @@ export function createQuarterlyReport({ sidebarEl, menuEl, menuBtnEl = null, fis
         }
       }
       feedBody.scrollTop = feedBody.scrollHeight;
-    } else if ((alertsCountChanged || expandChanged || tutorialStepChanged) && visibleChats.length > 0) {
+    } else if ((alertsCountChanged || tutorialStepChanged) && visibleChats.length > 0) {
       feedBody.scrollTop = feedBody.scrollHeight;
     }
 

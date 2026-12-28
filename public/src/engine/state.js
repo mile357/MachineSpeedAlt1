@@ -130,6 +130,27 @@ export function pickRoomSpeaker(state, deptId) {
   return { name: 'Ops', kind: 'exec' };
 }
 
+export function pushTimelineEvent(state, evt) {
+  if (!state || !evt) return null;
+  if (!Array.isArray(state.timelineEvents)) state.timelineEvents = [];
+  const month = Math.max(1, Math.min(12, Number(evt.month ?? state.month ?? 1)));
+  const monthProgress = clamp(Number(evt.monthProgress ?? state.monthProgress ?? 0), 0, 1);
+  const x = Number(((month - 1) + monthProgress).toFixed(3));
+  const seq = state.timelineEvents.length + 1;
+  const entry = {
+    id: String(evt.id || `tl_${state.simTick || 0}_${seq}`),
+    kind: String(evt.kind || 'incident'), // 'blue_option' | 'incident' | 'upgrade'
+    month,
+    monthProgress: Number(monthProgress.toFixed(3)),
+    x,
+    label: String(evt.label || ''),
+    tone: String(evt.tone || 'amber'),    // 'cobalt' | 'amber' | 'crimson' | 'emerald'
+    icon: String(evt.icon || '◆'),        // '✦' | '◆' | '🔧'
+  };
+  state.timelineEvents.push(entry);
+  return entry;
+}
+
 export function pushMemo(state, text, tone = 'info', meta = null) {
   if (!text) return;
   if (!Array.isArray(state.memoLog)) state.memoLog = [];
@@ -955,6 +976,7 @@ export function createInitialState(rawData, options = {}) {
     preIncidentSpeed: 1,
     activeIncident: null,
     incidentHistory: [],
+    timelineEvents: [],
     memoLog: [],
     nextMemoSeq: 0,
     lastBoardMemo: null,
@@ -1101,6 +1123,9 @@ export function cloneState(state) {
       rolledKpis: h.rolledKpis ? { ...h.rolledKpis } : undefined,
       roomsAffected: Array.isArray(h.roomsAffected) ? h.roomsAffected.slice() : undefined,
     })),
+    timelineEvents: Array.isArray(state.timelineEvents)
+      ? state.timelineEvents.map((e) => ({ ...e }))
+      : [],
     memoLog: (state.memoLog || []).map((m) => ({ ...m })),
     nextMemoSeq: state.nextMemoSeq || 0,
     lastBoardMemo: state.lastBoardMemo ? { ...state.lastBoardMemo } : null,
