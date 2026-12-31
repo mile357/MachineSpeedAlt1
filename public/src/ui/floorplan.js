@@ -551,9 +551,9 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       const kpiState = classifyKpi(kpiVal);
       const kpiTxt = `${Math.round(kpiVal)}%`;
 
-      const titleW = 102;
+      const titleW = 72;
       el('rect', { x: rb.x + 8, y: rb.y + 4, width: titleW, height: 22, rx: 6, fill: p.labelBg, stroke: p.wall, 'stroke-width': 1.6 }, chromeLayer);
-      const rt = el('text', { x: rb.x + 14, y: rb.y + 18.5, 'font-size': meta.id === 'infra' ? '9.0' : '9.8', 'font-weight': '800', fill: p.labelFg }, chromeLayer);
+      const rt = el('text', { x: rb.x + 8 + titleW / 2, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '9.8', 'font-weight': '800', fill: p.labelFg }, chromeLayer);
       rt.textContent = meta.title;
 
       const occ = getRoomOccupancy(state, meta.id);
@@ -565,9 +565,10 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       ct.textContent = `${occ}/${ROOM_CAPACITY}`;
 
       const kpiX = capX + 34 + 4;
-      el('rect', { x: kpiX, y: rb.y + 4, width: 78, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
-      const kt = el('text', { x: kpiX + 39, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
-      kt.textContent = `${kpiState.glyph} ${meta.kpiLabel} ${kpiTxt}`;
+      const kpiW = 58;
+      el('rect', { x: kpiX, y: rb.y + 4, width: kpiW, height: 22, rx: 11, fill: kpiState.bg, stroke: kpiState.fg, 'stroke-width': 1.5 }, chromeLayer);
+      const kt = el('text', { x: kpiX + kpiW / 2, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: kpiState.fg }, chromeLayer);
+      kt.textContent = `${kpiState.glyph} ${kpiTxt}`;
 
       const isSurged = activeSurges.includes(meta.id);
       const breakEven = isSurged ? 1.5 : 1.0;
@@ -580,7 +581,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
           ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
           : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
       const showTwoDecimals = (isBelow || isAbove) && roomMult.toFixed(1) === breakEven.toFixed(1);
-      const multX = kpiX + 78 + 4;
+      const multX = kpiX + kpiW + 4;
       el('rect', { x: multX, y: rb.y + 4, width: 56, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
       const mt = el('text', { x: multX + 28, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: multState.fg }, chromeLayer);
       mt.textContent = `${multState.arrow} ${roomMult.toFixed(showTwoDecimals ? 2 : 1)}×`;

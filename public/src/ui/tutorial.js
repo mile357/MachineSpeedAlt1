@@ -14,8 +14,8 @@ export const KICKOFF_TUTORIAL_BEATS = [
     lead: '$320k cash, 4 depts (2 start empty). Staff at 1.0× to hold steady.',
     bullets: [
       { icon: '●', tone: 'neutral', text: 'Break-even: ≥1.0× grows a dept, <1.0× slips (1.5× during Surges)' },
-      { icon: '●', tone: 'emerald', text: 'Win: Max Cash + H2 Profit × Health (Security <40% or Uptime <80% hurts Customers; Security <20% drains Cash)' },
-      { icon: '▲', tone: 'crimson', text: 'Early Loss: Cash below -$50k or 0% Customers' },
+      { icon: '●', tone: 'emerald', text: 'Win: Max Cash + H2 Profit × Health (Security <40% or Infra <80% hurts Support; Security <20% drains Cash)' },
+      { icon: '▲', tone: 'crimson', text: 'Early Loss: Cash below -$50k or 0% Support' },
     ],
     nextLabel: 'Next: People →',
     spotlights: {
@@ -27,7 +27,7 @@ export const KICKOFF_TUTORIAL_BEATS = [
     senderKind: 'ceo',
     isTutorial: true,
     tone: 'tutorial',
-    text: '$320k cash, 4 depts (2 start empty). Break-even: ≥1.0× grows a dept, <1.0× slips (1.5× during Surges). Win: Max Cash + H2 Profit × Health (Security <40% or Uptime <80% hurts Customers; Security <20% drains Cash). Early Loss: Cash below -$50k or 0% Customers.',
+    text: '$320k cash, 4 depts (2 start empty). Break-even: ≥1.0× grows a dept, <1.0× slips (1.5× during Surges). Win: Max Cash + H2 Profit × Health (Security <40% or Infra <80% hurts Support; Security <20% drains Cash). Early Loss: Cash below -$50k or 0% Support.',
   },
   {
     id: 'kickoff_2',

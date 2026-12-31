@@ -27,6 +27,7 @@ import {
 } from '../public/src/engine/sim.js';
 import {
   HUMAN_SKILL_GROWTH_PER_MONTH,
+  ROOM_CHAT_LABEL,
   SKILL_MIN,
   STARTING_CASH,
   TRAIT_SCALE_PER_MONTH,
@@ -41,6 +42,15 @@ import {
   checkScheduledPoaching,
   queueAlert,
 } from '../public/src/engine/incidents.js';
+import {
+  DEPT_FULL,
+  DEPT_LABEL,
+  DEPT_NAMES,
+  DEPT_SHORT,
+  VITAL_DEFS,
+  shortKpiName,
+} from '../public/src/ui/shared.js';
+import { describeIncidentOptionChips } from '../public/src/ui/modals/modalShared.js';
 
 const DATA = await loadTestData();
 
@@ -885,5 +895,72 @@ describe('incident hardening (SIM-1..5)', () => {
     assert.equal(sFrames.pendingAlerts.length, 0);
     assert.closeTo(sTick.treasury.cash, sCoarse.treasury.cash, 1e-4);
     assert.closeTo(sFrames.treasury.cash, sCoarse.treasury.cash, 1e-4);
+  });
+
+  test('Incident modal option chips clearly separate Scores/Boosts from named Cleanup/Quick-drill departments across all 50 scenarios', () => {
+    const lockpaw = DATA.incidents.incidents.find((i) => i.id === 'inc_ransom_lockpaw');
+    assert.ok(lockpaw, 'LockPaw Ransomware must exist in incidents.json');
+
+    const payOpt = lockpaw.options.find((o) => o.id === 'opt_pay_ransom');
+    const payChips = describeIncidentOptionChips({ ...payOpt, isBlue: false });
+    assert.equal(payChips.scoresChip.text, 'Scores: Security, Infra, Support');
+    assert.equal(payChips.cleanupChip.text, 'Cleanup: Infra · Short-term shock');
+    assert.equal(payChips.isPositiveBlue, false);
+
+    const rebuildOpt = lockpaw.options.find((o) => o.id === 'opt_refuse_rebuild');
+    const rebuildChips = describeIncidentOptionChips({ ...rebuildOpt, isBlue: false });
+    assert.equal(rebuildChips.scoresChip.text, 'Scores: Security, Infra, Support');
+    assert.equal(rebuildChips.cleanupChip.text, 'Cleanup: Security, Infra, Support · Long-term drag');
+
+    const blueChips = describeIncidentOptionChips({ ...lockpaw.blueOption, isBlue: true });
+    assert.equal(blueChips.isPositiveBlue, true);
+    assert.equal(blueChips.scoresChip.text, 'Boosts: Security, Infra');
+    assert.equal(blueChips.cleanupChip.text, 'Quick drill: Infra');
+
+    // Verify all 150 options across all 50 scenarios
+    for (const inc of DATA.incidents.incidents) {
+      for (const opt of inc.options) {
+        const res = describeIncidentOptionChips({ ...opt, isBlue: false });
+        assert.ok(res.scoresChip && res.scoresChip.text.startsWith('Scores: '), `${inc.id}/${opt.id} must use Scores: chip`);
+        assert.ok(res.cleanupChip && res.cleanupChip.text.startsWith('Cleanup: '), `${inc.id}/${opt.id} must name Cleanup departments`);
+        assert.ok(!res.cleanupChip.text.includes('department'), `${inc.id}/${opt.id} must not use ambiguous department-count phrasing`);
+        for (const imp of opt.roomImpacts) {
+          assert.ok(
+            res.cleanupChip.text.includes(DEPT_NAMES[imp.room]),
+            `${inc.id}/${opt.id} cleanup chip "${res.cleanupChip.text}" must name ${DEPT_NAMES[imp.room]}`
+          );
+        }
+      }
+      const bRes = describeIncidentOptionChips({ ...inc.blueOption, isBlue: true });
+      assert.equal(bRes.isPositiveBlue, true, `${inc.id} Blue Option should be positive/zero-drain`);
+      assert.ok(bRes.scoresChip && bRes.scoresChip.text.startsWith('Boosts: '), `${inc.id} Blue Option must use Boosts: chip`);
+      assert.ok(bRes.cleanupChip && bRes.cleanupChip.text.startsWith('Quick drill: '), `${inc.id} Blue Option must use Quick drill: chip`);
+      assert.ok(!bRes.cleanupChip.text.includes('Short-term shock'), `${inc.id} Blue Option must not say Short-term shock`);
+    }
+
+    // Poaching options keep effectHint and omit Scores/Cleanup chips
+    const poachChips = describeIncidentOptionChips(
+      { affectedTraits: [], roomImpacts: [], effectHint: 'Keeps Alice · Reduces burnout', retentionAction: 'bonus' },
+      { isPoaching: true }
+    );
+    assert.equal(poachChips.scoresChip, null);
+    assert.equal(poachChips.cleanupChip, null);
+  });
+
+  test('Department and outcome score terminology is 1-to-1 uniform (Dev, Security, Infra, Support)', () => {
+    const expected = { dev: 'Dev', sec: 'Security', infra: 'Infra', cx: 'Support' };
+    for (const [id, name] of Object.entries(expected)) {
+      assert.equal(DEPT_NAMES[id], name);
+      assert.equal(DEPT_FULL[id], name);
+      assert.equal(DEPT_LABEL[id], name);
+      assert.equal(DEPT_SHORT[id], name);
+      assert.equal(ROOM_CHAT_LABEL[id], name);
+      const vital = VITAL_DEFS.find((v) => v.room === id);
+      assert.ok(vital, `Missing VITAL_DEFS entry for ${id}`);
+      assert.equal(vital.label, name);
+      assert.equal(vital.shortLabel, name);
+      assert.equal(vital.title, name);
+      assert.equal(shortKpiName(vital.key), name);
+    }
   });
 });

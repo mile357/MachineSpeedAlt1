@@ -41,10 +41,10 @@ export const AUTO_EXPIRE_EXTRA_KPI_HIT = -3;
 export const POACHING_MISSED_TRAIT_HIT = -4;
 export const MAX_MEMO_LOG = 40;
 export const ROOM_CHAT_LABEL = {
-  dev: 'Product / Dev',
+  dev: 'Dev',
   sec: 'Security',
-  infra: 'Servers & Cloud',
-  cx: 'Help Desk',
+  infra: 'Infra',
+  cx: 'Support',
 };
 export const ROOM_CAPACITY = 6;
 export const ROOM_CROWDING_WEIGHTS = [1.0, 1.0, 0.80, 0.65, 0.50, 0.40];

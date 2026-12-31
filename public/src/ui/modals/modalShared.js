@@ -2,7 +2,7 @@
  * Shared Modal Building Blocks & Formatters (modals/modalShared.js)
  */
 
-import { makeEl, formatMoney } from '../shared.js';
+import { makeEl, formatMoney, DEPT_NAMES, shortKpiName } from '../shared.js';
 
 export function makeModalHeader(eyebrowText, eyebrowCls, titleText, closeable = true, onClose = null) {
   const hdr = document.createElement('div');
@@ -61,8 +61,64 @@ export function formatDamageProfile(profile) {
   return 'Active impact';
 }
 
+export function describeIncidentOptionChips(opt, { isPoaching = false } = {}) {
+  const isBlue = Boolean(opt?.isBlue);
+  const traitKeys = Array.isArray(opt?.affectedTraits) && opt.affectedTraits.length > 0
+    ? opt.affectedTraits
+    : collectTraitKeys(opt || {});
+  const traitLabels = [...new Set(traitKeys.map(shortKpiName))];
+
+  const impactRoomLabels = [...new Set(
+    (opt?.roomImpacts || [])
+      .map((imp) => DEPT_NAMES[imp?.room] || imp?.room)
+      .filter(Boolean)
+  )];
+
+  const hasNegativeImmediate = Object.values(opt?.immediateKpiRanges || {}).some(
+    (rng) => Array.isArray(rng) && Number(rng[0] ?? 0) < 0
+  );
+  const hasDrain = (opt?.roomImpacts || []).some(
+    (imp) => Object.values(imp?.drainPerMonth || {}).some((v) => Number(v) < 0)
+  );
+  const isPositiveBlue = Boolean(isBlue && !hasNegativeImmediate && !hasDrain);
+
+  let scoresChip = null;
+  if (traitLabels.length > 0 || (!isPoaching && !opt?.effectHint)) {
+    if (traitLabels.length === 0) {
+      scoresChip = { text: 'Scores: None', tone: '' };
+    } else if (isPositiveBlue) {
+      scoresChip = { text: `Boosts: ${traitLabels.join(', ')}`, tone: 'is-cobalt-chip' };
+    } else {
+      scoresChip = { text: `Scores: ${traitLabels.join(', ')}`, tone: '' };
+    }
+  }
+
+  let cleanupChip = null;
+  if (impactRoomLabels.length > 0 || (!isPoaching && !opt?.effectHint)) {
+    if (isPositiveBlue) {
+      cleanupChip = {
+        text: impactRoomLabels.length > 0
+          ? `Quick drill: ${impactRoomLabels.join(', ')}`
+          : 'Clean resolution',
+        tone: 'is-cobalt-chip'
+      };
+    } else {
+      const profileLabel = formatDamageProfile(opt?.damageProfile);
+      const profileTone = isBlue ? 'is-cobalt-chip' : opt?.damageProfile === 'both' ? 'is-bad' : 'is-warn';
+      cleanupChip = {
+        text: impactRoomLabels.length > 0
+          ? `Cleanup: ${impactRoomLabels.join(', ')} · ${profileLabel}`
+          : profileLabel,
+        tone: profileTone
+      };
+    }
+  }
+
+  return { scoresChip, cleanupChip, isPositiveBlue };
+}
+
 export function formatDefeatReason(r) {
   if (r === 'insolvency') return 'Insolvency (Overdraft Limit)';
-  if (r === 'trust_collapse') return 'Customers Dropped to 0%';
+  if (r === 'trust_collapse') return 'Support Dropped to 0%';
   return 'Run Ended';
 }

@@ -459,7 +459,7 @@
   "staffArchetypes": [
     {
       "role": "dev",
-      "label": "Product Engineer",
+      "label": "Dev Engineer",
       "shortLabel": "Dev",
       "glyph": "dev",
       "hireFee": 22000,
@@ -468,12 +468,12 @@
       "awayMultiplier": 0.42,
       "sprintSpeed": 1.0,
       "homeRoom": "dev",
-      "description": "Grows Product score (+Revenue) and builds Dev upgrades fast."
+      "description": "Grows Dev score (+Revenue) and builds Dev upgrades fast."
     },
     {
       "role": "sec",
       "label": "Security Responder",
-      "shortLabel": "Sec",
+      "shortLabel": "Security",
       "glyph": "sec",
       "hireFee": 25000,
       "monthlySalary": 13500,
@@ -485,7 +485,7 @@
     },
     {
       "role": "infra",
-      "label": "Platform SRE",
+      "label": "Infra SRE",
       "shortLabel": "Infra",
       "glyph": "infra",
       "hireFee": 24000,
@@ -494,12 +494,12 @@
       "awayMultiplier": 0.42,
       "sprintSpeed": 1.0,
       "homeRoom": "infra",
-      "description": "Protects Server Uptime and builds Infra upgrades fast."
+      "description": "Protects Infra score and builds Infra upgrades fast."
     },
     {
       "role": "cx",
       "label": "Support Lead",
-      "shortLabel": "CX",
+      "shortLabel": "Support",
       "glyph": "cx",
       "hireFee": 20000,
       "monthlySalary": 11500,
@@ -507,7 +507,7 @@
       "awayMultiplier": 0.42,
       "sprintSpeed": 1.0,
       "homeRoom": "cx",
-      "description": "Keeps Customers happy and clears support floods."
+      "description": "Grows Support score and clears ticket floods."
     },
     {
       "role": "generalist",

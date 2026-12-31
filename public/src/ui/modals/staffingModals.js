@@ -401,10 +401,10 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
     const chips = document.createElement('div');
     chips.className = 'upgrade-row-chips tabular';
     const eff = node.effects || {};
-    if (eff.productQualityMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.productQualityMonthlyDelta} Product/mo`));
+    if (eff.productQualityMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.productQualityMonthlyDelta} Dev/mo`));
     if (eff.securityPostureMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.securityPostureMonthlyDelta} Security/mo`));
-    if (eff.systemUptimeMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.systemUptimeMonthlyDelta} Uptime/mo`));
-    if (eff.customerTrustMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.customerTrustMonthlyDelta} Customers/mo`));
+    if (eff.systemUptimeMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.systemUptimeMonthlyDelta} Infra/mo`));
+    if (eff.customerTrustMonthlyDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${eff.customerTrustMonthlyDelta} Support/mo`));
     if (eff.devRevenueMultiplierDelta) chips.appendChild(makeEl('span', 'delta-chip is-good', `+${Math.round(eff.devRevenueMultiplierDelta * 100)}% Rev`));
     if (node.unlocksBlueOptionLabel) chips.appendChild(makeEl('span', 'delta-chip is-cobalt-chip', `✦ Blue Option: ${node.unlocksBlueOptionLabel}`));
 

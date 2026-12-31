@@ -16,7 +16,7 @@
         {
           "id": "opt_hold_wire",
           "label": "Freeze wire & sweep AP mailboxes",
-          "description": "Holds payout today and spares the treasury, though Security and Help Desk both absorb a burst of verification work.",
+          "description": "Holds payout today and spares the treasury, though Security and Support both absorb a burst of verification work.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -143,7 +143,7 @@
         {
           "id": "opt_rate_limit_live",
           "label": "Tighten rate limits in-house",
-          "description": "Keeps cloud bills lean while Infra tunes bot filters and Help Desk fields impatient shopper notes.",
+          "description": "Keeps cloud bills lean while Infra tunes bot filters and Support fields impatient shopper notes.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -270,7 +270,7 @@
         {
           "id": "opt_manual_forum_reply",
           "label": "Host live AMA & verify accounts",
-          "description": "Spares paid PR spend, trading a heavier Help Desk and Security verification marathon across active threads.",
+          "description": "Spares paid PR spend, trading a heavier Support and Security verification marathon across active threads.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -316,7 +316,7 @@
         {
           "id": "opt_paid_pr_notice",
           "label": "Sponsor verified PR correction",
-          "description": "Purchases rapid reach and goodwill credits to end the thread quickly, leaving light follow-up for Help Desk.",
+          "description": "Purchases rapid reach and goodwill credits to end the thread quickly, leaving light follow-up for Support.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -345,7 +345,7 @@
               }
             }
           ],
-          "resolutionMemo": "The story flipped positive overnight \u2014 paid media works, though it stings."
+          "resolutionMemo": "The story flipped positive overnight — paid media works, though it stings."
         }
       ],
       "blueOption": {
@@ -529,8 +529,8 @@
       "options": [
         {
           "id": "opt_fill_inhouse_cx",
-          "label": "Let CX run the buyer packet",
-          "description": "Keeps the engineering roadmap moving while Help Desk shoulders customer reassurance and document wrangling.",
+          "label": "Let Support run the buyer packet",
+          "description": "Keeps the engineering roadmap moving while Support shoulders customer reassurance and document wrangling.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -559,12 +559,12 @@
               }
             }
           ],
-          "resolutionMemo": "Deal closed on time, though Help Desk feels worn thin from legalese."
+          "resolutionMemo": "Deal closed on time, though Support feels worn thin from legalese."
         },
         {
           "id": "opt_pull_sec_audit",
           "label": "Pull Security to run live test",
-          "description": "Protects Help Desk bandwidth and reassures the buyer, shifting review strain directly onto Security.",
+          "description": "Protects Support bandwidth and reassures the buyer, shifting review strain directly onto Security.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
           "costRange": [
@@ -650,7 +650,7 @@
         {
           "id": "opt_cx_goodwill_credits",
           "label": "Issue sleep-deprived credits",
-          "description": "Hands out generous goodwill perks and keeps Dev focused on launch milestones, putting heat on Help Desk.",
+          "description": "Hands out generous goodwill perks and keeps Dev focused on launch milestones, putting heat on Support.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -972,7 +972,7 @@
               }
             }
           ],
-          "resolutionMemo": "Clean vault online quickly \u2014 pricey, though the board loved the rigor."
+          "resolutionMemo": "Clean vault online quickly — pricey, though the board loved the rigor."
         }
       ],
       "blueOption": {
@@ -1139,7 +1139,7 @@
       "minMonth": 1,
       "maxMonth": 3,
       "damageProfile": "long_term",
-      "summary": "A sleepy QA database gets locked with a cheeky note demanding gift cards \u2014 small blast radius, yet a clear warning shot.",
+      "summary": "A sleepy QA database gets locked with a cheeky note demanding gift cards — small blast radius, yet a clear warning shot.",
       "options": [
         {
           "id": "opt_scrub_qa_slow",
@@ -1219,7 +1219,7 @@
               }
             }
           ],
-          "resolutionMemo": "QA came right back online \u2014 expensive shortcut, clean result."
+          "resolutionMemo": "QA came right back online — expensive shortcut, clean result."
         }
       ],
       "blueOption": {
@@ -1276,7 +1276,7 @@
         {
           "id": "opt_soft_challenge_bots",
           "label": "Roll out gentle CAPTCHA walls",
-          "description": "Spares server spend now, though slower catalog browsing drags on both Infra tuning and CX complaints.",
+          "description": "Spares server spend now, though slower catalog browsing drags on both Infra tuning and Support complaints.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -1433,12 +1433,12 @@
               }
             }
           ],
-          "resolutionMemo": "Polished banner live before regulators noticed \u2014 and the husky got a shoutout."
+          "resolutionMemo": "Polished banner live before regulators noticed — and the husky got a shoutout."
         },
         {
           "id": "opt_diy_consent_flow",
           "label": "Draft consent flow in-house",
-          "description": "Saves outside counsel cash, asking Dev and Help Desk to rewrite policies and field concerned emails.",
+          "description": "Saves outside counsel cash, asking Dev and Support to rewrite policies and field concerned emails.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -1486,7 +1486,7 @@
         "id": "opt_blue_trust_eu",
         "requiredUpgradeId": "capex_cx_soc2_trust_center",
         "label": "Instant Evidence Pack & Board Waiver",
-        "description": "Automated Trust Center shares current data-processing disclosures and a verified fix timeline while CX tracks the banner update.",
+        "description": "Automated Trust Center shares current data-processing disclosures and a verified fix timeline while Support tracks the banner update.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -1531,7 +1531,7 @@
         {
           "id": "opt_revoke_all",
           "label": "Force global SSO logout & audit",
-          "description": "Keeps direct cash losses low, triggering sustained token cleanup in Security and login-help waves in CX.",
+          "description": "Keeps direct cash losses low, triggering sustained token cleanup in Security and login-help waves in Support.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -1606,7 +1606,7 @@
               }
             }
           ],
-          "resolutionMemo": "Surgical cleanup spared VIP partners a forced logout \u2014 at a sharp fee."
+          "resolutionMemo": "Surgical cleanup spared VIP partners a forced logout — at a sharp fee."
         }
       ],
       "blueOption": {
@@ -1658,7 +1658,7 @@
         {
           "id": "opt_pull_feature",
           "label": "Pause voice chat & apologize",
-          "description": "Accepts a sharp refund wave and quick trust dip to hush headlines fast, leaving light Help Desk follow-up.",
+          "description": "Accepts a sharp refund wave and quick trust dip to hush headlines fast, leaving light Support follow-up.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -1697,7 +1697,7 @@
         {
           "id": "opt_hotfix_weights",
           "label": "Keep chat live & retrain live",
-          "description": "Avoids immediate refund payouts, committing Dev and Help Desk to a long firefight against viral screenshots.",
+          "description": "Avoids immediate refund payouts, committing Dev and Support to a long firefight against viral screenshots.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -1829,7 +1829,7 @@
         {
           "id": "opt_throttle_and_survive",
           "label": "Throttle scrapers in-house",
-          "description": "Keeps emergency cloud spend low while Infra and Help Desk wrestle saturated queues and grumpy signups.",
+          "description": "Keeps emergency cloud spend low while Infra and Support wrestle saturated queues and grumpy signups.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -2059,7 +2059,7 @@
         {
           "id": "opt_cap_credits",
           "label": "Cap promo credits & calm buyers",
-          "description": "Keeps product teams on schedule while Help Desk honors fair credits and cools off bargain hunters.",
+          "description": "Keeps Dev on schedule while Support honors fair credits and cools off bargain hunters.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -2088,12 +2088,12 @@
               }
             }
           ],
-          "resolutionMemo": "Support helper calmed down, though CX endured a marathon inbox."
+          "resolutionMemo": "The automated helper calmed down, though Support endured a marathon inbox."
         },
         {
           "id": "opt_dev_lock_refund_bot",
           "label": "Pull bot & rewrite tool guards",
-          "description": "Shifts the sting away from Help Desk onto Dev to clamp down on outbound promise logic.",
+          "description": "Shifts the sting away from Support onto Dev to clamp down on outbound promise logic.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
           "costRange": [
@@ -2294,7 +2294,7 @@
       "minMonth": 4,
       "maxMonth": 6,
       "damageProfile": "long_term",
-      "summary": "A partnered veterinary clinic reports ransomware inside their network \u2014 and they share a live webhook integration with your billing sync.",
+      "summary": "A partnered veterinary clinic reports ransomware inside their network — and they share a live webhook integration with your billing sync.",
       "options": [
         {
           "id": "opt_cut_webhook_inhouse",
@@ -2431,7 +2431,7 @@
         {
           "id": "opt_force_pw_reset_q2",
           "label": "Kill sessions & scrub chat logs",
-          "description": "Avoids pricey fraud insurance deductibles, dumping session resets on Security and confused users on CX.",
+          "description": "Avoids pricey fraud insurance deductibles, dumping session resets on Security and confused users on Support.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -2472,7 +2472,7 @@
               }
             }
           ],
-          "resolutionMemo": "No stolen sessions survived \u2014 though everyone still wanted ski passes."
+          "resolutionMemo": "No stolen sessions survived — though everyone still wanted ski passes."
         },
         {
           "id": "opt_pay_remediation_q2",
@@ -2506,7 +2506,7 @@
               }
             }
           ],
-          "resolutionMemo": "Fast, surgical cleanup \u2014 expensive lesson about free lift tickets."
+          "resolutionMemo": "Fast, surgical cleanup — expensive lesson about free lift tickets."
         }
       ],
       "blueOption": {
@@ -2558,7 +2558,7 @@
         {
           "id": "opt_audit_waiver_fee",
           "label": "Pay rush re-audit & attestation",
-          "description": "Writes a hefty fee to fast-track an addendum certificate and soothe the buyer with one light CX task.",
+          "description": "Writes a hefty fee to fast-track an addendum certificate and soothe the buyer with one light Support task.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -2633,7 +2633,7 @@
               }
             }
           ],
-          "resolutionMemo": "Auditor accepted the reconstructed ledger \u2014 zero rush fee paid."
+          "resolutionMemo": "Auditor accepted the reconstructed ledger — zero rush fee paid."
         }
       ],
       "blueOption": {
@@ -2724,7 +2724,7 @@
         {
           "id": "opt_cx_force_reauth",
           "label": "Rotate token & re-auth mobile",
-          "description": "Keeps server CPU icy cool and shifts the friction onto Help Desk handling confused logged-out owners.",
+          "description": "Keeps server CPU icy cool and shifts the friction onto Support handling confused logged-out owners.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -2792,7 +2792,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "Zero re-logins, zero lag \u2014 the replay flood simply evaporated."
+        "resolutionMemo": "Zero re-logins, zero lag — the replay flood simply evaporated."
       }
     },
     {
@@ -2937,7 +2937,7 @@
         {
           "id": "opt_pr_press_tour",
           "label": "Book crisis PR & third-party test",
-          "description": "Pays a chunky retainer to publish an independent clean-bill report fast with modest Help Desk work.",
+          "description": "Pays a chunky retainer to publish an independent clean-bill report fast with modest Support work.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -2966,12 +2966,12 @@
               }
             }
           ],
-          "resolutionMemo": "Blog issued a correction within days \u2014 steep PR check, crisp recovery."
+          "resolutionMemo": "Blog issued a correction within days — steep PR check, crisp recovery."
         },
         {
           "id": "opt_open_audio_audit",
           "label": "Run open teardown in-house",
-          "description": "Skips paid PR entirely while CX answers worried parents and Dev publishes raw mic-gate proofs.",
+          "description": "Skips paid PR entirely while Support answers worried parents and Dev publishes raw mic-gate proofs.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -3012,7 +3012,7 @@
               }
             }
           ],
-          "resolutionMemo": "Open teardown won real respect from skeptics \u2014 and cost plenty of sleep."
+          "resolutionMemo": "Open teardown won real respect from skeptics — and cost plenty of sleep."
         }
       ],
       "blueOption": {
@@ -3064,7 +3064,7 @@
         {
           "id": "opt_refuse_rebuild",
           "label": "Refuse ransom & rebuild fleet",
-          "description": "Saves the extortion payout, launching an intense three-room recovery sprint across Security, Infra, and Help Desk.",
+          "description": "Saves the extortion payout, launching an intense three-room recovery sprint across Security, Infra, and Support.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -3248,7 +3248,7 @@
         {
           "id": "opt_manual_evidence",
           "label": "Compile audit logs in-house",
-          "description": "Saves attorney retainers upfront, dumping heavy evidence assembly onto both Help Desk and Dev.",
+          "description": "Saves attorney retainers upfront, dumping heavy evidence assembly onto both Support and Dev.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -3289,7 +3289,7 @@
               }
             }
           ],
-          "resolutionMemo": "Regulator closed the file \u2014 and the pug beatbox stayed off the logs."
+          "resolutionMemo": "Regulator closed the file — and the pug beatbox stayed off the logs."
         }
       ],
       "blueOption": {
@@ -3385,7 +3385,7 @@
         {
           "id": "opt_hotfix_api",
           "label": "Keep store live & patch sandbox",
-          "description": "Spares the giant write-off, dragging Dev, Security, and CX into a grinding multi-room containment push.",
+          "description": "Spares the giant write-off, dragging Dev, Security, and Support into a grinding multi-room containment push.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
           "costRange": [
@@ -3495,7 +3495,7 @@
         {
           "id": "opt_callback_freeze",
           "label": "Pause treasury & verify callbacks",
-          "description": "Saves the fraud loss directly, piling audit checks onto Security and delayed-payout calls onto CX.",
+          "description": "Saves the fraud loss directly, piling audit checks onto Security and delayed-payout calls onto Support.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -3776,7 +3776,7 @@
         {
           "id": "opt_payroll_freeze_audit",
           "label": "Hold batch & verify every login",
-          "description": "Avoids double-funding payroll cash, loading Security and Help Desk with manual identity checks.",
+          "description": "Avoids double-funding payroll cash, loading Security and Support with manual identity checks.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -3869,7 +3869,7 @@
         {
           "id": "opt_honor_cheap_subs",
           "label": "Honor discount wave as promo",
-          "description": "Protects engineering focus and turns the glitch into headlines, trading stiff margin loss and Help Desk churn.",
+          "description": "Protects engineering focus and turns the glitch into headlines, trading stiff margin loss and Support churn.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -3898,7 +3898,7 @@
               }
             }
           ],
-          "resolutionMemo": "New subscribers flooded in cheering \u2014 hope they renew at full price."
+          "resolutionMemo": "New subscribers flooded in cheering — hope they renew at full price."
         },
         {
           "id": "opt_cancel_bad_orders",
@@ -4023,7 +4023,7 @@
         {
           "id": "opt_manual_raid_shed",
           "label": "Shed non-core features & filter",
-          "description": "Keeps emergency vendor spend modest, grinding through sustained Infra and CX overload.",
+          "description": "Keeps emergency vendor spend modest, grinding through sustained Infra and Support overload.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -4270,12 +4270,12 @@
               }
             }
           ],
-          "resolutionMemo": "Zero secrets exposed \u2014 just a slightly spoiled fall roadmap."
+          "resolutionMemo": "Zero secrets exposed — just a slightly spoiled fall roadmap."
         },
         {
           "id": "opt_cx_spin_teaser",
           "label": "Spin leak as sneak-peek teaser",
-          "description": "Keeps Security on defense while Help Desk rides a wave of hype and impatient launch questions.",
+          "description": "Keeps Security on defense while Support rides a wave of hype and impatient launch questions.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
           "costRange": [
@@ -4343,7 +4343,7 @@
             "drainPerMonth": {}
           }
         ],
-        "resolutionMemo": "Nothing leaked \u2014 your pet stayed strictly on public talking points."
+        "resolutionMemo": "Nothing leaked — your pet stayed strictly on public talking points."
       }
     },
     {
@@ -4528,7 +4528,7 @@
         {
           "id": "opt_inhouse_plugin_purge",
           "label": "Replace plugin & audit chats",
-          "description": "Spares the giant emergency fee, piling sustained cleanup onto Security, Dev, and Help Desk.",
+          "description": "Spares the giant emergency fee, piling sustained cleanup onto Security, Dev, and Support.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -5193,7 +5193,7 @@
         {
           "id": "opt_pr_blitz",
           "label": "Buy crisis PR blitz & press call",
-          "description": "Pays a steep communications retainer upfront to contain the story fast with a short Help Desk queue.",
+          "description": "Pays a steep communications retainer upfront to contain the story fast with a short Support queue.",
           "isWorstDefault": false,
           "damageProfile": "short_term",
           "costRange": [
@@ -5227,7 +5227,7 @@
         {
           "id": "opt_transparent_war_room",
           "label": "Open war room & publish raw logs",
-          "description": "Spares the PR retainer, dragging CX, Security, and Infra into an extended public-scrutiny sprint.",
+          "description": "Spares the PR retainer, dragging Support, Security, and Infra into an extended public-scrutiny sprint.",
           "isWorstDefault": true,
           "damageProfile": "long_term",
           "costRange": [
@@ -5337,7 +5337,7 @@
         {
           "id": "opt_stepup_reset",
           "label": "Force resets & step-up checks",
-          "description": "Locks out stolen wallets with modest cash loss, shifting friction onto Security and Help Desk queues.",
+          "description": "Locks out stolen wallets with modest cash loss, shifting friction onto Security and Support queues.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -5498,12 +5498,12 @@
               }
             }
           ],
-          "resolutionMemo": "Turned out to be stale scraped avatars \u2014 zero ransom wired."
+          "resolutionMemo": "Turned out to be stale scraped avatars — zero ransom wired."
         },
         {
           "id": "opt_cx_preempt_notice",
           "label": "Disclose early & calm families",
-          "description": "Protects Security focus and gets ahead of press, dropping a storm of anxious inquiries onto Help Desk.",
+          "description": "Protects Security focus and gets ahead of press, dropping a storm of anxious inquiries onto Support.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -5532,14 +5532,14 @@
               }
             }
           ],
-          "resolutionMemo": "Honest early heads-up earned loyalty \u2014 and a very long New Year's queue."
+          "resolutionMemo": "Honest early heads-up earned loyalty — and a very long New Year's queue."
         }
       ],
       "blueOption": {
         "id": "opt_blue_imm_holiday",
         "requiredUpgradeId": "capex_infra_immutable_backups",
         "label": "Refuse Ransom & Instant-Failover",
-        "description": "Immutable backups guarantee clean recovery without paying ransom, buying Security calm room to verify egress logs for exfiltration.",
+        "description": "Immutable backups guarantee clean recovery without paying ransom, leaving Infra a quick archive-seal verification drill.",
         "isWorstDefault": false,
         "damageProfile": "short_term",
         "costRange": [
@@ -5589,7 +5589,7 @@
         {
           "id": "opt_ship_plush_settlement",
           "label": "Honor plushies with vendor run",
-          "description": "Avoids reputational fallout via a brutal emergency merch order, leaving minor follow-up in Help Desk.",
+          "description": "Avoids reputational fallout via a brutal emergency merch order, leaving minor follow-up in Support.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -5623,7 +5623,7 @@
         {
           "id": "opt_walk_back_santa",
           "label": "Pull festive mode & walk back",
-          "description": "Saves the merch disaster, triggering fierce Dev patching, Security coupon blocks, and CX apologies.",
+          "description": "Saves the merch disaster, triggering fierce Dev patching, Security coupon blocks, and Support apologies.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -5767,7 +5767,7 @@
         {
           "id": "opt_cx_raincheck_vouchers",
           "label": "Pause rush & hand out rainchecks",
-          "description": "Protects infrastructure headroom immediately while Help Desk calms disappointed Cyber-Monday shoppers.",
+          "description": "Protects infrastructure headroom immediately while Support calms disappointed Cyber-Monday shoppers.",
           "isWorstDefault": true,
           "damageProfile": "short_term",
           "costRange": [
@@ -5887,7 +5887,7 @@
         {
           "id": "opt_internal_ai_review",
           "label": "Build governance packet internally",
-          "description": "Keeps consulting fees low, pulling Dev and Help Desk into a tough year-end evidence sprint.",
+          "description": "Keeps consulting fees low, pulling Dev and Support into a tough year-end evidence sprint.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -6019,7 +6019,7 @@
         {
           "id": "opt_internal_cap_sweep",
           "label": "Revoke links & audit internally",
-          "description": "Saves the legal bill, throwing Security, Infra, and Help Desk into a sustained year-end sweep.",
+          "description": "Saves the legal bill, throwing Security, Infra, and Support into a sustained year-end sweep.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [
@@ -6273,7 +6273,7 @@
               }
             }
           ],
-          "resolutionMemo": "Spike contained fast \u2014 your cloud billing chart now resembles a black diamond."
+          "resolutionMemo": "Spike contained fast — your cloud billing chart now resembles a black diamond."
         },
         {
           "id": "opt_scrub_cloud_manual",
@@ -6410,7 +6410,7 @@
         {
           "id": "opt_resubmit_inhouse",
           "label": "Rewrite labels & field worried users",
-          "description": "Spares specialist retainers, pushing Dev and Help Desk through a tight multi-room compliance scramble.",
+          "description": "Spares specialist retainers, pushing Dev and Support through a tight multi-room compliance scramble.",
           "isWorstDefault": false,
           "damageProfile": "long_term",
           "costRange": [

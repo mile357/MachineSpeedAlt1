@@ -780,6 +780,31 @@ class TestSecurityAndAccessibility(unittest.TestCase):
         self.assertIn("bindActivate(dg, handlePick)", floorplan_src)
         self.assertIn("bindActivate(bgG,", floorplan_src)
 
+    def test_department_terminology_is_uniform_across_ui_and_data(self) -> None:
+        deprecated = re.compile(r"Product\s*/\s*Dev|Servers\s*&\s*Cloud|\bHelp Desk\b|\bCX\b")
+        for path in sorted((ROOT / "public" / "src").rglob("*")):
+            if not path.is_file() or path.suffix not in {".js", ".json"}:
+                continue
+            text = path.read_text(encoding="utf-8")
+            if path.suffix == ".js":
+                text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+                text = re.sub(r"//.*$", "", text, flags=re.M)
+            match = deprecated.search(text)
+            self.assertIsNone(
+                match,
+                f"Deprecated department alias '{match.group(0) if match else ''}' found in {path.relative_to(ROOT)}",
+            )
+
+        shared_src = (ROOT / "public" / "src" / "ui" / "shared.js").read_text(encoding="utf-8")
+        state_src = (ROOT / "public" / "src" / "engine" / "state.js").read_text(encoding="utf-8")
+        for src_name, src in (("shared.js", shared_src), ("state.js", state_src)):
+            for key, label in (("dev", "Dev"), ("sec", "Security"), ("infra", "Infra"), ("cx", "Support")):
+                self.assertRegex(
+                    src,
+                    rf"\b{key}\s*:\s*'{label}'",
+                    f"{src_name} must map '{key}' to canonical '{label}'",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

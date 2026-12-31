@@ -3,6 +3,8 @@
  * Shows AT MOST ONE playful, self-retiring speech-bubble cue inside the office during live play.
  */
 
+import { DEPT_NAMES } from './shared.js';
+
 export function resolveActiveCue(state, options = {}) {
   if (!state || (options && options.tutorialEnabled === false)) return null;
   const flags = state.onboardingFlags || {};
@@ -21,7 +23,7 @@ export function resolveActiveCue(state, options = {}) {
   // Guided first active event move
   if (!flags.firstMove && anyEventActive(state) && state.phase === 'running') {
     const eventRoom = firstEventRoom(state) || 'sec';
-    const label = eventRoom === 'sec' ? 'Security' : eventRoom === 'dev' ? 'Product / Dev' : eventRoom === 'infra' ? 'Servers' : 'Help Desk';
+    const label = DEPT_NAMES[eventRoom] || eventRoom;
     return {
       id: 'firstMove',
       room: eventRoom,

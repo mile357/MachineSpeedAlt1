@@ -10,15 +10,13 @@ import {
   formatMoney,
   DEPTS,
   DEPT_LABEL,
-  DEPT_FULL,
-  shortKpiName
+  DEPT_FULL
 } from '../shared.js';
 import { renderUnitAvatarSvg } from '../avatar.js';
 import {
   makeModalHeader,
   formatCostRange,
-  collectTraitKeys,
-  formatDamageProfile
+  describeIncidentOptionChips
 } from './modalShared.js';
 
 export function renderIncidentCallModal({ overlayEl, state, callbacks }) {
@@ -91,27 +89,19 @@ export function renderIncidentCallModal({ overlayEl, state, callbacks }) {
       chips.appendChild(makeEl('span', `delta-chip ${hintTone}`, opt.effectHint));
     }
 
-    const traitKeys = Array.isArray(opt.affectedTraits) && opt.affectedTraits.length > 0
-      ? opt.affectedTraits
-      : collectTraitKeys(opt);
-    const traitLabels = [...new Set(traitKeys.map(shortKpiName))];
-    if (traitLabels.length > 0 || (!isPoaching && !opt.effectHint)) {
+    const { scoresChip, cleanupChip } = describeIncidentOptionChips(opt, { isPoaching });
+    if (scoresChip) {
       chips.appendChild(makeEl(
         'span',
-        'delta-chip',
-        traitLabels.length > 0 ? `Affects: ${traitLabels.join(', ')}` : 'Affects: None'
+        `delta-chip${scoresChip.tone ? ` ${scoresChip.tone}` : ''}`,
+        scoresChip.text
       ));
     }
-
-    const roomCount = (opt.roomImpacts || []).length;
-    if (roomCount > 0 || (!isPoaching && !opt.effectHint)) {
-      const scopeLabel = `${roomCount} ${roomCount === 1 ? 'department' : 'departments'}`;
-      const profileLabel = formatDamageProfile(opt.damageProfile);
-      const profileTone = isBlue ? 'is-cobalt-chip' : opt.damageProfile === 'both' ? 'is-bad' : 'is-warn';
+    if (cleanupChip) {
       chips.appendChild(makeEl(
         'span',
-        `delta-chip ${profileTone}`,
-        roomCount > 0 ? `${scopeLabel} · ${profileLabel}` : profileLabel
+        `delta-chip${cleanupChip.tone ? ` ${cleanupChip.tone}` : ''}`,
+        cleanupChip.text
       ));
     }
 

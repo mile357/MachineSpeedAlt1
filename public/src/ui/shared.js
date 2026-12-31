@@ -57,33 +57,23 @@ export function formatTraitRate(rate) {
 export const DEPTS = ['dev', 'sec', 'infra', 'cx'];
 
 export const DEPT_NAMES = {
-  dev: 'Product / Dev',
+  dev: 'Dev',
   sec: 'Security',
-  infra: 'Servers & Cloud',
-  cx: 'Help Desk'
+  infra: 'Infra',
+  cx: 'Support'
 };
 
 export const DEPT_FULL = DEPT_NAMES;
 
-export const DEPT_LABEL = {
-  dev: 'Dev',
-  sec: 'Security',
-  infra: 'Servers',
-  cx: 'Support'
-};
+export const DEPT_LABEL = DEPT_NAMES;
 
-export const DEPT_SHORT = {
-  dev: 'Dev',
-  sec: 'Sec',
-  infra: 'Srv',
-  cx: 'Help'
-};
+export const DEPT_SHORT = DEPT_NAMES;
 
 export const VITAL_DEFS = [
-  { key: 'productQuality', room: 'dev', label: 'Product', shortLabel: 'Prod', title: 'Product / Dev' },
-  { key: 'securityPosture', room: 'sec', label: 'Security', shortLabel: 'Sec', title: 'Security' },
-  { key: 'systemUptime', room: 'infra', label: 'Uptime', shortLabel: 'Up', title: 'Servers & Cloud' },
-  { key: 'customerTrust', room: 'cx', label: 'Customers', shortLabel: 'Cust', title: 'Help Desk' }
+  { key: 'productQuality', room: 'dev', label: 'Dev', shortLabel: 'Dev', title: 'Dev' },
+  { key: 'securityPosture', room: 'sec', label: 'Security', shortLabel: 'Security', title: 'Security' },
+  { key: 'systemUptime', room: 'infra', label: 'Infra', shortLabel: 'Infra', title: 'Infra' },
+  { key: 'customerTrust', room: 'cx', label: 'Support', shortLabel: 'Support', title: 'Support' }
 ];
 
 export const OPS_META = VITAL_DEFS.map((v) => ({

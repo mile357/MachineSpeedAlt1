@@ -349,7 +349,7 @@ describe('buildTimelineHitColumns', () => {
         // Clicking combined column opens popover with both Milestone and Events sections
         combinedCol.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         assert.equal(timelinePopoverEl.classList.contains('hidden'), false);
-        assert.ok(timelinePopoverEl.querySelector('.timeline-popover-depts')?.textContent.includes('Servers & Cloud'));
+        assert.ok(timelinePopoverEl.querySelector('.timeline-popover-depts')?.textContent.includes('Infra'));
         assert.ok(timelinePopoverEl.querySelector('[data-testid="timeline-popover-events-heading"]'));
         assert.ok(timelinePopoverEl.textContent.includes('Puppy DDoS'));
       } finally {

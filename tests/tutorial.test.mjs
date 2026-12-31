@@ -201,8 +201,9 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.ok(replayed && replayed.badge === '1/5 · Your Goal' && replayed.isTutorial);
     assert.ok(getActiveSpotlight(tut, 'kickoff'));
     assert.equal(getKickoffWrapUpMessage(tut), null, 'Replay must not emit a duplicate wrap-up message');
-    assert.ok(KICKOFF_TUTORIAL_BEATS[0].bullets[1].text.includes('Uptime <80%'), 'Step 1 bullet must mention Uptime <80%');
-    assert.ok(KICKOFF_TUTORIAL_BEATS[0].text.includes('Uptime <80%'), 'Step 1 summary must mention Uptime <80%');
+    assert.ok(KICKOFF_TUTORIAL_BEATS[0].bullets[1].text.includes('Infra <80%'), 'Step 1 bullet must mention Infra <80%');
+    assert.ok(KICKOFF_TUTORIAL_BEATS[0].text.includes('Infra <80%'), 'Step 1 summary must mention Infra <80%');
+    assert.ok(KICKOFF_TUTORIAL_BEATS[0].bullets[2].text.includes('0% Support'), 'Step 1 bullet must use canonical Support score name');
   });
 
   test('mid-run coaching deduplicates first incident, first poaching, and quarterly reminders', () => {

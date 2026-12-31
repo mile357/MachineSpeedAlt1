@@ -288,9 +288,9 @@ function buildQuarterBudgetPanel(lastQ, qNum) {
     const techBonusF = Number(rf.upgradeRevenueBonus ?? 1);
     const drvParts = [
       `Season ${seasonF.toFixed(2)}×`,
-      `Prod ${prodF.toFixed(2)}×`,
-      `Uptime ${upF.toFixed(2)}×`,
-      `Cust ${trustF.toFixed(2)}×`
+      `Dev ${prodF.toFixed(2)}×`,
+      `Infra ${upF.toFixed(2)}×`,
+      `Support ${trustF.toFixed(2)}×`
     ];
     if (techBonusF > 1.005) {
       drvParts.push(`Tech ${techBonusF.toFixed(2)}×`);
@@ -368,7 +368,7 @@ function buildShareSummaryText(state) {
   const cash = formatMoney(s.endingCash ?? state?.treasury?.cash ?? 0);
   const runRate = formatMoney(s.annualizedRunRateProfit ?? s.annualizedMonth12Profit ?? 0, { signed: true });
   const k = s.kpis || state?.kpis || {};
-  const healthLine = `Product ${Math.round(k.productQuality ?? 0)}% · Security ${Math.round(k.securityPosture ?? 0)}% · Uptime ${Math.round(k.systemUptime ?? 0)}% · Customers ${Math.round(k.customerTrust ?? 0)}%`;
+  const healthLine = `Dev ${Math.round(k.productQuality ?? 0)}% · Security ${Math.round(k.securityPosture ?? 0)}% · Infra ${Math.round(k.systemUptime ?? 0)}% · Support ${Math.round(k.customerTrust ?? 0)}%`;
   return [
     `Machine Speed (Après Cyber) — ${outcomeLabel}`,
     `Valuation: ${val} | ${arch}`,
