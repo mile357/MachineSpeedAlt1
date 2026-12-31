@@ -14,6 +14,10 @@ import {
   makeStatBox,
   formatDefeatReason
 } from './modalShared.js';
+import {
+  renderTwinCashFlowSvg,
+  renderInlineSegmentedBarSvg
+} from '../cashFlowBars.js';
 
 export function renderQuarterlyStatusModal({ overlayEl, state, callbacks }) {
   const card = document.createElement('div');
@@ -175,37 +179,140 @@ function buildKpiTrendPanel(state, lastQ, qNum) {
   return chartPanel;
 }
 
+function makeCfLegendItem(key, labelText, extraCls = '') {
+  const item = document.createElement('span');
+  item.className = `cf-legend-item${extraCls ? ` ${extraCls}` : ''}`;
+  const swatch = document.createElement('span');
+  swatch.className = `cf-swatch is-${key}`;
+  swatch.setAttribute('aria-hidden', 'true');
+  item.append(swatch, document.createTextNode(labelText));
+  return item;
+}
+
 function buildQuarterBudgetPanel(lastQ, qNum) {
   const sp = lastQ?.spend || {};
   const revAmt = sp.revenue || 0;
-  const peopleAmt = (sp.payroll || 0) + (sp.hrFees || 0);
-  const techAmt = (sp.capex || 0) + (sp.capexUpkeep || 0);
-  const botAmt = sp.agentCompute || 0;
-  const lossAmt = sp.incidentLoss || 0;
-  const maxBudget = Math.max(80000, revAmt, peopleAmt, techAmt, botAmt, lossAmt);
+  const payrollAmt = sp.payroll || 0;
+  const aiSetupAmt = sp.agentSetup || 0;
+  const aiPlAmt = Math.max(0, (sp.agentCompute || 0) - aiSetupAmt);
+  const techUpkeepAmt = sp.capexUpkeep || 0;
+  const hrShocksAmt = sp.hrShocks || 0;
+  const shocksAmt = (sp.incidentLoss || 0) + hrShocksAmt;
+  const plOutAmt = payrollAmt + aiPlAmt + techUpkeepAmt + shocksAmt;
+  const plNet = lastQ?.actualProfit ?? (revAmt - plOutAmt);
+  const opProfit = lastQ?.operatingProfit;
+  const marginPct = revAmt > 0 ? Math.round((plNet / revAmt) * 100) : 0;
+
+  const capexAmt = sp.capex || 0;
+  const hiringAmt = Math.max(0, (sp.hrFees || 0) - hrShocksAmt);
+  const investTotal = capexAmt + hiringAmt + aiSetupAmt;
 
   const budgetPanel = document.createElement('div');
   budgetPanel.className = 'report-panel';
-  budgetPanel.appendChild(makeEl('div', 'report-stat-label', `Q${qNum} Budget Breakdown`));
-  const budgetGrid = document.createElement('div');
-  budgetGrid.className = 'budget-grid-compact';
+  budgetPanel.setAttribute('data-testid', 'quarterly-pnl-panel');
 
-  for (const [label, amt, cls] of [
-    [`Q${qNum} Revenue`, revAmt, 'spend-payroll'],
-    ['People & HR', peopleAmt, 'spend-capex'],
-    ['Tech / CapEx', techAmt, 'spend-compute'],
-    ['AI Bots', botAmt, 'spend-bots'],
-    ['Incident Loss', lossAmt, 'spend-loss']
-  ]) {
-    const r = document.createElement('div');
-    r.className = 'spend-row tabular';
-    const bSvg = svgEl('svg', { class: 'spend-svg', viewBox: '0 0 140 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    svgEl('rect', { class: 'spend-bg', x: 0, y: 0, width: 140, height: 9, rx: 4.5 }, bSvg);
-    svgEl('rect', { class: cls, x: 0, y: 0, width: ((amt / maxBudget) * 140).toFixed(1), height: 9, rx: 4.5 }, bSvg);
-    r.append(makeEl('span', '', label), bSvg, makeEl('span', '', formatMoney(amt)));
-    budgetGrid.appendChild(r);
+  // 1. Header Row
+  const hdr = document.createElement('div');
+  hdr.className = 'qcf-header tabular';
+  hdr.append(
+    makeEl('span', 'report-stat-label', `Q${qNum} P&L vs Revenue`),
+    makeEl(
+      'span',
+      `qcf-net-pill ${plNet >= 0 ? 'is-good' : 'is-bad'}`,
+      `${plNet >= 0 ? '● ' : '◆ '}${formatMoney(plNet, { signed: true })} (${marginPct}%)`
+    )
+  );
+  budgetPanel.appendChild(hdr);
+
+  // 2. Expanded Twin Paired Bars SVG
+  budgetPanel.appendChild(renderTwinCashFlowSvg({
+    idPrefix: 'q-cf',
+    svgClass: 'qcf-bars-svg',
+    width: 340,
+    height: 24,
+    barH: 9,
+    gapY: 3,
+    padY: 1.5,
+    revenue: revAmt,
+    slices: [
+      { key: 'people', amount: payrollAmt },
+      { key: 'ai', amount: aiPlAmt },
+      { key: 'tech', amount: techUpkeepAmt },
+      { key: 'loss', amount: shocksAmt }
+    ],
+    ariaLabel: `Q${qNum} P&L vs revenue: ${formatMoney(revAmt)} revenue vs ${formatMoney(plOutAmt)} P&L costs, net ${formatMoney(plNet, { signed: true })} (${marginPct}%)`
+  }));
+
+  // 3. P&L Summary + Color-Dot Breakdown
+  const subParts = [`Rev ${formatMoney(revAmt)}`, `P&L Costs ${formatMoney(plOutAmt)}`];
+  if (typeof opProfit === 'number' && shocksAmt > 0) {
+    subParts.push(`Operating ${formatMoney(opProfit, { signed: true })}`);
   }
-  budgetPanel.appendChild(budgetGrid);
+  budgetPanel.appendChild(makeEl('div', 'qcf-subline tabular', subParts.join(' · ')));
+
+  const plLegend = document.createElement('div');
+  plLegend.className = 'cf-legend-row is-quarterly tabular';
+  plLegend.append(
+    makeCfLegendItem('people', `Payroll ${formatMoney(payrollAmt)}`),
+    makeCfLegendItem('ai', `AI ${formatMoney(aiPlAmt)}`),
+    makeCfLegendItem('tech', `Tech Upkeep ${formatMoney(techUpkeepAmt)}`)
+  );
+  if (shocksAmt > 0) {
+    plLegend.appendChild(makeCfLegendItem('loss', `Shocks ${formatMoney(shocksAmt)}`, 'is-loss'));
+  }
+  budgetPanel.appendChild(plLegend);
+
+  // 4. Revenue Drivers Strip
+  if (lastQ?.revenueFactors) {
+    const rf = lastQ.revenueFactors;
+    const prodF = Number(rf.productFactor ?? 1);
+    const upF = Number(rf.uptimeFactor ?? 1);
+    const trustF = Number(rf.trustFactor ?? 1);
+    const techBonusF = Number(rf.upgradeRevenueBonus ?? 1);
+    const drvParts = [
+      `Prod ${prodF.toFixed(2)}×`,
+      `Uptime ${upF.toFixed(2)}×`,
+      `Cust ${trustF.toFixed(2)}×`
+    ];
+    if (techBonusF > 1.005) {
+      drvParts.push(`Tech ${techBonusF.toFixed(2)}×`);
+    }
+    budgetPanel.appendChild(makeEl('div', 'qcf-drivers tabular', `Rev Drivers: ${drvParts.join(' · ')}`));
+  }
+
+  // 5. Below-the-Line Growth Investments Box
+  const investBox = document.createElement('div');
+  investBox.className = 'qcf-invest-box tabular';
+  if (investTotal > 0) {
+    const iHdr = document.createElement('div');
+    iHdr.className = 'qcf-invest-head';
+    iHdr.append(
+      makeEl('span', '', 'Growth Investments (Cash · Not in Profit Target)'),
+      makeEl('span', '', formatMoney(investTotal))
+    );
+    investBox.appendChild(iHdr);
+    const investSvg = renderInlineSegmentedBarSvg({
+      slices: [
+        { key: 'tech', amount: capexAmt },
+        { key: 'people', amount: hiringAmt },
+        { key: 'ai', amount: aiSetupAmt }
+      ],
+      totalWidth: 340,
+      height: 7,
+      ariaLabel: `Q${qNum} growth investments totaling ${formatMoney(investTotal)}: CapEx ${formatMoney(capexAmt)}, Hiring ${formatMoney(hiringAmt)}, AI Setup ${formatMoney(aiSetupAmt)}`
+    });
+    investSvg.classList.add('qcf-invest-svg');
+    investBox.appendChild(investSvg);
+    const investLegend = document.createElement('div');
+    investLegend.className = 'cf-legend-row is-quarterly tabular';
+    if (capexAmt > 0) investLegend.appendChild(makeCfLegendItem('tech', `CapEx ${formatMoney(capexAmt)}`));
+    if (hiringAmt > 0) investLegend.appendChild(makeCfLegendItem('people', `Hiring ${formatMoney(hiringAmt)}`));
+    if (aiSetupAmt > 0) investLegend.appendChild(makeCfLegendItem('ai', `AI Setup ${formatMoney(aiSetupAmt)}`));
+    investBox.appendChild(investLegend);
+  } else {
+    investBox.appendChild(makeEl('span', 'qcf-invest-empty', `No one-time Q${qNum} investments`));
+  }
+  budgetPanel.appendChild(investBox);
 
   if (lastQ?.driftEvents && lastQ.driftEvents.length > 0) {
     const driftWrap = document.createElement('div');
@@ -327,18 +434,20 @@ export function renderReportCardModal({ overlayEl, state, personalBest, conferen
   const spendPanel = document.createElement('div');
   spendPanel.className = 'report-panel';
   spendPanel.appendChild(makeEl('div', 'report-stat-label', 'FY26 Spend Breakdown'));
-  for (const [label, amt, cls] of [
-    ['Tech / CapEx', (sb.capex || 0) + (sb.capexUpkeep || 0), 'spend-capex'],
-    ['People & HR', (sb.payroll || 0) + (sb.hrFees || 0), 'spend-payroll'],
-    ['AI Bots', sb.agentCompute || 0, 'spend-compute'],
-    ['Incident Loss', sb.incidentLoss || 0, 'spend-loss']
+  for (const [label, amt, cls, key] of [
+    ['People & HR', (sb.payroll || 0) + (sb.hrFees || 0), 'spend-people', 'people'],
+    ['AI Bots', sb.agentCompute || 0, 'spend-ai', 'ai'],
+    ['Tech / CapEx', (sb.capex || 0) + (sb.capexUpkeep || 0), 'spend-tech', 'tech'],
+    ['Incident Loss', sb.incidentLoss || 0, 'spend-loss', 'loss']
   ]) {
     const r = document.createElement('div');
     r.className = 'spend-row tabular';
     const svg = svgEl('svg', { class: 'spend-svg', viewBox: '0 0 140 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
     svgEl('rect', { class: 'spend-bg', x: 0, y: 0, width: 140, height: 9, rx: 4.5 }, svg);
     svgEl('rect', { class: cls, x: 0, y: 0, width: ((amt / maxSpend) * 140).toFixed(1), height: 9, rx: 4.5 }, svg);
-    r.append(makeEl('span', '', label), svg, makeEl('span', '', formatMoney(amt)));
+    const labelWrap = makeCfLegendItem(key, label);
+    labelWrap.classList.add('spend-label-wrap');
+    r.append(labelWrap, svg, makeEl('span', '', formatMoney(amt)));
     spendPanel.appendChild(r);
   }
 

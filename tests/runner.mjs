@@ -4,6 +4,8 @@ import './economics.test.mjs';
 import './incidents.test.mjs';
 import './leaderboard.test.mjs';
 import './tutorial.test.mjs';
+import './timeline.test.mjs';
+import './cashflow.test.mjs';
 import './balance.test.mjs';
 
 function formatReportLines(report) {

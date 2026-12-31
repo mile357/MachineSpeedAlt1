@@ -1,13 +1,12 @@
 /**
  * Overlays Coordinator (overlays.js)
  * Anchored over the Left Living Office Stage so the right-hand Quarterly Report stays 100% visible.
- * Delegates modal bodies to focused modules in ./modals/ while owning the top Paused/Planning bar,
- * memoized render keys, and accessible focus/aria-labelledby lifecycle.
+ * Delegates modal bodies to focused modules in ./modals/ while owning memoized render keys
+ * and accessible focus/aria-labelledby lifecycle.
  */
 
 import { HR_REFRESH_FEE } from '../engine/state.js';
 import {
-  makeEl,
   DEPTS,
   getRoomOccupancy
 } from './shared.js';
@@ -28,9 +27,8 @@ import {
   renderScoresModal
 } from './modals/reportModals.js';
 
-export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
+export function createOverlays({ overlayEl, data, callbacks }) {
   let lastRenderKey = '';
-  let lastPlanKey = '';
   let prevMode = 'none';
   const confirmDecommState = { agentId: null };
 
@@ -38,7 +36,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     if (!overlayEl || overlayEl.contains(document.activeElement)) return;
     const target = overlayEl.querySelector('input:not([disabled]), .cta-primary:not([disabled]), .modal-close-btn')
       || overlayEl.querySelector('button:not([disabled])');
-    if (target && typeof target.focus === 'function') target.focus();
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
   }
 
   function syncModalA11y(mode) {
@@ -52,69 +50,6 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
       overlayEl.setAttribute('aria-labelledby', 'overlay-modal-title');
     } else {
       overlayEl.removeAttribute('aria-labelledby');
-    }
-  }
-
-  function renderPlanningBar(state, { hidePlanningBar, tutorialAutoPause }) {
-    if (!planningBarEl) return;
-    const inKickoff = state.phase === 'kickoff';
-    const inReview = state.phase === 'quarterly_review';
-    const isManualPause = state.phase === 'running' && state.speed === 0;
-    if (!(inKickoff || inReview || isManualPause) || hidePlanningBar) {
-      planningBarEl.classList.remove('is-open');
-      planningBarEl.inert = true;
-      planningBarEl.setAttribute('aria-hidden', 'true');
-      lastPlanKey = '';
-      return;
-    }
-
-    const queuedCount = DEPTS.filter((d) => (state.departments[d].deployments || []).length > 0).length;
-    const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
-    const pKey = `${state.phase}|${state.speed}|${state.quarter}|${doneQ}|${queuedCount}|${state.staff.length}|${tutorialAutoPause || ''}`;
-    planningBarEl.classList.add('is-open', 'is-paused-banner');
-    planningBarEl.classList.toggle('is-planning', inKickoff || inReview);
-    planningBarEl.inert = false;
-    planningBarEl.removeAttribute('aria-hidden');
-    if (pKey === lastPlanKey) return;
-    lastPlanKey = pKey;
-    planningBarEl.textContent = '';
-
-    const info = document.createElement('div');
-    info.className = 'planning-bar-info';
-    const badge = makeEl('span', 'planning-badge is-paused-pill', '⏸ PAUSED');
-    badge.setAttribute('data-testid', 'paused-banner-badge');
-    let msgText;
-    if (inKickoff) {
-      msgText = `Q1 Kickoff · Hire & pick upgrades (${queuedCount}/4 depts) · Press ▶ 1x / 2x to start`;
-    } else if (inReview) {
-      msgText = `Q${doneQ} Review · Pick Q${state.quarter} upgrades (${queuedCount}/4 active) · Press ▶ 1x / 2x to start`;
-    } else if (isManualPause && tutorialAutoPause === 'first_incident') {
-      msgText = 'CEO Tip · Click the red alert in Team Chat (bottom-right) to respond';
-    } else if (isManualPause && tutorialAutoPause === 'first_poaching') {
-      msgText = 'CEO Tip · Click the poaching alert in Team Chat (bottom-right) to respond';
-    } else {
-      msgText = 'Simulation Paused · Stage moves at doorways · Press ▶ 1x / 2x or Space to resume';
-    }
-    const msg = makeEl('span', 'planning-msg tabular', msgText);
-    info.append(badge, msg);
-    planningBarEl.appendChild(info);
-
-    if (inKickoff || inReview) {
-      const actions = document.createElement('div');
-      actions.className = 'planning-bar-actions';
-
-      const infoBtn = document.createElement('button');
-      infoBtn.type = 'button';
-      infoBtn.className = 'planning-sec-btn';
-      infoBtn.setAttribute('data-testid', inKickoff ? 'btn-replay-tutorial' : 'btn-reopen-status');
-      infoBtn.textContent = inKickoff ? '💬 CEO Tips' : '📊 Status Report';
-      infoBtn.addEventListener('click', () => {
-        if (inKickoff) callbacks.onReplayKickoffTutorial?.();
-        else callbacks.onOpenQuarterlySlide();
-      });
-
-      actions.appendChild(infoBtn);
-      planningBarEl.appendChild(actions);
     }
   }
 
@@ -180,7 +115,6 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     techTreeRoom,
     quarterlySlideOpen,
     victoryReportReady = true,
-    hidePlanningBar = false,
     showScoresModal,
     showSeedModal = false,
     pendingStartConfirm = null,
@@ -191,12 +125,9 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     lastSubmitMeta = null,
     playerHandle = '',
     personalBest,
-    tutorialEnabled = true,
-    tutorialAutoPause = null
+    tutorialEnabled = true
   }) {
     if (!state) return;
-
-    renderPlanningBar(state, { hidePlanningBar, tutorialAutoPause });
 
     const opts = {
       activeModal,
@@ -215,6 +146,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     const mode = resolveMode(state, opts);
 
     if (mode === 'none') {
+      const wasPreviewModal = prevMode === 'hr' || prevMode === 'ai_lab' || prevMode === 'tech_tree';
       overlayEl.classList.add('hidden');
       overlayEl.classList.remove('is-quarterly', 'is-below-header');
       overlayEl.textContent = '';
@@ -222,6 +154,7 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
       lastRenderKey = 'none';
       prevMode = 'none';
       confirmDecommState.agentId = null;
+      if (wasPreviewModal) callbacks.onPreviewAction?.(null);
       return;
     }
 
@@ -247,6 +180,9 @@ export function createOverlays({ overlayEl, planningBarEl, data, callbacks }) {
     else if (mode === 'report') renderReportCardModal({ overlayEl, state, personalBest, conferenceEntries: leaderboardEntries, leaderboardMode, lastSubmitMeta, callbacks });
     else if (mode === 'scores') renderScoresModal({ overlayEl, conferenceEntries: leaderboardEntries, localEntries: localLeaderboardEntries, leaderboardMode, scoresScope, callbacks });
 
+    if (mode !== prevMode && (prevMode === 'hr' || prevMode === 'ai_lab' || prevMode === 'tech_tree')) {
+      callbacks.onPreviewAction?.(null);
+    }
     syncModalA11y(mode);
     if (prevMode === 'none' || mode !== prevMode) focusFirstInteractive();
     prevMode = mode;

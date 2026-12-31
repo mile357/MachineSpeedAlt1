@@ -15,15 +15,15 @@
     <!-- Left: ONE Continuous Close-to-Top-Down Fauxel-Art Office Building -->
     <main id="office-stage" class="office-stage" aria-label="AI Pets Co. Connected Office Building">
       <div class="office-header-bar">
-        <div class="office-brand">
+        <div id="office-brand" class="office-brand">
           <span>AI Pets Co.</span>
           <span class="office-brand-tag">Park City HQ</span>
         </div>
         <div id="profit-timeline-host" class="profit-timeline-host" data-testid="profit-timeline-host" aria-label="FY26 Profit Roadmap"></div>
       </div>
 
-      <!-- Contextual Kickoff / Quarterly Review / Pause Pull-Down Banner (overlays header, never shifts map!) -->
-      <div id="planning-bar" class="planning-bar is-paused-banner" role="region" aria-label="Quarterly upgrade planning" aria-hidden="true" inert></div>
+      <!-- Tap-to-Inspect Timeline Marker Popover (zero inline styles; positioned via .align-q1..q4) -->
+      <div id="timeline-popover" class="timeline-popover hidden" role="dialog" aria-label="Timeline marker details"></div>
 
       <div class="building-wrap">
         <svg id="building-svg" class="building-svg" viewBox="0 0 920 760" preserveAspectRatio="xMidYMid meet" role="region" aria-label="Connected 7-room startup office floorplan"></svg>

@@ -482,7 +482,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
     // Support wing interactive zones + crisp corner signs
     const supportDefs = [
       { id: 'hr', x: 20, y: 16, w: 272, h: 208, title: 'HR Office', pill: `Hire (${hrCount})`, pillBg: '#1D4ED8', pillFg: '#FFFFFF' },
-      { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? 'Kickoff' : (state.quarter >= 4 ? 'Year-End Board' : `Q${state.quarter} Review`), pillBg: isReview ? '#B45309' : p.labelBg, pillFg: isReview ? '#FFFFFF' : p.labelFg },
+      { id: 'conference', x: 300, y: 16, w: 320, h: 208, title: 'Conference Room', pill: isReview ? `Q${Math.max(1, state.quarter - 1)} Review` : isKickoff ? '💬 CEO Tips' : (state.quarter >= 4 ? 'Year-End Board' : `Q${state.quarter} Review`), pillBg: isReview ? '#B45309' : p.labelBg, pillFg: isReview ? '#FFFFFF' : p.labelFg },
       { id: 'ai_lab', x: 628, y: 16, w: 272, h: 208, title: 'AI Lab', pill: 'Deploy', pillBg: '#1D4ED8', pillFg: '#FFFFFF', ariaLabel: `AI Lab: Deploy (${agentCount} active, ${agentRisk > 0 ? `-${agentRisk.toFixed(1)} Sec/mo` : '0 Sec drag'})` }
     ];
     for (const sr of supportDefs) {
@@ -516,9 +516,9 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
     hrHumansTxt.textContent = `👤 ${humanCount} ${humanCount === 1 ? 'Human' : 'Humans'}`;
 
     const hrNoteG = el('g', { 'data-testid': 'room-hr-note', 'pointer-events': 'none' }, chromeLayer);
-    el('rect', { x: hrRb.x + hrRb.w - 108, y: hrRb.y + 4, width: 100, height: 22, rx: 11, fill: p.picked.bg, stroke: p.picked.stroke, 'stroke-width': 1.4 }, hrNoteG);
-    const hrNoteTxt = el('text', { x: hrRb.x + hrRb.w - 58, y: hrRb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.0', 'font-weight': '800', fill: p.picked.fg }, hrNoteG);
-    hrNoteTxt.textContent = 'Build + Grow';
+    el('rect', { x: hrRb.x + hrRb.w - 122, y: hrRb.y + 4, width: 114, height: 22, rx: 6, fill: p.occNorm.bg, stroke: p.occNorm.bd, 'stroke-width': 1.3 }, hrNoteG);
+    const hrNoteTxt = el('text', { x: hrRb.x + hrRb.w - 65, y: hrRb.y + 18.5, 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '700', fill: p.occNorm.fg }, hrNoteG);
+    hrNoteTxt.textContent = 'Builds Tech · +Skill';
 
     // AI Lab top-wall workforce telemetry pills (pointer-events: none so clicking anywhere opens AI Lab)
     const aiRb = ROOM_BOUNDS.ai_lab;

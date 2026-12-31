@@ -65,8 +65,10 @@ export function createEmptyQuarterSpend() {
     capexUpkeep: 0,
     payroll: 0,
     agentCompute: 0,
+    agentSetup: 0,
     incidentLoss: 0,
     hrFees: 0,
+    hrShocks: 0,
   };
 }
 
@@ -889,8 +891,10 @@ export function createInitialState(rawData, options = {}) {
         capexUpkeep: 0,
         payroll: 0,
         agentCompute: 0,
+        agentSetup: 0,
         incidentLoss: 0,
         hrFees: 0,
+        hrShocks: 0,
       },
     },
 
@@ -1182,7 +1186,7 @@ export function spendCash(
   state,
   category,
   amount,
-  { affectsActualProfit = false, botWindDown = false } = {}
+  { affectsActualProfit = false, botWindDown = false, subCategory = null } = {}
 ) {
   if (!amount || amount <= 0) return;
   state.treasury.cash -= amount;
@@ -1196,6 +1200,12 @@ export function spendCash(
     state.treasury.cumulativeSpend[category] = (state.treasury.cumulativeSpend[category] || 0) + amount;
     if (state.treasury.quarterSpend) {
       state.treasury.quarterSpend[category] = (state.treasury.quarterSpend[category] || 0) + amount;
+    }
+  }
+  if (subCategory) {
+    state.treasury.cumulativeSpend[subCategory] = (state.treasury.cumulativeSpend[subCategory] || 0) + amount;
+    if (state.treasury.quarterSpend) {
+      state.treasury.quarterSpend[subCategory] = (state.treasury.quarterSpend[subCategory] || 0) + amount;
     }
   }
 }

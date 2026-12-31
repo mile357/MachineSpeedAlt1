@@ -7,6 +7,7 @@ import { createHybridLeaderboardStore } from './services/leaderboard.js';
 import { AudioEngine } from './services/audio.js';
 import {
   DEPT_NAMES,
+  formatMoney,
   getRoomOccupancy as getStateRoomOccupancy
 } from './ui/shared.js';
 import { createQuarterlyReport } from './ui/topStrip.js';
@@ -128,6 +129,7 @@ async function boot() {
   const ui = {
     selectedStaffId: null,
     hoveredRoomId: null,
+    previewAction: null,
     activeModal: 'none',       // 'none' | 'hr' | 'ai_lab' | 'tech_tree'
     techTreeRoom: null,
     quarterlySlideOpen: false,
@@ -167,12 +169,15 @@ async function boot() {
     renderDirty = true;
   }
 
+  const officeStageEl = document.getElementById('office-stage');
+  const buildingWrapEl = document.querySelector('.building-wrap');
+  const brandEl = document.getElementById('office-brand');
   const sidebarEl = document.getElementById('quarterly-sidebar');
   const menuEl = document.getElementById('menu-popover');
   const menuBtnEl = document.getElementById('global-menu-btn');
   const buildingSvgEl = document.getElementById('building-svg');
   const timelineHostEl = document.getElementById('profit-timeline-host');
-  const planningBarEl = document.getElementById('planning-bar');
+  const timelinePopoverEl = document.getElementById('timeline-popover');
   const profileCardEl = document.getElementById('unit-profile-card');
   const quarterBannerEl = document.getElementById('quarter-banner');
   const overlayEl = document.getElementById('overlay-layer');
@@ -305,6 +310,7 @@ async function boot() {
     closeModals();
     ui.selectedStaffId = null;
     ui.hoveredRoomId = null;
+    ui.previewAction = null;
     ui.quarterlySlideOpen = false;
     sendAction({ type: 'START_QUARTER', speed: cleanSpeed });
   }
@@ -343,11 +349,13 @@ async function boot() {
   }
 
   function closeModals() {
+    report.closeTimelinePopover?.();
     const closingModal = ui.activeModal;
     const closingSeed = ui.showSeedModal;
     const closingScores = ui.showScoresModal;
     ui.activeModal = 'none';
     ui.techTreeRoom = null;
+    ui.previewAction = null;
     ui.showScoresModal = false;
     ui.showSeedModal = false;
     ui.pendingStartConfirm = null;
@@ -370,6 +378,7 @@ async function boot() {
   }
 
   function openMenu() {
+    report.closeTimelinePopover?.();
     ui.menuOpen = true;
     if (state.phase === 'running' && state.speed > 0) {
       ui.menuPausedRun = true;
@@ -435,11 +444,13 @@ async function boot() {
     customSeedNotice = false,
     dtVisual = 0
   } = {}) {
+    report.closeTimelinePopover?.();
     ui.menuOpen = false;
     ui.menuPausedRun = false;
     closeModals();
     ui.selectedStaffId = null;
     ui.hoveredRoomId = null;
+    ui.previewAction = null;
     ui.quarterlySlideOpen = false;
     ui.lastRunSpeed = 1;
     ui.crisisAutoPaused = false;
@@ -723,7 +734,7 @@ async function boot() {
     return res;
   }
 
-  function updateReportSidebar(tourSpotlight = null) {
+  function updateReportSidebar(tourSpotlight = null, blockingQuarter = isQuarterBlocking()) {
     const speedLocked = isSpeedControlLocked();
     const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
     const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
@@ -733,17 +744,43 @@ async function boot() {
       chatFeed: chat.getFeed(),
       expandTeamChat,
       tutorialPrompt: tutorialPrompt?.showReplyBar ? tutorialPrompt : null,
-      tourSpotlight
+      tourSpotlight,
+      blockingQuarter,
+      quarterlySlideOpen: ui.quarterlySlideOpen,
+      tutorialAutoPause: ui.tutorial.autoPauseReason,
+      tourOpen: Boolean(tourSpotlight)
     });
+  }
+
+  function handleReplayKickoffTutorial() {
+    ui.menuOpen = false;
+    ui.menuPausedRun = false;
+    closeModals();
+    ui.selectedStaffId = null;
+    ui.hoveredRoomId = null;
+    const msg = replayKickoffTutorial(ui.tutorial);
+    if (msg) audio.playChime('tutorial');
+    renderAll();
+  }
+
+  function handleOpenQuarterlySlide() {
+    closeModals();
+    ui.quarterlySlideOpen = true;
+    audio.playChime('select');
+    renderAll();
   }
 
   const report = createQuarterlyReport({
     sidebarEl,
     timelineHostEl,
+    brandEl,
+    timelinePopoverEl,
     menuEl,
     menuBtnEl,
     fiscalCalendar: data.fiscalCalendar,
     callbacks: {
+      onReplayKickoffTutorial: handleReplayKickoffTutorial,
+      onOpenQuarterlySlide: handleOpenQuarterlySlide,
       onSetSpeed(speed) {
         lastActivityMs = performance.now();
         ui.menuPausedRun = false;
@@ -895,22 +932,27 @@ async function boot() {
         }
         ui.selectedStaffId = null;
         if (roomId === 'hr') {
+          report.closeTimelinePopover?.();
           pauseRunForModal();
           ui.activeModal = 'hr';
           audio.playChime('select');
           renderAll();
         } else if (roomId === 'ai_lab') {
+          report.closeTimelinePopover?.();
           pauseRunForModal();
           ui.activeModal = 'ai_lab';
           audio.playChime('select');
           renderAll();
         } else if (roomId === 'conference') {
           if (state.phase === 'quarterly_review') {
+            report.closeTimelinePopover?.();
             ui.quarterlySlideOpen = true;
             audio.playChime('select');
             renderAll();
           } else if (state.phase === 'kickoff') {
-            showToast('Conference Room · Board Reviews happen at the end of Q1, Q2, and Q3');
+            const msg = replayKickoffTutorial(ui.tutorial);
+            if (msg) audio.playChime('tutorial');
+            renderAll();
           } else {
             showToast(`Conference Room · Next Board Review & Upgrade Pick at end of Q${Math.min(3, state.quarter)}`);
           }
@@ -923,6 +965,7 @@ async function boot() {
           showToast('Upgrades are chosen during Quarterly Board Reviews!');
           return;
         }
+        report.closeTimelinePopover?.();
         ui.selectedStaffId = null;
         ui.activeModal = 'tech_tree';
         ui.techTreeRoom = deptId;
@@ -1042,7 +1085,6 @@ async function boot() {
 
   const overlays = createOverlays({
     overlayEl,
-    planningBarEl,
     data,
     callbacks: {
       onStartGame() {
@@ -1058,16 +1100,7 @@ async function boot() {
         audio.playChime('select');
         renderAll();
       },
-      onReplayKickoffTutorial() {
-        ui.menuOpen = false;
-        ui.menuPausedRun = false;
-        closeModals();
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        const msg = replayKickoffTutorial(ui.tutorial);
-        if (msg) audio.playChime('tutorial');
-        renderAll();
-      },
+      onReplayKickoffTutorial: handleReplayKickoffTutorial,
       onCloseQuarterlySlide() {
         ui.quarterlySlideOpen = false;
         audio.playChime('select');
@@ -1075,12 +1108,7 @@ async function boot() {
         if (qMsg) chat.pushTutorialChat(state, qMsg, { delayChimeMs: 120 });
         renderAll();
       },
-      onOpenQuarterlySlide() {
-        closeModals();
-        ui.quarterlySlideOpen = true;
-        audio.playChime('select');
-        renderAll();
-      },
+      onOpenQuarterlySlide: handleOpenQuarterlySlide,
       onStartQuarter() {
         startQuarterWithSpeed(ui.lastRunSpeed || 1);
       },
@@ -1097,7 +1125,15 @@ async function boot() {
         closeModals();
         renderAll();
       },
+      onPreviewAction(action) {
+        const prevKey = ui.previewAction ? JSON.stringify(ui.previewAction) : '';
+        const nextKey = action ? JSON.stringify(action) : '';
+        if (prevKey === nextKey) return;
+        ui.previewAction = action || null;
+        updateReportSidebar(computeTourSpotlight(quarterTransition.isVictoryReportReady()), isQuarterBlocking());
+      },
       onHireCandidate(candidateId, targetRoom) {
+        ui.previewAction = null;
         const res = sendAction({ type: 'HIRE_CANDIDATE', candidateId, targetRoom });
         if (!res.events.some((e) => e.type === 'ACTION_REJECTED')) {
           closeModals();
@@ -1108,6 +1144,7 @@ async function boot() {
         sendAction({ type: 'REFRESH_CANDIDATES' });
       },
       onDeployAgent(modelId, targetRoom) {
+        ui.previewAction = null;
         const res = sendAction({ type: 'DEPLOY_AGENT', modelId, targetRoom });
         if (!res.events.some((e) => e.type === 'ACTION_REJECTED')) {
           closeModals();
@@ -1118,6 +1155,7 @@ async function boot() {
         sendAction({ type: 'DECOMMISSION_AGENT', agentId });
       },
       onBuyTech(nodeId) {
+        ui.previewAction = null;
         const res = sendAction({ type: 'BUY_TECH', nodeId });
         if (!res.events.some((e) => e.type === 'ACTION_REJECTED')) {
           closeModals();
@@ -1175,6 +1213,37 @@ async function boot() {
   }
 
   function buildPreviewInfo() {
+    if (ui.previewAction) {
+      const pv = getPreview(state, ui.previewAction);
+      if (pv) {
+        const category = ui.previewAction.category
+          || (ui.previewAction.type === 'HIRE_CANDIDATE'
+            ? 'people'
+            : ui.previewAction.type === 'DEPLOY_AGENT'
+              ? 'ai'
+              : 'tech');
+        const burnDelta = pv.monthlyBurnDelta || 0;
+        const cashDelta = pv.cashDelta || 0;
+        let label;
+        if (!pv.valid) {
+          label = pv.reason || 'Unavailable';
+        } else if (burnDelta < 0) {
+          const upfrontTxt = cashDelta < 0 ? `${formatMoney(cashDelta)} now · ` : '';
+          label = `${pv.reason} · ${upfrontTxt}${formatMoney(burnDelta)}/mo → ${formatMoney(pv.newNetMonthlyCashFlow, { signed: true })}/mo`;
+        } else {
+          const upfrontTxt = cashDelta < 0 ? ` · ${formatMoney(cashDelta)} now` : '';
+          label = `${pv.reason || ''}${upfrontTxt}`;
+        }
+        return {
+          valid: Boolean(pv.valid),
+          label,
+          monthlyBurnDelta: burnDelta,
+          category,
+          cashDelta,
+          newNetMonthlyCashFlow: pv.newNetMonthlyCashFlow
+        };
+      }
+    }
     if (ui.selectedStaffId) {
       const u = state.staff.find((s) => s.id === ui.selectedStaffId);
       if (!u) return null;
@@ -1247,7 +1316,27 @@ async function boot() {
     const tourWasOpen = tourOverlay.isOpen();
     const focusBeforeRender = document.activeElement;
 
-    updateReportSidebar(tourSpotlight);
+    const isGameplayPaused = (
+      state.phase === 'kickoff'
+      || state.phase === 'quarterly_review'
+      || (state.phase === 'running' && state.speed === 0)
+    ) && !blockingQuarter;
+    const isAlertAutoPause = (
+      state.phase === 'running'
+      && state.speed === 0
+      && !blockingQuarter
+      && (ui.tutorial.autoPauseReason === 'first_incident' || ui.tutorial.autoPauseReason === 'first_poaching')
+    );
+    if (officeStageEl) {
+      officeStageEl.classList.toggle('is-paused', isGameplayPaused);
+      officeStageEl.classList.toggle('is-alert-pause', isAlertAutoPause);
+    }
+    if (buildingWrapEl) {
+      buildingWrapEl.classList.toggle('is-paused', isGameplayPaused);
+      buildingWrapEl.classList.toggle('is-alert-pause', isAlertAutoPause);
+    }
+
+    updateReportSidebar(tourSpotlight, blockingQuarter);
     renderMenu();
     quarterTransition.renderBanner();
     const cardRes = profileCard.render(state, {
@@ -1277,9 +1366,7 @@ async function boot() {
       techTreeRoom: ui.techTreeRoom,
       quarterlySlideOpen: ui.quarterlySlideOpen,
       tutorialEnabled: ui.tutorial.enabled,
-      tutorialAutoPause: ui.tutorial.autoPauseReason,
       victoryReportReady,
-      hidePlanningBar: blockingQuarter || ui.activeModal === 'hr' || ui.activeModal === 'ai_lab' || ui.activeModal === 'tech_tree',
       showScoresModal: ui.showScoresModal,
       showSeedModal: ui.showSeedModal,
       pendingStartConfirm: ui.pendingStartConfirm,
@@ -1347,6 +1434,13 @@ async function boot() {
       menuBtnEl?.blur?.();
       closeMenu();
     }
+    if (
+      report.isTimelinePopoverOpen?.()
+      && !e.target.closest('#timeline-popover')
+      && !e.target.closest('#profit-timeline-host')
+    ) {
+      report.closeTimelinePopover?.();
+    }
   }, true);
 
   bindKeyboardShortcuts({
@@ -1368,6 +1462,10 @@ async function boot() {
       if (ui.menuOpen) {
         menuBtnEl?.blur?.();
         closeMenu();
+        return;
+      }
+      if (report.isTimelinePopoverOpen?.()) {
+        report.closeTimelinePopover?.();
         return;
       }
       closeModals();

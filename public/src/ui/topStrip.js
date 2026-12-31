@@ -14,8 +14,10 @@ import {
   formatMoney,
   formatTraitRate,
   VITAL_DEFS,
-  classifyVital
+  classifyVital,
+  DEPT_NAMES
 } from './shared.js';
+import { renderTwinCashFlowSvg } from './cashFlowBars.js';
 
 export { formatMoney, formatTraitRate, VITAL_DEFS, classifyVital };
 
@@ -35,9 +37,199 @@ function formatChatInitials(sender, senderKind, isAlertNotice) {
 }
 
 const VALID_FLAG_TONES = new Set(['cobalt', 'emerald', 'amber', 'crimson']);
+const TONE_PRIORITY = { crimson: 4, amber: 3, cobalt: 2, emerald: 1 };
 const MILESTONE_ICONS = ['🐶', '📋', '🛍', '🎄'];
 
-export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl, menuBtnEl = null, fiscalCalendar, callbacks }) {
+function clampNum(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function quarterForMonthFloat(x) {
+  if (x < 3) return 1;
+  if (x < 6) return 2;
+  if (x < 9) return 3;
+  return 4;
+}
+
+function iconTiebreakRank(icon) {
+  if (icon === '◆') return 3;
+  if (icon === '✦') return 2;
+  if (icon === '🔧') return 0;
+  return 1;
+}
+
+/**
+ * Pure zero-DOM helper: split a profit series into contiguous positive (>=0)
+ * and negative (<0) segments with exact linear zero-crossing interpolation.
+ *
+ * @param {Array<{ x: number, val: number }>} points
+ * @returns {Array<{ sign: 'positive' | 'negative', points: Array<{ x: number, val: number }> }>}
+ */
+export function splitProfitSegments(points) {
+  if (!Array.isArray(points) || points.length < 2) return [];
+  const clean = [];
+  for (const p of points) {
+    const x = Number(p?.x);
+    const val = Number(p?.val);
+    if (Number.isFinite(x) && Number.isFinite(val)) {
+      clean.push({ x, val });
+    }
+  }
+  if (clean.length < 2) return [];
+
+  const segments = [];
+  const pushEdge = (sign, a, b) => {
+    const last = segments[segments.length - 1];
+    if (last && last.sign === sign) {
+      last.points.push({ x: b.x, val: b.val });
+    } else {
+      segments.push({
+        sign,
+        points: [
+          { x: a.x, val: a.val },
+          { x: b.x, val: b.val }
+        ]
+      });
+    }
+  };
+
+  for (let i = 0; i < clean.length - 1; i++) {
+    const p0 = clean[i];
+    const p1 = clean[i + 1];
+    const strictCross = (p0.val > 0 && p1.val < 0) || (p0.val < 0 && p1.val > 0);
+    if (strictCross) {
+      const a0 = Math.abs(p0.val);
+      const a1 = Math.abs(p1.val);
+      const t = a0 / (a0 + a1);
+      const zx = p0.x + (p1.x - p0.x) * t;
+      const cross = { x: zx, val: 0 };
+      const s0 = p0.val > 0 ? 'positive' : 'negative';
+      const s1 = p1.val > 0 ? 'positive' : 'negative';
+      pushEdge(s0, p0, cross);
+      pushEdge(s1, cross, p1);
+    } else {
+      const pairSign = (p0.val < 0 || p1.val < 0) ? 'negative' : 'positive';
+      pushEdge(pairSign, p0, p1);
+    }
+  }
+
+  return segments.filter((seg) => seg.points.length >= 2);
+}
+
+/**
+ * Pure zero-DOM helper: greedily cluster nearby timeline events along X so
+ * bottom-rail badges never overlap, picking highest-severity tone & icon.
+ *
+ * @param {Array<object>} rawEvents
+ * @param {(mFloat: number) => number} xForMonth
+ * @param {{ minGapPx?: number, minX?: number, maxX?: number }} [opts]
+ */
+export function clusterTimelineFlags(
+  rawEvents,
+  xForMonth,
+  { minGapPx = 18, minX = 18, maxX = 742 } = {}
+) {
+  if (!Array.isArray(rawEvents) || rawEvents.length === 0) return [];
+  const lo = Number.isFinite(minX) ? minX : 18;
+  const hi = Math.max(lo, Number.isFinite(maxX) ? maxX : 742);
+  const gap = Math.max(0, Number.isFinite(minGapPx) ? minGapPx : 18);
+
+  const normalized = rawEvents.map((ev, idx) => {
+    const x = Number.isFinite(ev?.x)
+      ? Number(ev.x)
+      : Math.max(0, (Number(ev?.month || 1) - 1) + Number(ev?.monthProgress || 0));
+    const tone = VALID_FLAG_TONES.has(ev?.tone) ? ev.tone : 'cobalt';
+    const icon = String(ev?.icon || (ev?.kind === 'upgrade' ? '🔧' : ev?.kind === 'blue_option' ? '✦' : '◆'));
+    const month = clampNum(Math.round(Number(ev?.month || (Math.floor(x) + 1))), 1, 12);
+    const label = String(ev?.label || ev?.kind || 'Event');
+    const kind = String(ev?.kind || 'event');
+    const id = ev?.id !== undefined && ev?.id !== null ? String(ev.id) : '';
+    return { idx, id, x, month, kind, tone, icon, label };
+  });
+
+  normalized.sort((a, b) => (a.x - b.x) || (a.idx - b.idx));
+
+  const groups = [];
+  for (const item of normalized) {
+    const clampedPx = clampNum(xForMonth(item.x), lo, hi);
+    const last = groups[groups.length - 1];
+    if (!last || (clampedPx - last.anchorPx) >= gap) {
+      groups.push({ anchorPx: clampedPx, pxList: [clampedPx], items: [item] });
+    } else {
+      last.pxList.push(clampedPx);
+      last.items.push(item);
+    }
+  }
+
+  const clusters = groups.map((g) => {
+    const count = g.items.length;
+    const rawX = g.items.reduce((sum, e) => sum + e.x, 0) / count;
+    const meanPx = g.pxList.reduce((sum, p) => sum + p, 0) / count;
+    const fx = clampNum(meanPx, lo, hi);
+
+    let winner = g.items[0];
+    for (let i = 1; i < g.items.length; i++) {
+      const cand = g.items[i];
+      const tDiff = (TONE_PRIORITY[cand.tone] || 0) - (TONE_PRIORITY[winner.tone] || 0);
+      if (tDiff > 0) {
+        winner = cand;
+      } else if (tDiff === 0) {
+        const iDiff = iconTiebreakRank(cand.icon) - iconTiebreakRank(winner.icon);
+        if (iDiff > 0) winner = cand;
+      }
+    }
+
+    const key = `ev:${g.items.map((e) => e.id || `${e.month}:${e.kind}:${e.x.toFixed(2)}`).join(',')}`;
+    const events = g.items.map(({ id, month, x, kind, tone, icon, label }) => ({
+      id,
+      month,
+      x,
+      kind,
+      tone,
+      icon,
+      label
+    }));
+
+    return {
+      key,
+      rawX,
+      fx,
+      quarter: quarterForMonthFloat(rawX),
+      tone: winner.tone,
+      icon: winner.icon,
+      count,
+      badgeText: count > 1 ? `${winner.icon}${count}` : winner.icon,
+      events
+    };
+  });
+
+  // Nudge consecutive cluster centers apart cleanly within [lo, hi]
+  if (gap > 0 && clusters.length > 1) {
+    for (let i = 1; i < clusters.length; i++) {
+      if (clusters[i].fx - clusters[i - 1].fx < gap) {
+        clusters[i].fx = Math.min(hi, clusters[i - 1].fx + gap);
+      }
+    }
+    for (let i = clusters.length - 2; i >= 0; i--) {
+      if (clusters[i + 1].fx - clusters[i].fx < gap) {
+        clusters[i].fx = Math.max(lo, clusters[i + 1].fx - gap);
+      }
+    }
+  }
+
+  return clusters;
+}
+
+export function createQuarterlyReport({
+  sidebarEl,
+  timelineHostEl = null,
+  timelinePopoverEl = null,
+  brandEl = null,
+  menuEl,
+  menuBtnEl = null,
+  fiscalCalendar,
+  callbacks
+}) {
   sidebarEl.textContent = '';
 
   // ── 1. Clipboard Header ──
@@ -73,7 +265,13 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
   treasuryCard.setAttribute('data-tour-target', 'treasury');
   const tLabel = document.createElement('div');
   tLabel.className = 'sb-card-label';
-  tLabel.textContent = 'Cash on Hand';
+  const tTitle = document.createElement('span');
+  tTitle.textContent = 'Cash on Hand';
+  const revOutEl = document.createElement('span');
+  revOutEl.className = 'cf-rev-out tabular';
+  revOutEl.setAttribute('data-testid', 'treasury-rev-out');
+  revOutEl.textContent = 'Rev $0 · Out $0';
+  tLabel.append(tTitle, revOutEl);
 
   const cashRow = document.createElement('div');
   cashRow.className = 'cash-row';
@@ -87,9 +285,28 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
   burnEl.textContent = '+$0/mo';
   cashRow.append(cashEl, burnEl);
 
+  const cfBarsHost = document.createElement('div');
+  cfBarsHost.className = 'cf-bars-host';
+  cfBarsHost.setAttribute('data-testid', 'treasury-cashflow-bars');
+
   const costMini = document.createElement('div');
-  costMini.className = 'cost-mini tabular';
-  costMini.textContent = 'Pay $0 · AI $0 · Tech $0';
+  costMini.className = 'cost-mini cf-legend-row tabular';
+
+  function makeLegendItem(key, labelText, extraCls = '') {
+    const item = document.createElement('span');
+    item.className = `cf-legend-item${extraCls ? ` ${extraCls}` : ''}`;
+    const swatch = document.createElement('span');
+    swatch.className = `cf-swatch is-${key}`;
+    swatch.setAttribute('aria-hidden', 'true');
+    item.append(swatch, document.createTextNode(labelText));
+    return item;
+  }
+
+  costMini.append(
+    makeLegendItem('people', 'Pay $0'),
+    makeLegendItem('ai', 'AI $0'),
+    makeLegendItem('tech', 'Tech $0')
+  );
 
   const runwayEl = document.createElement('span');
   runwayEl.className = 'runway-pill tabular hidden';
@@ -99,7 +316,7 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
   previewEl.className = 'preview-delta tabular hidden';
   previewEl.setAttribute('data-testid', 'preview-delta');
 
-  treasuryCard.append(tLabel, cashRow, costMini, runwayEl, previewEl);
+  treasuryCard.append(tLabel, cashRow, cfBarsHost, costMini, runwayEl, previewEl);
 
   // ── Wide Top-Bar FY26 Profit Timeline SVG (1:1 aspect synced via ResizeObserver) ──
   const months = fiscalCalendar?.months || [];
@@ -108,13 +325,14 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
   const minVal = -40000;
   const maxVal = maxTarget * 1.18;
 
-  const VB_H = 54;
+  const VB_H = 60;
   const PAD_L = 10;
   const PAD_R = 10;
   const PAD_T = 16;
-  const PAD_B = 11;
-  const PLOT_H = VB_H - PAD_T - PAD_B;
-  const BASELINE_Y = VB_H - PAD_B;
+  const BASELINE_Y = 42;
+  const PLOT_H = BASELINE_Y - PAD_T;
+  const CHIP_Y = 45;
+  const CHIP_H = 13;
 
   let vbW = 760;
   if (timelineHostEl && timelineHostEl.clientWidth > 0) {
@@ -130,12 +348,22 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
 
   let sparkSvg = null;
   let staticLayer = null;
-  let actualLine = null;
+  let flagStemsLayer = null;
+  let actualLayer = null;
   let flagsLayer = null;
+  let milestonesLayer = null;
+  let eventChipsLayer = null;
   let playheadLine = null;
   let playheadDot = null;
+  let lastActualKey = '';
   let lastFlagsKey = '';
+  let lastMilestonesVbW = -1;
   let lastTimelineState = null;
+  let lastIsGameplayPaused = false;
+  let lastTimelineSeed = null;
+  let activePopoverKey = null;
+  const milestoneNodeMap = new Map();
+  const flagNodeMap = new Map();
 
   const milestones = [];
   for (const icon of MILESTONE_ICONS) {
@@ -143,15 +371,153 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
     if (found) milestones.push(found);
   }
 
+  function syncActiveMarkerClasses() {
+    for (const [key, node] of milestoneNodeMap.entries()) {
+      const isActive = key === activePopoverKey;
+      node.classList.toggle('is-active', isActive);
+      setAttr(node, 'aria-expanded', String(isActive));
+    }
+    for (const [key, node] of flagNodeMap.entries()) {
+      const isActive = key === activePopoverKey;
+      node.classList.toggle('is-active', isActive);
+      setAttr(node, 'aria-expanded', String(isActive));
+    }
+  }
+
+  function closeTimelinePopover() {
+    const wasOpen = Boolean(activePopoverKey) || Boolean(timelinePopoverEl && !timelinePopoverEl.classList.contains('hidden'));
+    activePopoverKey = null;
+    if (timelinePopoverEl) {
+      timelinePopoverEl.classList.add('hidden');
+      timelinePopoverEl.classList.remove('align-q1', 'align-q2', 'align-q3', 'align-q4');
+    }
+    if (wasOpen) syncActiveMarkerClasses();
+  }
+
+  function isTimelinePopoverOpen() {
+    return Boolean(activePopoverKey && timelinePopoverEl && !timelinePopoverEl.classList.contains('hidden'));
+  }
+
+  function renderTimelinePopover(marker) {
+    if (!timelinePopoverEl || !marker) return;
+    timelinePopoverEl.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'timeline-popover-head';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'timeline-popover-title';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'timeline-popover-close';
+    closeBtn.textContent = '✕';
+    closeBtn.setAttribute('aria-label', 'Close timeline details');
+    closeBtn.setAttribute('data-testid', 'timeline-popover-close');
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeTimelinePopover();
+    });
+    head.append(titleEl, closeBtn);
+    timelinePopoverEl.appendChild(head);
+
+    if (marker.type === 'milestone') {
+      const ms = marker.ms;
+      const msTitle = ms.milestoneLabel || ms.label || 'Milestone';
+      const iconText = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : (ms.milestoneIcon || '');
+      titleEl.textContent = `${iconText ? `${iconText} ` : ''}M${ms.month} · ${msTitle}`;
+
+      const surgeDepts = Array.isArray(ms.surgeDepartments) ? ms.surgeDepartments : [];
+      if (surgeDepts.length > 0) {
+        const deptNames = surgeDepts.map((d) => DEPT_NAMES[d] || d).join(', ');
+        const deptsEl = document.createElement('div');
+        deptsEl.className = 'timeline-popover-depts';
+        deptsEl.textContent = `Surge: ${deptNames}`;
+        timelinePopoverEl.appendChild(deptsEl);
+      }
+      if (ms.boardNote) {
+        const noteEl = document.createElement('div');
+        noteEl.className = 'timeline-popover-note';
+        noteEl.textContent = String(ms.boardNote);
+        timelinePopoverEl.appendChild(noteEl);
+      }
+    } else if (marker.type === 'cluster') {
+      const cluster = marker.cluster;
+      const evMonths = cluster.events.map((e) => e.month);
+      const minM = Math.min(...evMonths);
+      const maxM = Math.max(...evMonths);
+      titleEl.textContent = cluster.count === 1
+        ? `Month ${minM} Event`
+        : `${cluster.count} Events · M${minM}${maxM > minM ? `–M${maxM}` : ''}`;
+
+      const list = document.createElement('div');
+      list.className = 'timeline-popover-list';
+      for (const ev of cluster.events) {
+        const item = document.createElement('div');
+        item.className = 'timeline-popover-item';
+        const badge = document.createElement('span');
+        badge.className = `timeline-popover-badge is-${ev.tone}`;
+        badge.setAttribute('aria-hidden', 'true');
+        badge.textContent = ev.icon;
+        const mEl = document.createElement('span');
+        mEl.className = 'timeline-popover-month tabular';
+        mEl.textContent = `M${ev.month}`;
+        const lEl = document.createElement('span');
+        lEl.className = 'timeline-popover-label';
+        lEl.textContent = ev.label;
+        item.append(badge, mEl, lEl);
+        list.appendChild(item);
+      }
+      timelinePopoverEl.appendChild(list);
+    }
+
+    const q = marker.quarter || 1;
+    timelinePopoverEl.classList.remove('hidden');
+    timelinePopoverEl.classList.toggle('align-q1', q === 1);
+    timelinePopoverEl.classList.toggle('align-q2', q === 2);
+    timelinePopoverEl.classList.toggle('align-q3', q === 3);
+    timelinePopoverEl.classList.toggle('align-q4', q === 4);
+  }
+
+  function togglePopoverMarker(marker) {
+    if (!marker) return;
+    if (activePopoverKey === marker.key && isTimelinePopoverOpen()) {
+      closeTimelinePopover();
+      return;
+    }
+    activePopoverKey = marker.key;
+    renderTimelinePopover(marker);
+    syncActiveMarkerClasses();
+  }
+
+  function bindHitTargetActivation(node, marker) {
+    node.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePopoverMarker(marker);
+    });
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePopoverMarker(marker);
+      }
+    });
+  }
+
+  if (timelinePopoverEl) {
+    timelinePopoverEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+  }
+
   function rebuildTimelineStatic() {
     if (!sparkSvg || !staticLayer) return;
     setAttr(sparkSvg, 'viewBox', `0 0 ${vbW} ${VB_H}`);
     staticLayer.textContent = '';
 
-    // Inline top-left legend (compact so M4 milestone clears cleanly even at 1024×768)
-    const legendTitle = svgEl('text', { class: 'spark-legend-title', x: PAD_L, y: 10 }, staticLayer);
+    // Single inline top-left legend (flows natively across fonts and clears M4 🐶 cleanly)
+    const legend = svgEl('text', { class: 'spark-legend', x: PAD_L, y: 10.5 }, staticLayer);
+    const legendTitle = svgEl('tspan', { class: 'spark-legend-title' }, legend);
     legendTitle.textContent = 'FY26 Profit';
-    const legendItem = svgEl('text', { class: 'spark-legend-item', x: PAD_L + 54, y: 10 }, staticLayer);
+    const legendItem = svgEl('tspan', { dx: 8, class: 'spark-legend-item' }, legend);
     legendItem.textContent = '⋯ Target  ─ Actual';
 
     // Horizontal zero-profit reference line
@@ -164,11 +530,11 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
       svgEl('line', { class: 'spark-gridline', x1: mx, y1: PAD_T, x2: mx, y2: BASELINE_Y }, staticLayer);
     }
 
-    // Stronger quarter vertical dividers + Q1..Q4 labels
+    // Stronger quarter vertical dividers + subtle Q1..Q4 labels
     for (let q = 0; q < 4; q++) {
       const qx = xForMonth(q * 3);
       svgEl('line', { class: 'spark-q-divider', x1: qx, y1: PAD_T - 2, x2: qx, y2: BASELINE_Y }, staticLayer);
-      const lbl = svgEl('text', { class: 'spark-q-label', x: qx + 4, y: VB_H - 2 }, staticLayer);
+      const lbl = svgEl('text', { class: 'spark-q-label', x: qx + 4, y: PAD_T + 7 }, staticLayer);
       lbl.textContent = `Q${q + 1}`;
     }
     svgEl('line', { class: 'spark-q-divider', x1: xForMonth(12), y1: PAD_T - 2, x2: xForMonth(12), y2: BASELINE_Y }, staticLayer);
@@ -180,24 +546,74 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
     }
     svgEl('polyline', { class: 'spark-target-line', points: targetPts.join(' ') }, staticLayer);
 
-    // Seasonal surge milestones along the top rail with tooltips
-    for (const ms of milestones) {
-      const ic = svgEl('text', {
-        class: 'spark-milestone',
-        x: xForMonth(ms.month - 0.5).toFixed(1),
-        y: 11,
-        'text-anchor': 'middle'
-      }, staticLayer);
-      ic.textContent = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : ms.milestoneIcon;
-      const tip = svgEl('title', {}, ic);
-      tip.textContent = `M${ms.month} · ${ms.milestoneLabel || ms.label || ''}`;
-    }
-
+    lastActualKey = '';
     lastFlagsKey = '';
+    lastMilestonesVbW = -1;
   }
 
-  function renderTimelineDynamic(state) {
-    if (!sparkSvg || !actualLine || !flagsLayer || !playheadLine || !playheadDot || !state) return;
+  function rebuildMilestones() {
+    if (!milestonesLayer || lastMilestonesVbW === vbW) return;
+    lastMilestonesVbW = vbW;
+    milestonesLayer.textContent = '';
+    milestoneNodeMap.clear();
+
+    const msPositions = milestones.map((ms) => ({
+      ms,
+      mx: xForMonth(ms.month - 0.5)
+    }));
+
+    for (let i = 0; i < msPositions.length; i++) {
+      const { ms, mx } = msPositions[i];
+      const prevMx = i > 0 ? msPositions[i - 1].mx : null;
+      const nextMx = i < msPositions.length - 1 ? msPositions[i + 1].mx : null;
+
+      const leftBound = prevMx === null ? Math.max(0, mx - 22) : Math.max(0, mx - Math.min(22, (mx - prevMx) / 2));
+      const rightBound = nextMx === null ? Math.min(vbW, mx + 22) : Math.min(vbW, mx + Math.min(22, (nextMx - mx) / 2));
+      const hitW = Math.max(12, Math.min(44, rightBound - leftBound));
+      const hitX = leftBound + ((rightBound - leftBound) - hitW) / 2;
+
+      const msLabel = ms.milestoneLabel || ms.label || 'Milestone';
+      const msKey = `ms:${ms.month}`;
+      const quarter = ms.quarter || quarterForMonthFloat(ms.month - 0.5);
+
+      const mg = svgEl('g', {
+        class: `spark-hit-target spark-milestone-btn${activePopoverKey === msKey ? ' is-active' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        'data-testid': `timeline-ms-${ms.month}`,
+        'aria-label': `Month ${ms.month} milestone: ${msLabel}`,
+        'aria-expanded': String(activePopoverKey === msKey)
+      }, milestonesLayer);
+
+      const tip = svgEl('title', {}, mg);
+      tip.textContent = `M${ms.month} · ${msLabel}`;
+
+      svgEl('rect', {
+        class: 'spark-hit-rect',
+        x: hitX.toFixed(1),
+        y: '0',
+        width: hitW.toFixed(1),
+        height: '20'
+      }, mg);
+
+      const ic = svgEl('text', {
+        class: 'spark-milestone',
+        x: mx.toFixed(1),
+        y: '11',
+        'text-anchor': 'middle'
+      }, mg);
+      ic.textContent = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : ms.milestoneIcon;
+
+      const marker = { type: 'milestone', key: msKey, quarter, ms };
+      bindHitTargetActivation(mg, marker);
+      milestoneNodeMap.set(msKey, mg);
+    }
+  }
+
+  function renderTimelineDynamic(state, isGameplayPaused = false) {
+    if (!sparkSvg || !actualLayer || !flagStemsLayer || !eventChipsLayer || !playheadLine || !playheadDot || !state) return;
+
+    rebuildMilestones();
 
     const t = state.treasury || {};
     const flow = Math.round(t.effectiveNetMonthlyCashFlow ?? t.netMonthlyCashFlow ?? 0);
@@ -207,84 +623,110 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
       ? (state.monthProgress > 0.05 ? t.monthActualProfit / Math.max(0.15, state.monthProgress) : flow)
       : flow;
 
-    const pts = [];
+    const rawPts = [];
     if (history.length > 0) {
-      pts.push(`${xForMonth(0).toFixed(1)},${yForVal(history[0].actualProfit * 0.7).toFixed(1)}`);
+      rawPts.push({ x: 0, val: Number(history[0].actualProfit || 0) * 0.7 });
       for (const h of history) {
-        pts.push(`${xForMonth(h.month).toFixed(1)},${yForVal(h.actualProfit).toFixed(1)}`);
+        rawPts.push({ x: Number(h.month), val: Number(h.actualProfit || 0) });
       }
     } else if (state.elapsedSec > 0) {
-      pts.push(`${xForMonth(0).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
+      rawPts.push({ x: 0, val: curProfit });
     }
     if (state.phase !== 'title' && state.phase !== 'kickoff') {
-      pts.push(`${xForMonth(curX).toFixed(1)},${yForVal(curProfit).toFixed(1)}`);
+      rawPts.push({ x: curX, val: curProfit });
     }
-    setAttr(actualLine, 'points', pts.join(' '));
-    actualLine.classList.toggle('is-negative', curProfit < 0);
 
-    // Event flags (diffed by memoized key so rAF never thrashes DOM)
+    const segments = splitProfitSegments(rawPts);
+    const actualKey = `${vbW}|${segments.map((seg) => `${seg.sign}:${seg.points.map((p) => `${xForMonth(p.x).toFixed(1)},${yForVal(p.val).toFixed(1)}`).join(' ')}`).join('|')}`;
+    if (actualKey !== lastActualKey) {
+      lastActualKey = actualKey;
+      actualLayer.textContent = '';
+      for (const seg of segments) {
+        const ptsAttr = seg.points.map((p) => `${xForMonth(p.x).toFixed(1)},${yForVal(p.val).toFixed(1)}`).join(' ');
+        svgEl('polyline', {
+          class: `spark-actual-seg is-${seg.sign}`,
+          points: ptsAttr
+        }, actualLayer);
+      }
+    }
+
+    // Bottom-rail clustered event chips + background hairlines (memoized so rAF never thrashes DOM)
     const rawEvents = Array.isArray(state.timelineEvents) ? state.timelineEvents : [];
     const flagsKey = `${vbW}|${rawEvents.map((ev) => `${ev.id || ''}:${Number(ev.x ?? 0).toFixed(2)}:${ev.month || 1}:${ev.kind || ''}:${ev.tone || ''}:${ev.icon || ''}:${ev.label || ''}`).join('|')}`;
     if (flagsKey !== lastFlagsKey) {
       lastFlagsKey = flagsKey;
-      flagsLayer.textContent = '';
+      flagStemsLayer.textContent = '';
+      eventChipsLayer.textContent = '';
+      flagNodeMap.clear();
 
-      const sorted = rawEvents
-        .map((ev, idx) => ({ ev, idx, x: Number.isFinite(ev?.x) ? ev.x : Math.max(0, (Number(ev?.month || 1) - 1) + Number(ev?.monthProgress || 0)) }))
-        .sort((a, b) => (a.x - b.x) || (a.idx - b.idx));
+      const minX = PAD_L + 11;
+      const maxX = Math.max(minX, vbW - PAD_R - 11);
+      const clusters = clusterTimelineFlags(rawEvents, xForMonth, { minGapPx: 18, minX, maxX });
 
-      const placed = [];
-      const pillW = 17;
-      const pillH = 13;
-      const minX = PAD_L + pillW / 2;
-      const maxX = Math.max(minX, vbW - PAD_R - pillW / 2);
+      for (let idx = 0; idx < clusters.length; idx++) {
+        const cluster = clusters[idx];
+        const fx = cluster.fx;
+        const chipW = cluster.count > 1 ? 22 : 16;
 
-      for (const item of sorted) {
-        const { ev, x } = item;
-        const nearby = placed.filter((p) => Math.abs(x - p.rawX) < 0.22);
-        const clusterIdx = nearby.length;
-        let nudge = 0;
-        if (clusterIdx > 0) {
-          const step = Math.min(10, 5 + Math.floor((clusterIdx - 1) / 2) * 5);
-          nudge = (clusterIdx % 2 === 1 ? 1 : -1) * step;
-        }
-        const fx = Math.max(minX, Math.min(maxX, xForMonth(x) + nudge));
-        const pillY = clusterIdx % 2 === 0 ? 15 : 24;
-        placed.push({ rawX: x, fx, pillY });
-
-        const tone = VALID_FLAG_TONES.has(ev.tone) ? ev.tone : 'cobalt';
-        const icon = String(ev.icon || (ev.kind === 'upgrade' ? '🔧' : ev.kind === 'blue_option' ? '✦' : '◆'));
-        const monthNum = Math.max(1, Math.min(12, Math.round(Number(ev.month || (Math.floor(x) + 1)))));
-        const label = String(ev.label || ev.kind || 'Event');
-
-        const fg = svgEl('g', { class: 'spark-flag' }, flagsLayer);
-        const tip = svgEl('title', {}, fg);
-        tip.textContent = `M${monthNum}: ${label}`;
-
+        // Hairline rendered behind actualLayer
         svgEl('line', {
-          class: `spark-flag-stem is-${tone}`,
+          class: `spark-flag-stem is-${cluster.tone}`,
           x1: fx.toFixed(1),
-          y1: (pillY + pillH).toFixed(1),
+          y1: String(PAD_T),
           x2: fx.toFixed(1),
-          y2: BASELINE_Y.toFixed(1)
+          y2: String(CHIP_Y)
+        }, flagStemsLayer);
+
+        // Non-overlapping hit rect partitioned to half distance to adjacent clusters (capped 44px)
+        const leftHalf = idx > 0 ? Math.max(9, Math.min(22, (fx - clusters[idx - 1].fx) / 2)) : 22;
+        const rightHalf = idx < clusters.length - 1 ? Math.max(9, Math.min(22, (clusters[idx + 1].fx - fx) / 2)) : 22;
+        const hitX = fx - leftHalf;
+        const hitW = leftHalf + rightHalf;
+
+        const tipText = cluster.events.map((e) => `M${e.month}: ${e.label}`).join(' · ');
+        const ariaText = cluster.count > 1 ? `${cluster.count} timeline events: ${tipText}` : tipText;
+        const isActive = activePopoverKey === cluster.key;
+
+        const fg = svgEl('g', {
+          class: `spark-hit-target spark-flag${isActive ? ' is-active' : ''}`,
+          role: 'button',
+          tabindex: '0',
+          'data-testid': `timeline-flag-${idx}`,
+          'aria-label': ariaText,
+          'aria-expanded': String(isActive)
+        }, eventChipsLayer);
+
+        const tip = svgEl('title', {}, fg);
+        tip.textContent = tipText;
+
+        svgEl('rect', {
+          class: 'spark-hit-rect',
+          x: hitX.toFixed(1),
+          y: '36',
+          width: hitW.toFixed(1),
+          height: '24'
         }, fg);
 
         svgEl('rect', {
-          class: `spark-flag-bg is-${tone}`,
-          x: (fx - pillW / 2).toFixed(1),
-          y: pillY.toFixed(1),
-          width: pillW,
-          height: pillH,
-          rx: 3.5
+          class: `spark-flag-bg is-${cluster.tone}`,
+          x: (fx - chipW / 2).toFixed(1),
+          y: String(CHIP_Y),
+          width: String(chipW),
+          height: String(CHIP_H),
+          rx: '3.5'
         }, fg);
 
         const iconEl = svgEl('text', {
-          class: `spark-flag-icon is-${tone}`,
+          class: `spark-flag-icon is-${cluster.tone}`,
           x: fx.toFixed(1),
-          y: (pillY + 9.8).toFixed(1),
+          y: (CHIP_Y + 9.6).toFixed(1),
           'text-anchor': 'middle'
         }, fg);
-        iconEl.textContent = icon;
+        iconEl.textContent = cluster.badgeText;
+
+        const marker = { type: 'cluster', key: cluster.key, quarter: cluster.quarter, cluster };
+        bindHitTargetActivation(fg, marker);
+        flagNodeMap.set(cluster.key, fg);
       }
     }
 
@@ -294,6 +736,8 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
     setAttr(playheadLine, 'x2', px);
     setAttr(playheadDot, 'cx', px);
     setAttr(playheadDot, 'cy', py);
+    playheadDot.classList.toggle('is-paused', Boolean(isGameplayPaused));
+    playheadDot.classList.toggle('is-negative', !isGameplayPaused && curProfit < 0);
   }
 
   if (timelineHostEl) {
@@ -305,11 +749,16 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
       role: 'img',
       'aria-label': 'FY26 board profit trajectory chart'
     });
+    // Strict Z-order so profit line is 100% unobstructed:
+    // 1. staticLayer -> 2. flagStemsLayer -> 3. actualLayer -> 4. playhead -> 5. flagsLayer
     staticLayer = svgEl('g', { class: 'spark-static-layer' }, sparkSvg);
-    actualLine = svgEl('polyline', { class: 'spark-actual-line', points: '' }, sparkSvg);
-    flagsLayer = svgEl('g', { class: 'spark-flags-layer' }, sparkSvg);
+    flagStemsLayer = svgEl('g', { class: 'spark-flag-stems-layer' }, sparkSvg);
+    actualLayer = svgEl('g', { class: 'spark-actual-layer' }, sparkSvg);
     playheadLine = svgEl('line', { class: 'spark-playhead', x1: PAD_L, y1: PAD_T - 2, x2: PAD_L, y2: BASELINE_Y }, sparkSvg);
     playheadDot = svgEl('circle', { class: 'spark-playhead-dot', cx: PAD_L, cy: zeroY, r: 4 }, sparkSvg);
+    flagsLayer = svgEl('g', { class: 'spark-flags-layer' }, sparkSvg);
+    milestonesLayer = svgEl('g', { class: 'spark-milestones-layer' }, flagsLayer);
+    eventChipsLayer = svgEl('g', { class: 'spark-event-chips-layer' }, flagsLayer);
     rebuildTimelineStatic();
     timelineHostEl.appendChild(sparkSvg);
 
@@ -322,7 +771,7 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
           if (clampedW !== vbW) {
             vbW = clampedW;
             rebuildTimelineStatic();
-            if (lastTimelineState) renderTimelineDynamic(lastTimelineState);
+            if (lastTimelineState) renderTimelineDynamic(lastTimelineState, lastIsGameplayPaused);
           }
         }
       });
@@ -422,7 +871,16 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
   alertsList.setAttribute('aria-atomic', 'false');
   memoCard.append(mLabel, feedBody, tutorialBar, alertsList);
 
-  // ── 7. Bottom Friendly Speed Controls (>= 48px tall) ──
+  // ── 7. Unified Bottom Speed Dock (Paused Status Cap + >=48px Speed Controls) ──
+  const speedDock = document.createElement('div');
+  speedDock.className = 'speed-dock';
+
+  const pauseCapEl = document.createElement('div');
+  pauseCapEl.id = 'planning-bar';
+  pauseCapEl.className = 'speed-pause-cap hidden';
+  pauseCapEl.setAttribute('role', 'status');
+  pauseCapEl.setAttribute('aria-live', 'polite');
+
   const cluster = document.createElement('div');
   cluster.className = 'speed-cluster';
   cluster.setAttribute('data-tour-target', 'speed');
@@ -430,19 +888,25 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
   cluster.setAttribute('aria-label', 'Simulation speed');
 
   const btnPause = makeSpeedBtn('⏸ Pause', 'Space', 'speed-btn is-pause', () => callbacks.onSetSpeed(0));
+  const btnPauseText = btnPause.firstChild;
   const btn1x = makeSpeedBtn('▶ 1x', '1', 'speed-btn', () => callbacks.onSetSpeed(1));
   const btn2x = makeSpeedBtn('▶▶ 2x', '2', 'speed-btn', () => callbacks.onSetSpeed(2));
   btnPause.setAttribute('data-testid', 'btn-pause');
   btn1x.setAttribute('data-testid', 'btn-speed-1');
   btn2x.setAttribute('data-testid', 'btn-speed-2');
   cluster.append(btnPause, btn1x, btn2x);
+  speedDock.append(pauseCapEl, cluster);
 
-  sidebarEl.append(header, treasuryCard, vitalsCard, memoCard, cluster);
+  sidebarEl.append(header, treasuryCard, vitalsCard, memoCard, speedDock);
 
+  let lastCashFlowKey = '';
+  let lastCostMiniKey = '';
   let lastMemoKey = '';
   let lastAlertsCount = 0;
   let lastTutorialStep = '';
   let lastMenuKey = '';
+  let lastBrandKey = '';
+  let lastPauseCapKey = '';
   const alertNodeCache = new Map();
 
   function makeSpeedBtn(label, kbdHint, cls, onClick) {
@@ -616,12 +1080,51 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
     const aiComp = Math.round(t.monthlyAgentCompute || 0);
     const upkeep = Math.round(t.monthlyCapexUpkeep || 0);
     const secDrag = Math.round(t.monthlySecurityDrag || 0);
-    setText(
-      costMini,
-      secDrag > 0
-        ? `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)} · ⚠ Sec ${formatMoney(secDrag)}`
-        : `Pay ${formatMoney(payroll)} · AI ${formatMoney(aiComp)} · Tech ${formatMoney(upkeep)}`
-    );
+    const rev = Math.round(t.grossMonthlyRevenue || 0);
+    const totalOut = payroll + aiComp + upkeep + secDrag;
+
+    setText(revOutEl, `Rev ${formatMoney(rev, { compact: true })} · Out ${formatMoney(totalOut, { compact: true })}`);
+
+    const previewAdd = Math.max(0, -(previewInfo?.monthlyBurnDelta || 0));
+    const previewCat = previewInfo?.category || null;
+    const cashFlowKey = `${rev}|${payroll}|${aiComp}|${upkeep}|${secDrag}|${previewAdd}|${previewCat}`;
+    if (cashFlowKey !== lastCashFlowKey) {
+      lastCashFlowKey = cashFlowKey;
+      cfBarsHost.textContent = '';
+      cfBarsHost.appendChild(renderTwinCashFlowSvg({
+        idPrefix: 'sb-cf',
+        svgClass: 'cf-bars-svg',
+        width: 260,
+        height: 20,
+        barH: 7,
+        gapY: 3,
+        padY: 1.5,
+        revenue: rev,
+        slices: [
+          { key: 'people', amount: payroll },
+          { key: 'ai', amount: aiComp },
+          { key: 'tech', amount: upkeep },
+          { key: 'loss', amount: secDrag }
+        ],
+        previewAdd,
+        previewCategory: previewCat,
+        ariaLabel: `Monthly cash flow: ${formatMoney(rev)} revenue vs ${formatMoney(totalOut)} costs, net ${formatMoney(flow, { signed: true })}/mo`
+      }));
+    }
+
+    const costMiniKey = `${payroll}|${aiComp}|${upkeep}|${secDrag}`;
+    if (costMiniKey !== lastCostMiniKey) {
+      lastCostMiniKey = costMiniKey;
+      costMini.textContent = '';
+      costMini.append(
+        makeLegendItem('people', `Pay ${formatMoney(payroll)}`),
+        makeLegendItem('ai', `AI ${formatMoney(aiComp)}`),
+        makeLegendItem('tech', `Tech ${formatMoney(upkeep)}`)
+      );
+      if (secDrag > 0) {
+        costMini.appendChild(makeLegendItem('loss', `⚠ Sec ${formatMoney(secDrag)}`, 'is-loss'));
+      }
+    }
     costMini.classList.toggle('is-sec-drag', secDrag > 0);
 
     // Live Selection-IS-Preview delta
@@ -642,8 +1145,65 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
       }
     }
 
+    // Close timeline popover when returning to title or changing seed
+    if (state.phase === 'title' || (lastTimelineSeed !== null && state.seed !== lastTimelineSeed)) {
+      closeTimelinePopover();
+    }
+    lastTimelineSeed = state.seed;
+
+    // Gameplay paused state computation (shared by brand badge, playhead dot, speed dock)
+    const blockingQuarter = Boolean(speedOpts?.blockingQuarter);
+    const quarterlySlideOpen = Boolean(speedOpts?.quarterlySlideOpen);
+    const tutorialAutoPause = speedOpts?.tutorialAutoPause || null;
+    const tourOpen = Boolean(speedOpts?.tourOpen);
+    const inKickoff = state.phase === 'kickoff';
+    const inReview = state.phase === 'quarterly_review';
+    const isManualPause = state.phase === 'running' && state.speed === 0;
+    const isGameplayPaused = (inKickoff || inReview || isManualPause) && !blockingQuarter;
+    const isAlertAutoPause = isManualPause && (tutorialAutoPause === 'first_incident' || tutorialAutoPause === 'first_poaching');
+    const doneQ = state.quarterlyResults?.[state.quarterlyResults.length - 1]?.quarter ?? Math.max(1, state.quarter - 1);
+
+    // Top-left fixed-width brand badge (never shifts layout between active & paused)
+    if (brandEl) {
+      const phaseTag = inKickoff
+        ? 'Q1 KICKOFF'
+        : inReview
+          ? `Q${doneQ} REVIEW`
+          : tutorialAutoPause === 'first_incident'
+            ? 'ALERT TIP'
+            : tutorialAutoPause === 'first_poaching'
+              ? 'POACH TIP'
+              : 'STOPPED';
+      const brandKey = `${isGameplayPaused}|${isGameplayPaused ? phaseTag : 'HQ'}|${isAlertAutoPause}`;
+      if (brandKey !== lastBrandKey) {
+        lastBrandKey = brandKey;
+        brandEl.classList.toggle('is-paused', isGameplayPaused);
+        brandEl.classList.toggle('is-alert-pause', isAlertAutoPause);
+        brandEl.textContent = '';
+        if (isGameplayPaused) {
+          const pausedSpan = document.createElement('span');
+          pausedSpan.className = 'office-brand-paused';
+          pausedSpan.setAttribute('data-testid', 'paused-banner-badge');
+          pausedSpan.textContent = '⏸ PAUSED';
+          const tagSpan = document.createElement('span');
+          tagSpan.className = 'office-brand-tag';
+          tagSpan.textContent = phaseTag;
+          brandEl.append(pausedSpan, tagSpan);
+        } else {
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'office-brand-title';
+          titleSpan.textContent = 'AI Pets Co.';
+          const tagSpan = document.createElement('span');
+          tagSpan.className = 'office-brand-tag';
+          tagSpan.textContent = 'Park City HQ';
+          brandEl.append(titleSpan, tagSpan);
+        }
+      }
+    }
+
     // Wide Top-Bar Profit Timeline SVG (sync width immediately if container changed before ResizeObserver tick)
     lastTimelineState = state;
+    lastIsGameplayPaused = isGameplayPaused;
     if (timelineHostEl && timelineHostEl.clientWidth > 0) {
       const measuredW = Math.max(240, Math.round(timelineHostEl.clientWidth));
       if (measuredW !== vbW) {
@@ -651,7 +1211,7 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
         rebuildTimelineStatic();
       }
     }
-    renderTimelineDynamic(state);
+    renderTimelineDynamic(state, isGameplayPaused);
 
     // 4 Uniform Room Trait Bars + Live Rate/mo
     for (const def of VITAL_DEFS) {
@@ -846,6 +1406,69 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
       feedBody.scrollTop = feedBody.scrollHeight;
     }
 
+    // Unified sidebar speed dock pause status cap
+    speedDock.classList.toggle('is-paused', isGameplayPaused);
+    speedDock.classList.toggle('is-alert-pause', isAlertAutoPause);
+    if (!isGameplayPaused) {
+      pauseCapEl.classList.add('hidden');
+      lastPauseCapKey = '';
+    } else {
+      pauseCapEl.classList.remove('hidden');
+      const queuedCount = ['dev', 'sec', 'infra', 'cx']
+        .filter((d) => (state.departments?.[d]?.deployments || []).length > 0)
+        .length;
+      let capMsg = '';
+      let capBtn = null;
+      if (inKickoff) {
+        capMsg = `Hire & pick Q1 upgrades (${queuedCount}/4) · Press ▶ 1x/2x`;
+        if (!tourOpen) {
+          capBtn = {
+            text: '💬 CEO Tips',
+            testId: 'btn-replay-tutorial',
+            onClick: () => callbacks.onReplayKickoffTutorial?.()
+          };
+        }
+      } else if (inReview && !quarterlySlideOpen) {
+        capMsg = `Pick Q${state.quarter} upgrades (${queuedCount}/4 active) · Press ▶ 1x/2x`;
+        capBtn = {
+          text: '📊 Status Report',
+          testId: 'btn-reopen-status',
+          onClick: () => callbacks.onOpenQuarterlySlide?.()
+        };
+      } else if (inReview && quarterlySlideOpen) {
+        capMsg = `Reviewing Q${doneQ} Report · Close to plan or press ▶ 1x/2x`;
+      } else if (tutorialAutoPause === 'first_incident') {
+        capMsg = '↑ Tap the red alert above to respond';
+      } else if (tutorialAutoPause === 'first_poaching') {
+        capMsg = '↑ Tap the poaching alert above to respond';
+      } else {
+        capMsg = 'Stage moves at doorways · Press ▶ 1x/2x or Space';
+      }
+
+      const capKey = `${capMsg}|${capBtn ? capBtn.testId : ''}|${isAlertAutoPause}`;
+      if (capKey !== lastPauseCapKey) {
+        lastPauseCapKey = capKey;
+        pauseCapEl.textContent = '';
+        const msgSpan = document.createElement('span');
+        msgSpan.className = 'speed-pause-cap-msg';
+        msgSpan.textContent = capMsg;
+        pauseCapEl.appendChild(msgSpan);
+        if (capBtn) {
+          const secBtn = document.createElement('button');
+          secBtn.type = 'button';
+          secBtn.className = 'planning-sec-btn';
+          secBtn.setAttribute('data-testid', capBtn.testId);
+          secBtn.textContent = capBtn.text;
+          const handler = capBtn.onClick;
+          secBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            handler();
+          });
+          pauseCapEl.appendChild(secBtn);
+        }
+      }
+    }
+
     // Speed buttons
     const defaultLocked = state.phase === 'incident_call' || state.phase === 'title' || state.phase === 'victory' || state.phase === 'defeat';
     const speedLocked = speedOpts ? Boolean(speedOpts.speedLocked) : defaultLocked;
@@ -857,9 +1480,11 @@ export function createQuarterlyReport({ sidebarEl, timelineHostEl = null, menuEl
     btnPause.disabled = speedLocked;
     btn1x.disabled = speedLocked;
     btn2x.disabled = speedLocked;
-    btn1x.classList.toggle('is-ready-start', canStartQuarter && !speedLocked);
-    btn2x.classList.toggle('is-ready-start', canStartQuarter && !speedLocked);
+    setText(btnPauseText, isGameplayPaused ? '⏸ PAUSED' : '⏸ Pause');
+    const readyToResume = (canStartQuarter || (isManualPause && !isAlertAutoPause)) && !speedLocked;
+    btn1x.classList.toggle('is-ready-start', readyToResume);
+    btn2x.classList.toggle('is-ready-start', readyToResume);
   }
 
-  return { update, renderMenu };
+  return { update, renderMenu, closeTimelinePopover, isTimelinePopoverOpen };
 }

@@ -159,8 +159,10 @@ export function getRunSummary(state) {
       capexUpkeep: roundMoney(state.treasury.cumulativeSpend.capexUpkeep || 0),
       payroll: roundMoney(state.treasury.cumulativeSpend.payroll),
       agentCompute: roundMoney(state.treasury.cumulativeSpend.agentCompute || 0),
+      agentSetup: roundMoney(state.treasury.cumulativeSpend.agentSetup || 0),
       incidentLoss: roundMoney(state.treasury.cumulativeSpend.incidentLoss),
       hrFees: roundMoney(state.treasury.cumulativeSpend.hrFees || 0),
+      hrShocks: roundMoney(state.treasury.cumulativeSpend.hrShocks || 0),
     },
     humanCount,
     agentCount,
@@ -307,8 +309,10 @@ function roundSpendObj(s) {
     capexUpkeep: roundMoney(s?.capexUpkeep || 0),
     payroll: roundMoney(s?.payroll || 0),
     agentCompute: roundMoney(s?.agentCompute || 0),
+    agentSetup: roundMoney(s?.agentSetup || 0),
     incidentLoss: roundMoney(s?.incidentLoss || 0),
     hrFees: roundMoney(s?.hrFees || 0),
+    hrShocks: roundMoney(s?.hrShocks || 0),
   };
 }
 
@@ -1146,7 +1150,7 @@ function handleDeployAgent({ next, data, action, events, reject }) {
     monthlyCompute: model.monthlyCompute,
   });
 
-  spendCash(next, 'agentCompute', model.setupCost);
+  spendCash(next, 'agentCompute', model.setupCost, { subCategory: 'agentSetup' });
   next.staff.push(unit);
   next.onboardingFlags.firstSpend = true;
 

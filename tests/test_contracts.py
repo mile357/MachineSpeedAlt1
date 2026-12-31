@@ -621,6 +621,7 @@ class TestSecurityAndAccessibility(unittest.TestCase):
         }
         required_tokens = (
             "--bg-surface",
+            "--bg-surface-alt",
             "--bg-canvas",
             "--ink-primary",
             "--ink-secondary",
@@ -635,6 +636,11 @@ class TestSecurityAndAccessibility(unittest.TestCase):
             "--crimson-bg",
             "--cobalt",
             "--cobalt-bg",
+            "--cf-revenue",
+            "--cf-people",
+            "--cf-ai",
+            "--cf-tech",
+            "--cf-loss",
         )
         for theme_name, match in theme_blocks.items():
             self.assertIsNotNone(match, f"Missing {theme_name} theme block in tokens.css")
@@ -645,6 +651,7 @@ class TestSecurityAndAccessibility(unittest.TestCase):
                 self.assertIn(key, vars_map, f"Missing required token {key} in {theme_name} theme")
 
             bg = vars_map["--bg-surface"]
+            bg_alt = vars_map["--bg-surface-alt"]
             canvas = vars_map["--bg-canvas"]
             inv = vars_map["--ink-inverse"]
             for ink_key in ("--ink-primary", "--ink-secondary", "--ink-muted"):
@@ -680,6 +687,17 @@ class TestSecurityAndAccessibility(unittest.TestCase):
                     4.5,
                     f"{theme_name} {fg_key} on {bg_key} < 4.5:1",
                 )
+            for cf_key in ("--cf-revenue", "--cf-people", "--cf-ai", "--cf-tech", "--cf-loss"):
+                self.assertGreaterEqual(
+                    contrast_ratio(vars_map[cf_key], bg),
+                    4.5,
+                    f"{theme_name} {cf_key} on --bg-surface < 4.5:1",
+                )
+                self.assertGreaterEqual(
+                    contrast_ratio(vars_map[cf_key], bg_alt),
+                    4.5,
+                    f"{theme_name} {cf_key} on --bg-surface-alt < 4.5:1",
+                )
 
         # Prevent hardcoded #FFFFFF text over semantic fill tokens that turn bright in Dark Slate
         layout_css = LAYOUT_CSS.read_text(encoding="utf-8")
@@ -714,6 +732,7 @@ class TestSecurityAndAccessibility(unittest.TestCase):
             ".profile-decomm-btn",
             ".decomm-btn",
             ".planning-sec-btn",
+            ".timeline-popover-close",
             ".assign-btn",
             ".tech-deploy-btn",
             ".tutorial-next-btn",

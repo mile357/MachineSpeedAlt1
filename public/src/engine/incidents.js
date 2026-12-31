@@ -584,7 +584,7 @@ export function executeIncidentOption(state, data, alert, opt, options = {}) {
         );
       } else {
         rolledCost = Math.max(0, roundMoney(rollRangeInt(rolls, costRange)));
-        spendCash(state, 'hrFees', rolledCost, { affectsActualProfit: true });
+        spendCash(state, 'hrFees', rolledCost, { affectsActualProfit: true, subCategory: 'hrShocks' });
         targetUnit.burnout = clamp((targetUnit.burnout || 0) - 15, 0, 100);
         pushMemo(
           state,

@@ -48,6 +48,13 @@
   --cobalt-bg: #EFF6FF;        /* 6.16:1 */
   --cobalt-border: #93C5FD;
 
+  /* Unified Cash-Flow & P&L Palette (WCAG AA >= 4.9:1 on #FFFFFF & #F1F5F9) */
+  --cf-revenue: #047857;       /* 5.48:1 on #FFFFFF, 5.02:1 on #F1F5F9 */
+  --cf-people: #334155;        /* 10.35:1 on #FFFFFF, 9.45:1 on #F1F5F9 */
+  --cf-ai: #A21CAF;            /* 6.29:1 on #FFFFFF, 5.74:1 on #F1F5F9 */
+  --cf-tech: #1D4ED8;          /* 6.70:1 on #FFFFFF, 6.12:1 on #F1F5F9 */
+  --cf-loss: #B91C1C;          /* 6.47:1 on #FFFFFF, 5.91:1 on #F1F5F9 */
+
   /* Shadows */
   --shadow-overlay: 0 18px 42px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.12);
   --scrim: rgba(15, 23, 42, 0.44);
@@ -91,6 +98,12 @@
   --cobalt: #60A5FA;           /* 6.98:1 on #111827 */
   --cobalt-bg: #172554;        /* 5.78:1 */
   --cobalt-border: #2563EB;
+
+  --cf-revenue: #34D399;       /* 9.23:1 on #111827, 7.74:1 on #1E293B */
+  --cf-people: #94A3B8;        /* 6.92:1 on #111827, 5.64:1 on #1E293B */
+  --cf-ai: #E879F9;            /* 7.30:1 on #111827, 5.95:1 on #1E293B */
+  --cf-tech: #60A5FA;          /* 6.98:1 on #111827, 5.70:1 on #1E293B */
+  --cf-loss: #F87171;          /* 6.41:1 on #111827, 5.22:1 on #1E293B */
 
   --shadow-overlay: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(148, 163, 184, 0.16);
   --scrim: rgba(2, 6, 23, 0.68);

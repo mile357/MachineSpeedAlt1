@@ -416,7 +416,7 @@ export function tickStaff(state, dt, data) {
         departedIds.add(unit.id);
         state.burnoutResignations = (state.burnoutResignations || 0) + 1;
         const severanceCost = roundMoney(unit.monthlySalary || 0);
-        spendCash(state, 'hrFees', severanceCost, { affectsActualProfit: true });
+        spendCash(state, 'hrFees', severanceCost, { affectsActualProfit: true, subCategory: 'hrShocks' });
         state.kpis.customerTrust = clamp((state.kpis.customerTrust ?? 0) - 6, 0, 100);
         if (unit.room !== 'cx') {
           const roomTrait = ROOM_TRAIT_KEY[unit.room];

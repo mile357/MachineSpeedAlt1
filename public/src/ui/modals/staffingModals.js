@@ -24,6 +24,14 @@ import { makeModalHeader } from './modalShared.js';
 
 const GOOD_CANDIDATE_SKILL_THRESHOLD = 0.60;
 
+function bindPreview(el, action, callbacks) {
+  if (!el || !action) return;
+  el.addEventListener('mouseenter', () => callbacks.onPreviewAction?.(action));
+  el.addEventListener('focus', () => callbacks.onPreviewAction?.(action));
+  el.addEventListener('mouseleave', () => callbacks.onPreviewAction?.(null));
+  el.addEventListener('blur', () => callbacks.onPreviewAction?.(null));
+}
+
 export function getUnmatchedVacantDepts(state) {
   const candidates = state?.hr?.candidates || [];
   const unmatched = [];
@@ -80,6 +88,7 @@ export function renderHrClipboardModal({ overlayEl, state, data, callbacks }) {
     const c = document.createElement('div');
     c.className = 'cand-card';
     c.setAttribute('data-testid', `cand-${cand.id}`);
+    bindPreview(c, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: cand.primaryRole || 'dev', category: 'people' }, callbacks);
 
     const head = document.createElement('div');
     head.className = 'cand-head';
@@ -121,6 +130,9 @@ export function renderHrClipboardModal({ overlayEl, state, data, callbacks }) {
       btn.disabled = !affordable || isFull;
       btn.setAttribute('data-testid', `hire-${cand.id}-${d}`);
       btn.textContent = isFull ? `${DEPT_LABEL[d]} (${ROOM_CAPACITY}/${ROOM_CAPACITY})` : `→ ${DEPT_LABEL[d]}`;
+      if (!btn.disabled) {
+        bindPreview(btn, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: d, category: 'people' }, callbacks);
+      }
       btn.addEventListener('click', () => callbacks.onHireCandidate(cand.id, d));
       assign.appendChild(btn);
     }
@@ -145,6 +157,7 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
   for (const model of (data.agents?.models || [])) {
     const m = document.createElement('div');
     m.className = 'agent-card';
+    bindPreview(m, { type: 'DEPLOY_AGENT', modelId: model.id, targetRoom: 'dev', category: 'ai' }, callbacks);
     const head = document.createElement('div');
     head.className = 'agent-head';
     head.append(
@@ -176,6 +189,9 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
       btn.disabled = !affordable || isFull;
       btn.setAttribute('data-testid', `deploy-${model.id}-${d}`);
       btn.textContent = isFull ? `Full (${ROOM_CAPACITY}/${ROOM_CAPACITY})` : `Deploy → ${DEPT_LABEL[d]}`;
+      if (!btn.disabled) {
+        bindPreview(btn, { type: 'DEPLOY_AGENT', modelId: model.id, targetRoom: d, category: 'ai' }, callbacks);
+      }
       btn.addEventListener('click', () => callbacks.onDeployAgent(model.id, d));
       assign.appendChild(btn);
     }
@@ -356,6 +372,9 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
     const row = document.createElement('div');
     row.className = rowCls;
     row.setAttribute('data-testid', `tech-node-${node.id}`);
+    if (!owned && !isBuilding) {
+      bindPreview(row, { type: 'BUY_TECH', nodeId: node.id, category: 'tech' }, callbacks);
+    }
 
     const main = document.createElement('div');
     main.className = 'upgrade-row-main';
@@ -401,6 +420,7 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
       else if (missingPrereqs.length > 0) btn.textContent = 'Locked';
       else if (!affordable) btn.textContent = `Need ${formatMoney(node.capexCost)}`;
       else btn.textContent = `Build (${formatMoney(node.capexCost)})`;
+      bindPreview(btn, { type: 'BUY_TECH', nodeId: node.id, category: 'tech' }, callbacks);
       btn.addEventListener('click', () => callbacks.onBuyTech(node.id));
       right.appendChild(btn);
     }
