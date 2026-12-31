@@ -24,6 +24,7 @@ import {
 export function renderIncidentCallModal({ overlayEl, state, callbacks }) {
   const inc = state.activeIncident;
   const isPoaching = inc.kind === 'poaching';
+  const secMult = isPoaching ? 1.0 : getSecurityIncidentMultiplier(state.kpis?.securityPosture);
   const card = document.createElement('div');
   card.className = 'overlay-card';
   card.appendChild(makeModalHeader(
@@ -65,8 +66,13 @@ export function renderIncidentCallModal({ overlayEl, state, callbacks }) {
     const chips = document.createElement('div');
     chips.className = 'option-chips tabular';
 
-    const costText = formatCostRange(opt.costRange);
-    const hasZeroCost = !Array.isArray(opt.costRange) || ((opt.costRange[0] || 0) <= 0 && (opt.costRange[1] || 0) <= 0);
+    const optSecMult = (!isPoaching && !isBlue) ? secMult : 1.0;
+    const rawRange = Array.isArray(opt.costRange) && opt.costRange.length >= 2 ? opt.costRange : null;
+    const scaledRange = rawRange
+      ? [Math.round(Number(rawRange[0] || 0) * optSecMult), Math.round(Number(rawRange[1] || 0) * optSecMult)]
+      : opt.costRange;
+    const costText = formatCostRange(scaledRange);
+    const hasZeroCost = !Array.isArray(scaledRange) || ((scaledRange[0] || 0) <= 0 && (scaledRange[1] || 0) <= 0);
     const costTone = isBlue
       ? 'is-cobalt-chip'
       : opt.retentionAction === 'depart'

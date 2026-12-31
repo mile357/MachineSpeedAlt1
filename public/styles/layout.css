@@ -484,6 +484,10 @@ button:focus-visible,
   border-color: var(--crimson);
 }
 
+:root[data-theme="dark"] .building-wrap.is-paused.is-alert-pause::after {
+  border-color: var(--crimson);
+}
+
 .office-stage.is-paused .anim-led-a,
 .office-stage.is-paused .anim-led-b,
 .office-stage.is-paused .anim-type,
@@ -552,12 +556,6 @@ button:focus-visible,
   opacity: 1;
   stroke: #1D4ED8;
   stroke-width: 3;
-}
-
-.svg-actor.is-hovered .svg-actor-ring {
-  opacity: 1;
-  stroke: #60A5FA;
-  stroke-width: 2.5;
 }
 
 /* ── End-of-Quarter Celebratory Banner (100% opaque solid surface) ── */
@@ -737,10 +735,6 @@ button:focus-visible,
 @keyframes steamRise {
   0% { opacity: 0.7; transform: translateY(0); }
   100% { opacity: 0; transform: translateY(-7px); }
-}
-@keyframes radarPulse {
-  0%, 100% { opacity: 0.85; }
-  50% { opacity: 0.28; }
 }
 @keyframes wrenchTilt {
   0%, 100% { transform: rotate(-12deg); }
@@ -1124,7 +1118,6 @@ button:focus-visible,
 .cf-legend-item { display: inline-flex; align-items: center; gap: 3.5px; white-space: nowrap; }
 .cf-legend-item.is-loss { color: var(--crimson); font-weight: 800; }
 .cf-swatch { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; display: inline-block; }
-.cf-swatch.is-revenue { background: var(--cf-revenue); }
 .cf-swatch.is-people { background: var(--cf-people); }
 .cf-swatch.is-ai { background: var(--cf-ai); }
 .cf-swatch.is-tech { background: var(--cf-tech); }
@@ -1135,12 +1128,11 @@ button:focus-visible,
 .spark-gridline { stroke: var(--spark-grid); stroke-width: 1; }
 .spark-q-divider { stroke: var(--border-default); stroke-width: 1.25; }
 .spark-zero { stroke: var(--border-default); stroke-width: 1; }
+.spark-zero-label { fill: var(--ink-muted); font-size: 8.5px; font-weight: 800; }
 .spark-target-line { fill: none; stroke: var(--spark-target); stroke-width: 1.5; stroke-dasharray: 4 3; }
-.spark-actual-line { fill: none; stroke: var(--spark-actual); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
-.spark-actual-line.is-negative { stroke: var(--spark-actual-neg); }
 .spark-actual-seg { fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
 .spark-actual-seg.is-positive { stroke: var(--spark-actual); }
-.spark-actual-seg.is-negative { stroke: var(--spark-actual-neg); }
+.spark-actual-seg.is-negative { stroke: var(--spark-actual-neg); stroke-dasharray: 4 2.5; }
 .spark-playhead { stroke: var(--spark-playhead); stroke-width: 1.5; stroke-dasharray: 2 2; }
 .spark-playhead-dot { fill: var(--spark-playhead); stroke: var(--bg-surface); stroke-width: 2; }
 .spark-playhead-dot.is-negative { fill: var(--spark-actual-neg); }
@@ -1179,7 +1171,7 @@ button:focus-visible,
 .timeline-popover {
   position: absolute;
   top: calc(var(--stage-header-height) + 4px);
-  z-index: 46;
+  z-index: 49;
   width: min(300px, calc(100% - 24px));
   background: var(--bg-surface);
   border: 2px solid var(--outline-ink);
@@ -1301,14 +1293,23 @@ button:focus-visible,
   color: var(--ink-secondary);
   line-height: 1.35;
 }
+.timeline-popover-section-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
 
-/* 4 Department Vital Bars (Score + Live Increase/Decrease Rate) */
+/* 4 Department Vital Bars (Score + Semantic Health Glyph + Live Increase/Decrease Rate) */
 .vitals-list { display: flex; flex-direction: column; gap: 6px; }
 .vital-row {
   display: grid;
-  grid-template-columns: 68px 1fr 34px minmax(54px, auto);
+  grid-template-columns: 64px 1fr 12px 32px minmax(50px, auto);
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: 11px;
   font-weight: 700;
 }
@@ -1318,6 +1319,15 @@ button:focus-visible,
 .vital-fill.is-good { fill: var(--emerald); }
 .vital-fill.is-warn { fill: var(--amber); }
 .vital-fill.is-crit { fill: var(--crimson); }
+.vital-glyph {
+  font-size: 9px;
+  line-height: 1;
+  text-align: center;
+  font-weight: 800;
+}
+.vital-glyph.is-good { color: var(--emerald); }
+.vital-glyph.is-warn { color: var(--amber-text); }
+.vital-glyph.is-crit { color: var(--crimson); }
 .vital-val { text-align: right; font-weight: 800; }
 .vital-rate {
   text-align: right;
@@ -1560,48 +1570,6 @@ button:focus-visible,
   background: #2563EB;
   color: #FFFFFF;
 }
-.tutorial-reply-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-top: 5px;
-  border-top: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-.tutorial-next-btn {
-  flex: 1;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: none;
-  background: var(--cobalt);
-  color: #FFFFFF;
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-.tutorial-next-btn:hover {
-  filter: brightness(0.95);
-}
-:root[data-theme="dark"] .tutorial-next-btn {
-  background: #1D4ED8;
-  color: #FFFFFF;
-}
-.tutorial-skip-btn {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1.5px solid var(--border-default);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.tutorial-skip-btn:hover {
-  border-color: var(--outline-ink);
-  color: var(--ink-primary);
-}
 .chat-avatar.is-alert {
   background: var(--crimson-bg);
   color: var(--crimson);
@@ -1668,6 +1636,18 @@ button:focus-visible,
   pointer-events: none;
 }
 
+.board-memo-toast.is-clickable {
+  pointer-events: auto;
+  cursor: pointer;
+  background: var(--crimson);
+  color: var(--ink-inverse);
+  border: 1.5px solid var(--outline-ink);
+}
+
+.board-memo-toast.is-clickable:hover {
+  filter: brightness(0.95);
+}
+
 /* ── Overlays (Anchored OVER the Office ONLY — Quarterly Report stays 100% visible!) ── */
 .overlay-backdrop {
   position: absolute;
@@ -1722,6 +1702,7 @@ button:focus-visible,
 }
 
 .overlay-card.is-wide { max-width: 860px; }
+.overlay-card.is-compact { max-width: 500px; }
 .overlay-card.is-title { max-width: 600px; text-align: center; align-items: center; padding: 28px 32px; }
 .overlay-card.is-seed-modal { max-width: 440px; }
 
@@ -2354,6 +2335,12 @@ button:focus-visible,
   gap: 4px;
   white-space: nowrap;
 }
+.kpi-legend-swatch {
+  width: 22px;
+  height: 8px;
+  flex-shrink: 0;
+  overflow: visible;
+}
 .kpi-legend-dot {
   width: 8px;
   height: 8px;
@@ -2392,11 +2379,6 @@ button:focus-visible,
 .kpi-dot-cx { fill: #7C3AED; stroke: var(--bg-surface); stroke-width: 1.5; }
 :root[data-theme="dark"] .kpi-line-cx { stroke: #C084FC; }
 :root[data-theme="dark"] .kpi-dot-cx { fill: #C084FC; }
-.budget-grid-compact {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 
 /* Quarterly Board Status Report P&L + Growth Investments Panel */
 .qcf-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -2450,9 +2432,17 @@ button:focus-visible,
 }
 .drift-recap-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
   margin-top: 4px;
+  min-width: 0;
+}
+.drift-recap-row .drift-chip {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /* Report Card */
@@ -2473,10 +2463,6 @@ button:focus-visible,
 .spend-ai { fill: var(--cf-ai); }
 .spend-tech { fill: var(--cf-tech); }
 .spend-loss { fill: var(--cf-loss); }
-.spend-capex { fill: var(--cf-tech); }
-.spend-bots { fill: var(--cf-ai); }
-.spend-payroll { fill: var(--cf-people); }
-.spend-compute { fill: var(--cf-ai); }
 .spark-insight { background: var(--cobalt-bg); border: 1px solid var(--cobalt-border); border-radius: 9px; padding: 9px 12px; font-size: 12px; color: var(--ink-primary); }
 .report-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
@@ -2834,11 +2820,22 @@ button:focus-visible,
 /* ── Tablet Landscape Tightening (1024×768) ── */
 @media (max-width: 1120px) {
   :root { --sidebar-width: 300px; }
-  .hr-grid { grid-template-columns: 1fr; }
+  .overlay-backdrop { padding: 12px; }
+  .overlay-card { padding: 14px 16px; gap: 10px; }
+  .hr-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cand-card { padding: 9px; gap: 6px; }
+  .cand-head { gap: 7px; }
+  .cand-avatar-box { width: 44px; height: 44px; border-radius: 8px; }
+  .cand-name { font-size: 13.5px; line-height: 1.15; }
+  .cand-role { font-size: 10px; line-height: 1.15; }
+  .cand-bio { font-size: 11px; line-height: 1.25; min-height: 26px; }
+  .skill-chip { font-size: 10px; padding: 2px 5px; }
+  .cand-cost { font-size: 10.5px; }
+  .assign-btn { min-height: 44px; font-size: 10.5px; padding: 0 4px; }
   .cf-legend-row { gap: 2px 6px; font-size: 9.5px; }
 }
 
-@media (max-width: 1120px), (max-height: 780px) {
+@media (max-width: 1120px), (max-height: 840px) {
   .overlay-backdrop.is-quarterly { padding: 6px 14px 10px 14px; }
   .overlay-card.is-status-slide { padding: 10px 14px; gap: 6px; }
   .overlay-card.is-status-slide .overlay-title { font-size: 19px; }

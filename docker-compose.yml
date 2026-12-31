@@ -16,7 +16,7 @@ services:
       TRUST_PROXY: "${TRUST_PROXY:-0}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
       ENABLE_HSTS: "${ENABLE_HSTS:-0}"
-      LEADERBOARD_RATE_LIMIT_PER_MIN: "${LEADERBOARD_RATE_LIMIT_PER_MIN:-30}"
+      LEADERBOARD_RATE_LIMIT_PER_MIN: "${LEADERBOARD_RATE_LIMIT_PER_MIN:-120}"
       LEADERBOARD_ADMIN_TOKEN: "${LEADERBOARD_ADMIN_TOKEN:-}"
     volumes:
       # Named volume avoids host chown friction on Linux/NAS/Raspberry Pi.

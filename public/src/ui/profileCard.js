@@ -18,10 +18,27 @@ import { renderUnitAvatarSvg } from './avatar.js';
 export function createProfileCard({ profileCardEl, callbacks }) {
   let lastProfileKey = '';
   let confirmDecommId = null;
+  let wasVisible = false;
+  let returnFocusEl = null;
 
-  function hide() {
+  function hide({ restoreFocus = true } = {}) {
     profileCardEl.classList.add('hidden');
     lastProfileKey = '';
+    if (wasVisible) {
+      wasVisible = false;
+      const opener = returnFocusEl;
+      returnFocusEl = null;
+      if (restoreFocus && opener && opener.isConnected && typeof opener.focus === 'function') {
+        const active = document.activeElement;
+        const focusInsideOrLost = !active
+          || active === document.body
+          || active === document.documentElement
+          || profileCardEl.contains(active);
+        if (focusInsideOrLost) {
+          opener.focus({ preventScroll: true });
+        }
+      }
+    }
   }
 
   function resetConfirm() {
@@ -33,13 +50,22 @@ export function createProfileCard({ profileCardEl, callbacks }) {
       confirmDecommId = null;
     }
     if (blocking || !selectedStaffId) {
-      hide();
+      hide({ restoreFocus: !blocking });
       return { missingUnit: false };
     }
     const u = state.staff.find((s) => s.id === selectedStaffId);
     if (!u) {
       hide();
       return { missingUnit: true };
+    }
+
+    const opening = !wasVisible;
+    if (opening) {
+      const active = document.activeElement;
+      returnFocusEl = active && active !== document.body && active !== document.documentElement && !profileCardEl.contains(active)
+        ? active
+        : null;
+      wasVisible = true;
     }
 
     const isQueuedPaused = Boolean(u.targetRoom && (u.transitProgress || 0) <= 0 && (u.queuedWhilePaused || state.speed === 0));
@@ -62,6 +88,10 @@ export function createProfileCard({ profileCardEl, callbacks }) {
       return { missingUnit: false };
     }
     lastProfileKey = key;
+
+    const prevFocusedTestId = !opening && profileCardEl.contains(document.activeElement)
+      ? document.activeElement.getAttribute('data-testid')
+      : null;
 
     const doorAwayCls = (isQueuedPaused && anchorRoom in DEPT_NAMES) ? ' is-door-away' : '';
     profileCardEl.className = `profile-card pos-${anchorRoom}${doorAwayCls} is-expanded`;
@@ -233,6 +263,19 @@ export function createProfileCard({ profileCardEl, callbacks }) {
         ? 'Tap origin to cancel · Tap any department to redirect'
         : 'Tap any department to move';
       profileCardEl.appendChild(hint);
+    }
+
+    if (opening) {
+      const focusTarget = profileCardEl.querySelector('.profile-close')
+        || profileCardEl.querySelector('.profile-dept-row:not([disabled])');
+      if (focusTarget && typeof focusTarget.focus === 'function') {
+        focusTarget.focus({ preventScroll: true });
+      }
+    } else if (prevFocusedTestId) {
+      const restored = profileCardEl.querySelector(`[data-testid="${prevFocusedTestId}"]:not([disabled])`);
+      if (restored && typeof restored.focus === 'function') {
+        restored.focus({ preventScroll: true });
+      }
     }
 
     return { missingUnit: false };

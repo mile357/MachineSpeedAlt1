@@ -174,9 +174,19 @@ export class AudioEngine {
   }
 
   _handleVisibilityChange() {
-    if (this._doc && this._doc.hidden) return;
     const ctx = this._ctx;
     if (!ctx) return;
+    if (this._doc && this._doc.hidden) {
+      if (ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        try {
+          const res = ctx.suspend();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } catch {
+          // ignore suspend errors in partial/stub AudioContext implementations
+        }
+      }
+      return;
+    }
     const audioActive = !this._muted || (!this._musicMuted && this._musicStarted);
     if (audioActive && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
       this._resumeIfNeeded(ctx);

@@ -564,8 +564,8 @@ export function step(state, dtSeconds) {
     // 5. Active room event red bars (progress countdown)
     events.push(...tickActiveEvents(next, data, TICK_DT));
 
-    // 7. Pending Live Office Feed alerts (20s countdown & worst-case auto-expire)
-    events.push(...tickPendingAlerts(next, data, TICK_DT));
+    // 7. Pending Live Office Feed alerts (20s real-time countdown & worst-case auto-expire)
+    events.push(...tickPendingAlerts(next, data, TICK_DT / next.speed));
 
     // 8. Scheduled incidents & talent poaching alerts (adds red alerts to Live Feed without pausing)
     events.push(...checkScheduledIncidents(next, data));
@@ -1184,7 +1184,7 @@ function handleDeployAgent({ next, data, action, events, reject }) {
   return null;
 }
 
-function handleDecommissionAgent({ next, action, events, reject }) {
+function handleDecommissionAgent({ next, data, action, events, reject }) {
   const over = guardNotOver(next, reject);
   if (over) return over;
   const idx = next.staff.findIndex((u) => u.id === action.agentId && u.kind === 'agent');
@@ -1208,6 +1208,9 @@ function handleDecommissionAgent({ next, action, events, reject }) {
     name: removed.name,
     terminationFee,
   });
+  syncHumanDeploySlots(next, getEffectiveRoomOutput);
+  refreshTreasurySnapshot(next, data, getEffectiveRoomOutput);
+  events.push(...checkImmediateDefeatConditions(next));
   return null;
 }
 

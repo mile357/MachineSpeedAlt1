@@ -3,6 +3,14 @@
 > **Single Source of Truth** for all simulation modules, UI modules, services, data packs, and automated tests.
 > Every module communicates strictly across these contracts. Do not invent ad-hoc field names or reach across module internals.
 >
+> **Final Release Baseline (2026-12-22 — `34/34` Python + `117/117` ES Module Tests)**:
+> All post-review polish, balance calibration, server/security hardening, modularization, CEO Spotlight Tour, unified `--cf-*` cash-flow bars, 3-band top-bar FY26 Profit Timeline, unobstructed Pause UX, and adaptive 3-stem BGM are complete (prior working plan distilled & retired).
+>
+> **3-Band Top-Bar FY26 Profit Timeline, Unobstructed Pause UX & Unified `--cf-*` Cash-Flow Bars (2026-12-22)**:
+> 1. **3-Band Top-Bar FY26 Profit Timeline (`#profit-timeline-host`, `#timeline-popover`)**: Wide top-bar SVG roadmap driven by `GameState.timelineEvents[]` (`{ id, kind, month, monthProgress, x, label, tone, icon }`) and three pure zero-DOM helpers in `public/src/ui/topStrip.js`: `splitProfitSegments`, `clusterTimelineFlags`, and `buildTimelineHitColumns`. Renders a `$0` baseline label, CVD-distinguished dashed negative profit segments, smooth in-month projection `t.monthActualProfit + flow * (1 - mp)`, and unified full-height `44×60px` horizontal hit columns with combined milestone+event popovers.
+> 2. **Unobstructed Pause UX, Telemetry & Focus/Touch Ergonomics**: Replaced the old `36px` amber top banner and retired Kickoff reply bar (`#tutorial-reply-bar` pruned) with the unobstructed header timeline, fixed `116×56px` `#office-brand` pause badge, 3px `.building-wrap.is-paused` frame (with Dark Slate Crimson `.is-alert-pause` override), frozen ambient CSS animations while paused, unified sidebar `.speed-dock` pause cap, Conference Room `💬 CEO Tips` replay in Kickoff (posting one deduplicated cheat-sheet wrap-up), and global `•••` menu auto-pause. Added HR/AI Lab top-wall telemetry pills (`Builds Tech · +Skill`), HR refresh highlight (`getUnmatchedVacantDepts` in `staffingModals.js`), indented prerequisite upgrade tree, compact 3-column iPad HR grid, non-occluding bottom-edge bar hit areas (`floorplan.js`), `>=58`-unit support-room `role="button"` hit rects, modal/tour `Tab` focus trapping + focus restoration (`keyboard.js`, `profileCard.js`, `topStrip.js`), and hidden `(1)`/`(2)`/`(Space)` key hints during Kickoff/Review (preserving Explicit Play).
+> 3. **Unified `--cf-*` Cash-Flow Bars (`public/src/ui/cashFlowBars.js`)**: Pure zero-DOM `computeCashFlowLayout` plus CSP-safe SVG renderers `renderTwinCashFlowSvg` and `renderInlineSegmentedBarSvg`, styled strictly via `--cf-revenue`, `--cf-people`, `--cf-ai`, `--cf-tech`, and `--cf-loss` tokens (Light & Dark Slate WCAG AA `>= 4.5:1` enforced in `tests/test_contracts.py`).
+>
 > **Diegetic CEO Spotlight Tour & Department/AI Bot Terminology (2026-12-22)**:
 > 1. **5-Beat CEO Spotlight Tour (`public/src/ui/tutorial.js` + `public/src/ui/tourOverlay.js`)**: Replaced the expanded Kickoff Team Chat onboarding with a hybrid **SVG even-odd cutout scrim + DOM executive CEO speech card** (`#tour-layer`, outside `.office-stage` and `#quarterly-sidebar` so both can be marked `inert` while active). Steps `1/5`–`5/5` highlight Departments + Cash/Health, HR Office, AI Lab, the 4 `+ Upgrade` pills, and the `▶ 1x`/`▶▶ 2x` speed cluster with `← Back` / `Next →` / `Skip Tour` (`ArrowLeft`/`ArrowRight`/`Escape` in `keyboard.js`). Finishing or skipping posts a single deduplicated CEO cheat-sheet message to Team Chat (`getKickoffWrapUpMessage`), and `💬 CEO Tips` replays the Spotlight Tour from Beat 1.
 > 2. **Zero-Inline-Style & Consistent Terminology**: Strictly zero inline `style=` / `setAttribute('style', ...)` / `innerHTML`. User-facing copy consistently uses **"Department Health"** / **"departments"** and **"AI Bots"** across HUD, modals, profile cards, coaching, and Team Chat.
@@ -10,7 +18,7 @@
 > **Diegetic CEO Tutorial in Team Chat (2026-12-20)**:
 > 1. **Zero-DOM Tutorial State Machine (`public/src/ui/tutorial.js`)**: Replaced the static Kickoff briefing modal with a pure zero-DOM ES module driving conversational **CEO** coaching inside **Team Chat** (`senderKind: 'ceo'`, `isTutorial: true`, `tone: 'tutorial'`, `data-testid="chat-tutorial-msg"`, Cobalt accent styling, `badge` pill) paired with a subtle 2-note **`'tutorial'`** Web Audio chime (`AUDIO_EVENTS` now has 11 events).
 > 2. **Title & Settings Controls**: Added the **`Show Tutorial Messages`** checkbox (`data-testid="chk-show-tutorial"`, default ON) on the Title screen and a matching **`CEO Tutorial Tips`** toggle (`data-testid="menu-tutorial"`) in the `•••` menu. Disabling tips gates Kickoff beats, first-alert/first-poaching auto-pause coaching, quarterly review reminders, and in-office `onboarding.js` cues (`resolveActiveCue(state, { tutorialEnabled: false })`). `resetTutorialForRun` clears per-run flags while preserving `enabled`.
-> 3. **Legacy Kickoff Reply Bar (Superseded by Spotlight Tour)**: `getKickoffPromptState` now sets `expandTeamChat: false`, `showReplyBar: false`, and `showSpotlight: true` so the sidebar maintains stable coordinates while the 5-beat Spotlight Tour handles stepping and `💬 CEO Tips` (`data-testid="btn-replay-tutorial"`) replays it.
+> 3. **Legacy Kickoff Reply Bar (Pruned)**: `#tutorial-reply-bar` has been removed. `getKickoffPromptState` sets `expandTeamChat: false`, `showReplyBar: false`, and `showSpotlight: true` so the sidebar maintains stable coordinates while the 5-beat Spotlight Tour handles stepping and Conference Room `💬 CEO Tips` (`data-testid="btn-replay-tutorial"`) replays it.
 > 4. **First-Alert / First-Poaching Silent Auto-Pause & `resumeSpeed`**: The first standard incident (`first_incident`, `ALERT TIP`) and first poaching alert (`first_poaching`, `POACHING TIP`) silently auto-pause the clock (preserving `ui.lastRunSpeed`, including `2×`) and post a Cobalt CEO tip after a `360ms` chime delay. `OPEN_ALERT` accepts an optional `resumeSpeed` field so opening an alert while paused restores `2×` (falling back to `1×` when omitted).
 > 5. **Quarterly Upgrade Reminders**: Dismissing the Q1 Board Status Report triggers a full `UPGRADE TIP` (`nextQuarter = 2`, `120ms` chime delay), deduplicated within that review window; Q2/Q3 reviews emit concise `Q3 TIP` / `Q4 TIP` reminders.
 >
@@ -27,7 +35,7 @@
 > 4. **Deterministic Standard-Option Shuffling**: `buildPendingAlert` deterministically shuffles the 2 standard options by `normalizeSeed(\`${state.seed}:${incidentDef.id}:opt_order\`)` without mutating `state.rngState`, pinning the Blue Option at slot #3 (index `2`).
 > 5. **Peak-Skill Poaching Targeting & Non-Overlapping Alert Queue**: `checkScheduledPoaching` sorts eligible humans by peak single-room skill (longest tenure tiebreak, then active-room skill, then ID) and picks deterministically from the top 2 so specialists are targeted over lower-peak generalists. `planPoachingSchedule` prefers quieter months away from scheduled incidents, and at runtime `checkScheduledIncidents` / `checkScheduledPoaching` never overlap alerts in `pendingAlerts` (and poaching politely defers while staff are actively clearing a room crisis, except past the Month-12 cutoff).
 > 6. **Random Seed on Reload, `?seed=` & Specify Seed UI**: Page reload generates a fresh 8-digit random seed (unless `?seed=<digits>` is present). A `Specify Seed` button & compact numeric modal on the Title screen and `•••` menu load an exact FY26 seed straight into Kickoff (ignoring `Space`/`1`/`2` shortcuts inside `<input>`/`<textarea>`).
-> 7. **UX Polish (Paused Banner, Quick Speed Start, Poaching Profile & KPI Trend Chart)**: Unified slim high-contrast `⏸ PAUSED` top banner; bottom-right `▶ 1x` / `▶▶ 2x` buttons and `Space` (resuming `lastRunSpeed`) directly start quarters from planning floors; embedded target teammate profile card inside Poaching modals; and compact 2-panel Quarterly Status Report (`Room Scores Over Time` trend line graph driven by `state.kpiHistory` + Budget Breakdown) revealing the full Conference Room.
+> 7. **UX Polish (Unobstructed Pause Frame, Quick Speed Start, Poaching Profile & KPI Trend Chart)**: Unobstructed top-bar timeline paired with a fixed `116×56px` `#office-brand` pause badge, 3px `.building-wrap.is-paused` frame (Crimson `.is-alert-pause` override), and unified sidebar `.speed-dock` pause cap; bottom-right `▶ 1x` / `▶▶ 2x` buttons start quarters from planning floors (`Space` controls speed while `running`); embedded target teammate profile card inside Poaching modals; and compact 2-panel Quarterly Status Report (`Department Scores Over Time` trend line graph driven by `state.kpiHistory` with CVD dash-matched legend swatches + `Q# P&L vs Revenue` twin paired bars with `Season X.XX×` in `Rev Drivers:` and single-line capped `.drift-recap-row`) revealing the full Conference Room.
 >
 > **Gameplay Refinements Iteration 6 (2026-12-19 — Adversarial Hardening Pass 2: Core Economic Balance)**:
 > 1. **4-Tier AI Bot Economics, Wind-Down Fee & `SKILL_MIN` Floor Fix**: Rebalanced `agents.json` across `0.45–1.22×` (`$8.5k/$2.2k` to `$40k/$8.0k`, Security drag `0.6..2.9/mo`). `DECOMMISSION_AGENT` charges a 1-month compute termination fee against `cash`, `monthActualProfit` (NOT `monthOperatingProfit`), and `agentCompute` spend. Fixed quarterly drift bounce bug so a bot already at `SKILL_MIN (0.15)` receiving negative drift stays cleanly at `0.15`.
@@ -74,7 +82,7 @@
 - **Product**: **Machine Speed** — playful, 3-minute-readable executive roguelite for **Après Cyber** (Park City, UT). Player is CIO of **AI Pets Co.** across FY26 (12 months), running a **7-room fauxel-art office** paired with a right-hand **Quarterly Board Report** sidebar.
 - **Zero-Dependency Static Stack**: Native HTML5 + Fauxel-Art PNG backdrops + Declarative Inline SVG (characters, AI agents, pets, progress bars, hazards, slide chart) + Modern Vanilla CSS + Modular ES Modules (`type="module"`). Zero build chain, zero npm runtime packages, zero CDN fonts/scripts.
 - **Local Serving**: `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` *(deploy only `public/` on hosted servers — never serve the repository root publicly)*.
-- **Automated Testing**: Unified zero-dependency CLI test gate (`python3 scripts/run_tests.py`) running Python stdlib meta-tests (`python3 -m unittest discover -s tests -v` via `tests/test_contracts.py`, `16/16`) and pure ES module simulation/service/balance tests (`tests/runner.mjs` via Node.js or macOS `jsc -m`, and `tests/runner.html` in browsers, `77/77`, importing `tests/assert.mjs` and `tests/loadData.mjs`). Engine modules (`public/src/engine/*.js`) MUST contain zero DOM/window globals so they run identically in browsers, workers, and any JS runtime.
+- **Automated Testing**: Unified zero-dependency CLI test gate (`python3 scripts/run_tests.py`) running Python stdlib tests (`python3 -m unittest discover -s tests -v`: **`34/34`** — `16` contract/meta in `tests/test_contracts.py` + `18` HTTP/SQLite/security in `tests/test_server.py`) and pure ES module simulation/service/UI-helper/balance tests (**`117/117`** across **8 suites**: `sim-core`, `economics`, `incidents`, `leaderboard`, `tutorial`, `timeline`, `cashflow`, `balance`, via `tests/runner.mjs` in Node.js / macOS `jsc -m` and `tests/runner.html` in browsers, importing `tests/assert.mjs` and `tests/loadData.mjs`). Engine modules (`public/src/engine/*.js`) and pure UI helper modules (`tutorial.js`, `computeCashFlowLayout`, `splitProfitSegments`/`clusterTimelineFlags`/`buildTimelineHitColumns`) contain zero DOM/window globals.
 - **Strict Content Security Policy** (`public/index.html`):
   ```
   default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
@@ -100,7 +108,8 @@
   - Regenerated deterministically via `python3 scripts/generate_building_art.py` (pure Python 3 stdlib `zlib`+`struct`, zero pip deps).
 - **Adaptive Background Music Assets**: Synchronized 3-stem AAC/M4A loop (`public/assets/bgm-calm.m4a`, `public/assets/bgm-surge.m4a`, `public/assets/bgm-crisis.m4a`) served by `server/app.py` with `MIME_OVERRIDES[".m4a"] = "audio/mp4"` under `X-Content-Type-Options: nosniff`. All 5 files in `public/assets/` are enforced by `tests/test_contracts.py` (`EXPECTED_ASSETS`, zero-orphan-assets check).
 - **Unified Pixel-Art Avatars**: **HR Hiring Desk**, **In-Room Office Sprites**, and the **In-Room Profile Summary Card** share one deterministic code-drawn shaded pixel-art avatar renderer (`renderUnitAvatarSvg`).
-- **Bottom-of-Room Upgrade & Active Event Bars**: When an operating room is building an upgrade, a blue progress bar appears along the bottom edge (`🔧 Auto Tests · 48% (1.5×)` or `⚠ Auto Tests · Needs Human`). When a room has an `activeEvent`, a crimson countdown bar (`◆ <title>`) sits at the bottom slot (or directly above the blue upgrade bar if both are active), draining `drainPerMonth` until cleared by room staff.
+- **Bottom-of-Room Upgrade & Active Event Bars**: When an operating room is building an upgrade, a blue progress bar appears along the bottom edge (`🔧 Auto Tests · 48% (1.5×)` or `⚠ Auto Tests · Needs Human`). When a room has an `activeEvent`, a crimson countdown bar (`◆ <title>`) sits at the bottom slot (or directly above the blue upgrade bar if both are active), draining `drainPerMonth` until cleared by room staff. Bottom-edge bar hit areas (`floorplan.js`) are non-occluding so clicks pass cleanly to nearby avatars and department targets, and support rooms expose `>=58`-unit `role="button"` hit rects.
+- **Top-Wall Support-Room Telemetry Pills**: HR Office and AI Lab render non-blocking (`pointer-events: none`) top-wall telemetry pills (`👤 N Humans` / `Builds Tech · +Skill`, and `🤖 N Bots` / Security drag readout).
 - **Click/Tap Profile & Move Card (Desktop & iPad Parity)**: Clicking/tapping a person or AI bot opens the anchored **Profile & Move Card** displaying per-room multipliers, `+0.XX×` skill growth badges, occupancy (`x/6`), full/queued status, and one-tap move targets (no mouseover hover popup, giving identical behavior across iPad and desktop).
 - **Paused Door Staging & Quarter-End Choreography**: Moves/hires/deploys queued while paused (`speed === 0`) stage sprites in an orderly lineup outside the origin doorway until unpaused. At each quarter boundary (`month % 3 === 0`), in-flight transits settle cleanly, an End-of-Quarter banner accompanies the `quarter` arpeggio fanfare, and up to the **8 most senior Humans** gather inside the Conference Room during Quarterly Board Reviews & Victory.
 
@@ -142,7 +151,7 @@ type SpeedSetting = 0 | 1 | 2;
 - `TICK_DT = 0.1` seconds (10 fixed logical ticks per simulated second).
 - `MONTH_DURATION_SEC = 45` seconds at `1×` (1 quarter = `135s`; 12 months = `540s` active play + paused reviews/calls ≈ `11–13` min run).
 - `UPGRADE_QUARTER_WORK = 128` work-seconds (at `1.0×` combined human multiplier, an upgrade finishes ~7s before the next quarter begins; at `2.0×`, finishes in `64s`).
-- `ALERT_TIMEOUT_SEC = 20` simulated seconds before an unanswered Live Office Feed red alert auto-triggers its `isWorstDefault: true` option.
+- `ALERT_TIMEOUT_SEC = 20` real-time seconds (`TICK_DT / next.speed` per fixed tick so pending alerts always count down 20 real seconds at both `1×` and `2×` speed) before an unanswered Team Chat red alert auto-triggers its worst-case escalated option. Clicking the alert toast opens the corresponding alert modal directly.
 - `TRAIT_SCALE_PER_MONTH = 4.0` trait points/month per `1.0×` deviation from break-even `1.0×` room multiplier.
 - `STARTING_CASH = 320000` (USD).
 - `OVERDRAFT_LIMIT = -50000` (`cash < -50000` triggers immediate Insolvency defeat).
@@ -191,25 +200,25 @@ type SpeedSetting = 0 | 1 | 2;
   tickAccumulator: 0,
 
   treasury: {
-    cash: 650000,
+    cash: 320000,                   // STARTING_CASH
     grossMonthlyRevenue: 0,
     revenueFactors: {
-      baseMonthlyRevenue: 100000,
-      seasonalMultiplier: 0.78,
-      productFactor: 1.15,
-      uptimeFactor: 0.96,
-      trustFactor: 0.91,
+      baseMonthlyRevenue: 122000,
+      seasonalMultiplier: 1.14,
+      productFactor: 1.0,
+      uptimeFactor: 1.0,
+      trustFactor: 1.0,
       upgradeRevenueBonus: 1.0
     },
     monthlyPayroll: 0,
     monthlyAgentCompute: 0,
     monthlyCapexUpkeep: 0,
     monthlySecurityDrag: 0,
-    activeHazardDrainPerSec: 0,
     netMonthlyCashFlow: 0,
     effectiveNetMonthlyCashFlow: 0,
     monthActualProfit: 0,
     monthOperatingProfit: 0,
+    monthBotWindDownFees: 0,        // deducted from monthOperatingProfit so Month-12 bot dumps cannot inflate run-rate
     runwayMonths: null,
     overdraftActive: false,
     quarterSpend: {                 // Reset at each quarter rollover & snapshotted into quarterlyResults
@@ -218,24 +227,28 @@ type SpeedSetting = 0 | 1 | 2;
       capexUpkeep: 0,
       payroll: 0,
       agentCompute: 0,
+      agentSetup: 0,
       incidentLoss: 0,
-      hrFees: 0
+      hrFees: 0,
+      hrShocks: 0
     },
     cumulativeSpend: {
       capex: 0,
       capexUpkeep: 0,
       payroll: 0,
       agentCompute: 0,
+      agentSetup: 0,
       incidentLoss: 0,
-      hrFees: 0
+      hrFees: 0,
+      hrShocks: 0
     }
   },
 
-  kpis: {
-    productQuality: 55,             // 0..100 (dev — Product, higher is better)
-    securityPosture: 60,            // 0..100 (sec — Security, higher is better)
-    systemUptime: 92,               // 0..100 (infra — Uptime, higher is better)
-    customerTrust: 82               // 0..100 (cx — Customers, higher is better)
+  kpis: {                           // Initialized by rollStartingKpis: each 42..58, sum 192..208
+    productQuality: 50,             // 0..100 (dev — Product, higher is better)
+    securityPosture: 50,            // 0..100 (sec — Security, higher is better)
+    systemUptime: 50,               // 0..100 (infra — Uptime, higher is better)
+    customerTrust: 50               // 0..100 (cx — Customers, higher is better)
   },
 
   kpiHistory: [                     // Monthly snapshots for Quarterly Status Report trend line chart
@@ -311,12 +324,13 @@ type SpeedSetting = 0 | 1 | 2;
   //   queuedWhilePaused: boolean           // true while queued at speed === 0 with transitProgress === 0
   //   departedFromDoor: boolean            // true from paused dispatch until arrival (survives unpause)
   nextStaffSeq: 4,
+  agentNameCounters: {},            // monotonic per-model counter for unique AI Bot names (e.g. FetchBot-1, FetchBot-2)
 
   boardHistory: [],                 // { month, quarter, targetProfit, actualProfit, operatingProfit, missedTarget }
   quarterlyResults: [
     // {
     //   quarter, targetProfit, actualProfit, operatingProfit, missed,
-    //   spend: { revenue, capex, capexUpkeep, payroll, agentCompute, incidentLoss, hrFees },
+    //   spend: { revenue, capex, capexUpkeep, payroll, agentCompute, agentSetup, incidentLoss, hrFees, hrShocks },
     //   kpis: { productQuality, securityPosture, systemUptime, customerTrust },
     //   kpiRates: { productQuality, securityPosture, systemUptime, customerTrust },
     //   revenueFactors: { ... },
@@ -324,6 +338,9 @@ type SpeedSetting = 0 | 1 | 2;
     //   endingCash,
     //   driftEvents: []
     // }
+  ],
+  timelineEvents: [                 // top-bar FY26 Profit Timeline event flags (read by topStrip.js)
+    // { id, kind: 'blue_option'|'incident'|'upgrade', month: 1..12, monthProgress: 0..1, x: float, label, tone: 'cobalt'|'emerald'|'amber'|'crimson', icon }
   ],
   quarterlyDriftLog: [],
   missedQuarterStreak: 0,
@@ -448,7 +465,9 @@ NetMonthlyCashFlow  = GrossMonthlyRevenue - TotalMonthlyPayroll - TotalAgentComp
                             (falls back to current state.kpis if quarterlyResults is empty)
   HealthMultiplier        = clamp(WeightedBaseHealth - burnoutResignations * 0.08 - missedQuartersTotal * 0.08, 0.5, 1.8)
   AnnualizedRunRateProfit = H2 (months 7..12) average operatingProfit * 12  (fallback: M12 profit * 12 if <2 H2 entries)
-  FinalValuation          = Math.round(endingCash + Math.max(0, AnnualizedRunRateProfit) * HealthMultiplier)
+  FinalValuation          = outcome === 'victory'
+                              ? Math.max(0, Math.round(endingCash + Math.max(0, AnnualizedRunRateProfit) * HealthMultiplier))
+                              : Math.max(0, endingCash)
   ```
 
 ---
@@ -501,7 +520,7 @@ export function getRunSummary(state) // includes annualizedRunRateProfit, annual
 - `{ type: 'REFRESH_CANDIDATES' }` — Charges current `hr.refreshFee` (stepping through `refreshFeeSchedule` / `HR_REFRESH_FEE_STEPS`: `$10k → $20k → $35k → $50k`), increments `hr.refreshesThisQuarter`, emits `CANDIDATES_REFRESHED` with `{ fee, nextRefreshFee, refreshesThisQuarter, count }`. Resets to `$10k` at quarter rollover.
 - `{ type: 'HIRE_STAFF', role: StaffRole, departmentId?: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if target room is at `ROOM_CAPACITY` (`6/6`). When `'running'` and `speed === 0`, queues at `'hr'` doorway; `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
 - `{ type: 'DEPLOY_AGENT', modelId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` (no cash deducted) if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, places bot immediately in `targetRoom`; when `'running'` and `speed === 0`, queues at `'ai_lab'` doorway; otherwise rolls out of `'ai_lab'`. `getPreview` includes `{ occupancy, capacity, isFull, roomFull }`.
-- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`, charges a 1-month compute termination fee (`terminationFee`) from `cash`, `monthActualProfit`, `monthBotWindDownFees` (deducted from `monthOperatingProfit` to prevent Month-12 bot-dump valuation inflation), and `agentCompute` spend, and emits `AGENT_DECOMMISSIONED` with `{ agentId, name, terminationFee }`.
+- `{ type: 'DECOMMISSION_AGENT', agentId: string }` — Removes agent without rearranging remaining units' `stationIndex`, charges a 1-month compute termination fee (`terminationFee`) from `cash`, `monthActualProfit`, `monthBotWindDownFees` (deducted from `monthOperatingProfit` to prevent Month-12 bot-dump valuation inflation), and `agentCompute` spend, immediately calls `checkImmediateDefeatConditions(next)` (in case the fee pushes `cash < OVERDRAFT_LIMIT`), and emits `AGENT_DECOMMISSIONED` with `{ agentId, name, terminationFee }`.
 - `{ type: 'MOVE_STAFF', staffId: string, targetRoom: DepartmentId }` — Rejects with `code: 'ROOM_FULL'` if `targetRoom` is at `ROOM_CAPACITY` (`6/6`). During `'kickoff'`/`'quarterly_review'`, moves immediately so room multipliers preview live; during `'running'` with `speed === 0`, queues at origin doorway (`queuedWhilePaused: true`, `departedFromDoor: true`) and reserves `targetStationIndex` (redirecting swaps reservations; dispatching back to origin at `transitProgress <= 0` cancels with `STAFF_MOVE_CANCELLED` and restores `originStationIndex`). Mid-hallway return reverses (`1 - transitProgress`). Quarter rollover (`month % 3 === 0`) settles all in-flight transits before snapshot.
 - `{ type: 'OPEN_ALERT', alertId: string, resumeSpeed?: 1 | 2 }` — Valid during `'running'` when `alertId` exists in `state.pendingAlerts`. Recomputes Blue Option unlock live from current owned upgrades, saves `preIncidentSpeed` (`state.speed > 0 ? state.speed : (resumeSpeed === 2 ? 2 : 1)` so opening while auto-paused preserves `2×`), sets `state.activeIncident = { ...alert }`, transitions to `'incident_call'` at `speed: 0`, and emits `ALERT_OPENED`.
 - `{ type: 'CHOOSE_INCIDENT_OPTION', optionId: string }` — Valid during `'incident_call'`. Removes the matching alert from `pendingAlerts`, recomputes Blue Option unlock live, rolls deterministic cost (`costRange`), immediate KPI deltas (`immediateKpiRanges`), and room work (`workRange`) from per-slot deterministic RNG streams, creates/stacks `departments[room].activeEvent`, records `missedBlueOptions` at resolution time, clears `activeIncident`, and returns to `'running'` at `preIncidentSpeed || 1` when `settings.autoResumeIncidents !== false` (or `speed: 0` when `false`).
@@ -542,8 +561,10 @@ interface RunSummary {
   archetype: { id: string; title: string; tagline: string };
   kpis: { productQuality: number; securityPosture: number; systemUptime: number; customerTrust: number };
   spendBreakdown: {
+    revenue?: number;
     capex: number; capexUpkeep: number;
-    payroll: number; agentCompute: number; incidentLoss: number; hrFees: number;
+    payroll: number; agentSetup: number; agentCompute: number;
+    incidentLoss: number; hrFees: number; hrShocks: number;
   };
   humanCount: number;
   agentCount: number;
@@ -556,22 +577,23 @@ interface RunSummary {
 
 #### `LeaderboardAdapter` (`public/src/services/leaderboard.js`) & Conference Server (`server/`)
 - `LocalLeaderboardStore` (`storageKey = 'machine_speed_leaderboard_v1'`, `maxEntries = 20`) implements:
+  - `SPEND_KEYS = ['revenue', 'capex', 'capexUpkeep', 'payroll', 'agentSetup', 'agentCompute', 'incidentLoss', 'hrShocks', 'hrFees']`.
   - `submitRun(summary)` → stamps `completedAt` ISO timestamp, sanitizes `playerLabel` (`sanitizePlayerLabel`: `A-Za-z0-9 _.-`, `<= 20` chars, strips emails/URLs/HTML, defaults `'CIO'`), preserves `seedSource: 'random' | 'custom'`, sanitizes/clamps `finalValuation` (`±$50M`) and whitelisted nested fields (`< 2048` bytes serialized), deduplicates colliding `id`s, sorts **`victory` strictly above `defeat`** (then `finalValuation`, `monthsSurvived`, `endingCash`, `completedAt`), ranks by object identity, computes `isPersonalBest` strictly against `'random'` victories, and switches `_readAll()` to `_memoryFallback` if `setItem` ever fails.
   - `listTop(limit = 10)` → sorted top entries.
-  - `getPersonalBest()` → top entry or `null`.
   - `clear()` → clears persisted & in-memory entries.
-- `HybridLeaderboardStore` (`createHybridLeaderboardStore()`) wraps `LocalLeaderboardStore` + optional same-origin `/api/leaderboard` client (`handleKey = 'machine_speed_handle_v1'`, `cache: 'no-store'`, `3.5s` timeout). Always saves locally first; submits random-seed runs to `/api/leaderboard` and falls back seamlessly to local-only mode on static/offline hosts.
-- **Conference Server (`server.py`, `server/app.py`, `server/db.py`)**: Zero-dependency Python 3 stdlib `ThreadingHTTPServer` + SQLite WAL (`PRAGMA journal_mode=WAL; synchronous=NORMAL; foreign_keys=ON`, deterministic FD closing via `@contextlib.contextmanager`, `DB_LOCK` `RLock`, parameterized SQL). Serves ONLY `public/` (with explicit `MIME_OVERRIDES`, including `".m4a": "audio/mp4"` for adaptive BGM stems) with strict HTTP security headers (`Content-Security-Policy` including `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`, HSTS on HTTPS/`ENABLE_HSTS=1`), blocks directory listings & path traversal, and exposes:
+- `HybridLeaderboardStore` (`createHybridLeaderboardStore()`) wraps `LocalLeaderboardStore` + optional same-origin `/api/leaderboard` client (`handleKey = 'machine_speed_handle_v1'`, `cache: 'no-store'`, `3.5s` timeout). Always saves locally first; submits random-seed runs to `/api/leaderboard`, classifies static-only `404`/`405`/`501` responses as `remoteReason: 'local_only'` (suppressing retry prompts on static hosts), and exposes **`retryRemoteUpload(summary)`** to retry only the remote `POST` without duplicating the local entry.
+- **Conference Server (`server.py`, `server/app.py`, `server/db.py`)**: Zero-dependency Python 3 stdlib `ThreadingHTTPServer` (`request_queue_size = 128`, 15s socket timeout + broken-pipe/reset/timeout `_safe_write` guard) + SQLite WAL (`PRAGMA journal_mode=WAL; synchronous=NORMAL; foreign_keys=ON` initialized in `init_db()`, deterministic FD closing via `@contextlib.contextmanager`, `DB_LOCK` `RLock`, parameterized SQL). Serves ONLY `public/` via **64 KB chunked streaming** (`STATIC_STREAM_CHUNK_BYTES`), weak `ETag` + `If-None-Match` → **`304 Not Modified`**, explicit `MIME_OVERRIDES` (including `".m4a": "audio/mp4"`), post-resolve dotfile/symlink rejection, directory-listing & path-traversal blocking, and strict HTTP security headers (`Content-Security-Policy` including `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`, HSTS on HTTPS/`ENABLE_HSTS=1`). `sqlite3.Error` returns clean JSON `503` (never leaking tracebacks); `rfile.read()` timeout returns JSON `408`. Endpoints:
   - `GET /api/health` → `200 {"ok": true, "mode": "conference"}`
   - `GET /api/leaderboard?limit=20` → `200 {"entries": [...], "totalRuns": N, "mode": "conference"}` (random-seed runs, victory-first)
-  - `POST /api/leaderboard` → same-origin `Origin` enforcement (rejects `Origin: null` & cross-origin `403`), `application/json` (`415`), `<= 4096` bytes (`413`), persistent SQLite sliding-window rate limiter using rightmost `X-Forwarded-For` under `TRUST_PROXY=1` (`429 Retry-After`), strict payload validation/clamping (`400`), custom-seed isolation (`savedToShared: false`), `201` on accept.
-  - `DELETE /api/leaderboard` → admin-only reset gated by `LEADERBOARD_ADMIN_TOKEN` via `hmac.compare_digest` (`403` when unset or invalid).
+  - `POST /api/leaderboard` → same-origin `Origin` enforcement (rejects duplicate `Origin` headers, `Origin: null`, & cross-origin `403`; when `PUBLIC_ORIGIN` is configured it is exclusive and rejects HTTP downgrades), `application/json` (`415`), `<= 4096` bytes (`413`), persistent SQLite sliding-window rate limiter (`LEADERBOARD_RATE_LIMIT_PER_MIN=120` shared-NAT default; trusts `X-Forwarded-*` **only** from loopback/private proxy peers under `TRUST_PROXY=1`, parsing multi-header `X-Forwarded-*` rightmost values; invalid JSON & custom-seed posts do not consume the rate-limit bucket; `429 Retry-After`), strict payload validation/clamping (`400`), custom-seed isolation (`savedToShared: false`), `201` on accept.
+  - `DELETE /api/leaderboard` → admin-only reset gated by `LEADERBOARD_ADMIN_TOKEN` via `hmac.compare_digest` (`403` when unset or invalid), with failed-auth throttling (`5` failures / `300s` → `429 Retry-After`).
 
 #### `AudioEngine` (`public/src/services/audio.js`)
 - Synthesized Web Audio SFX chimes (`AUDIO_EVENTS` = 11 canonical events including `'tutorial'`), persisted SFX mute preference (`machine_speed_muted_v1`), `unlock()`, `playChime(eventName)`, `setMuted(bool)`, `toggleMuted()`, and `registerPack(pack)` for optional custom sound handlers.
 - **Synchronized 3-Stem Adaptive Background Music**: Streams `public/assets/bgm-{calm,surge,crisis}.m4a` (`server/app.py` serves `.m4a` as `audio/mp4` under `X-Content-Type-Options: nosniff`) across canonical `MUSIC_MODES = ['calm', 'surge', 'crisis']`.
   - Controls: `setMusicMode(mode)`, `getMusicMode()`, and independent music mute `setMusicMuted(bool)`, `isMusicMuted()`, `toggleMusicMuted()` (persisted in `machine_speed_music_muted_v1`, separate from SFX `machine_speed_muted_v1`).
   - Click-free crossfade timings: `0.5s` transitioning into `crisis`, `1.8s` transitioning into `calm` / `surge`, and `0.25s` on mute/unmute fades.
+  - **Hidden-Tab Suspension**: Listens for `visibilitychange` and suspends `AudioContext` when the tab is hidden, resuming cleanly when visible and audio is active.
 
 ---
 
@@ -646,7 +668,10 @@ interface RunSummary {
   - **Explicit Play & Hotkey Hygiene**: Restricted `Space`/`1`/`2` strictly to `phase === 'running'` (never hijacking focused buttons or leaking through modals) and added a no-hire/no-upgrade confirmation modal when clicking `▶ 1x`/`▶▶ 2x` during Kickoff or Quarterly Review.
   - **Accessibility & Touch Ergonomics**: Verified Light + Dark Slate WCAG AA contrast (`>= 4.5:1`) via non-vacuous token/CSS meta-tests, upgraded the room Upgrade Progress Bar to dual-`clipPath` text rendering, enforced `>= 44px` touch targets with clamped `.profile-card` / quarterly-slide bounds, added `Enter`/`Space` keyboard activation to SVG drop zones & upgrade bars, cached per-unit SVG actor `<g>` nodes via `transform` (preserving clicks/focus mid-walk), and wired modal `aria-labelledby`/`inert`/focus restore + `aria-live` feeds + distinct trend-line dash patterns.
   - **Engine, Data & Security Integrity**: Removed wall-clock `completedAt` from pure engine `getRunSummary` (expanded purity meta-test to ban `Date`/`Math.random`/`performance`), fixed Month-12 deferred-alert window seam rot, wired `settings.autoResumeIncidents` (default `true`), recomputed Blue-option unlock live at open/choose time, isolated incident/poach RNG into per-slot deterministic streams, removed per-tick `.toFixed(2)` progress quantization, added monotonic `agentNameCounters`, deducted bot wind-down fees from `monthOperatingProfit`, fixed 4 `incidents.json` `affectedTraits` (+ parity & DAG cycle meta-tests), hardened CSP exact-allowlist + JS XSS sink-ban + `--bind 127.0.0.1` doc checks, wrapped `rAF` in `try/catch/finally`, debug-gated frozen `window.__MACHINE_SPEED__`, and hardened `LocalLeaderboardStore` (victory-first sort, object-identity ranking, valuation/size bounds, quota fallback, `seedSource` tagging).
-  - **Dead-Code & Legacy-Asset Purge**: Removed 13 unreferenced legacy assets (`4.3MB → 43KB`, enforced by zero-orphan-assets meta-test), `petsViewport.js`, `initiatives.json`, `#tactical-banner`, `activeHazard`, unreachable defeat branches, 34 unused CSS selectors, and 10 unused tokens. Server-hosted personal-device play is the target model (shared kiosk lockdown out of scope); remaining roadmap tracked in `docs/ACTIVE_PLAN.md`.
+  - **Dead-Code & Legacy-Asset Purge**: Removed 13 unreferenced legacy assets (`4.3MB → 43KB` PNGs, enforced by zero-orphan-assets meta-test), `petsViewport.js`, `initiatives.json`, `#tactical-banner`, `activeHazard`, unreachable defeat branches, 34 unused CSS selectors, and 10 unused tokens.
+- **2026-12-20 — Personal-Device Server Hosting & Explicit Play (Mini-ADRs)**:
+  - **Server-Hosted Personal Devices (Not Shared Kiosk)**: Target attendees playing on their own laptops (`1280×800`+) and iPads (`1024×768` landscape) against a hosted server; shared booth kiosk lockdown (walk-away idle reset, context-menu/text-selection blocking, Guided Access) is explicitly out of scope.
+  - **Explicit Play + Empty-Plan Confirmation**: Keyboard shortcuts (`Space`/`1`/`2`) only control speed while `running`; launching a quarter from `kickoff` or `quarterly_review` requires clicking `▶ 1x` / `▶▶ 2x`, with a confirmation modal if the player has not hired or queued an upgrade yet. Key hints `(1)`/`(2)`/`(Space)` hide during Kickoff/Review.
 - **2026-12-21 (Phase A — Economic Balance, Archetype Spread, Elastic OpEx Retirement & CLI Test Gate)**:
   - **Elastic OpEx Permanently Retired**: Removed `elasticOpex` from `upgrades.json`, `TOGGLE_OPEX` / `tickElasticOpexIdle` / `cloud_bill_victim` / `monthlyElasticOpex` / `elasticOpexDiscount` / `firstIdleNudge` across engine, leaderboard schema, UI, and tests (enforced in `tests/test_contracts.py`).
   - **Economic & Bot Competitiveness Calibration**: Tuned `fiscalCalendar.json` (`baseMonthlyRevenue: 122000`, Q1 seasonal `1.14/1.22/1.32`, escalating Q3–Q4 surges, targets `$45k/$72k/$93k/$170k`), compounded upgrade ROI (`+0.06` revenue multiplier & `+0.5` primary trait delta per upgrade), and rebalanced `agents.json` (`0.45/0.68/0.94/1.22×`, `0.6/1.1/1.9/2.9` Sec drag, balanced drift) so mixed `balanced` (humans + strategic bots) rivals pure `human_only` (`93%` / `$1.88M` vs `95%` / `$2.06M`), `no_upgrades` drops from `98%` / `$1.02M` to `48%` / `$0.16M`, and reckless `bot_spam` collapses (`0%`).
@@ -664,5 +689,11 @@ interface RunSummary {
   - Upgraded Kickoff onboarding to a 5-beat hybrid SVG cutout + DOM **CEO Spotlight Tour** (`public/src/ui/tourOverlay.js` mounted in `#tour-layer`, `#layer-tour-spotlight` even-odd scrim & rounded Cobalt rings inside `floorplan.js`, `data-tour-target` focus elevation in `topStrip.js`, and `ArrowLeft`/`ArrowRight`/`Escape` tour keys in `keyboard.js`). Zero inline styles, zero lateral view imports, full Light/Dark Slate WCAG AA compliance, and `>= 44px` touch targets enforced in `tests/test_contracts.py`.
   - Kept Team Chat unexpanded during Kickoff (`expandTeamChat: false`) so sidebar coordinates stay stable, posting one deduplicated CEO cheat-sheet wrap-up on tour completion/skip; aligned user-facing copy to **"Department Health"** / **"departments"** and **"AI Bots"**.
 - **2026-12-22 (Adaptive 3-Stem Background Music & Server `.m4a` MIME Support)**:
-  - Added `".m4a": "audio/mp4"` to `MIME_OVERRIDES` in `server/app.py` so `public/assets/bgm-{calm,surge,crisis}.m4a` serve safely under `X-Content-Type-Options: nosniff`; added all three `.m4a` stems to `EXPECTED_ASSETS` in `tests/test_contracts.py` and added an HTTP MIME/`nosniff` regression test in `tests/test_server.py`.
-  - Documented `AudioEngine` synchronized 3-stem adaptive music contract (`MUSIC_MODES = ['calm', 'surge', 'crisis']`, `setMusicMode(mode)` / `getMusicMode()`, independent `setMusicMuted` / `isMusicMuted` / `toggleMusicMuted` persisted in `machine_speed_music_muted_v1`, and click-free crossfade timings: `0.5s` crisis, `1.8s` calm/surge, `0.25s` mute).
+  - Added `".m4a": "audio/mp4"` to `MIME_OVERRIDES` in `server/app.py` so `public/assets/bgm-{calm,surge,crisis}.m4a` serve safely under `X-Content-Type-Options: nosniff`; added all three `.m4a` stems to `EXPECTED_ASSETS` in `tests/test_contracts.py` and added an HTTP MIME/`nosniff`/weak-`ETag`/`304` regression test in `tests/test_server.py`.
+  - Documented `AudioEngine` synchronized 3-stem adaptive music contract (`MUSIC_MODES = ['calm', 'surge', 'crisis']`, `setMusicMode(mode)` / `getMusicMode()`, independent `setMusicMuted` / `isMusicMuted` / `toggleMusicMuted` persisted in `machine_speed_music_muted_v1`, click-free crossfade timings: `0.5s` crisis, `1.8s` calm/surge, `0.25s` mute, and hidden-tab `AudioContext` suspend).
+- **2026-12-22 (Final Release Polish, 3-Band Timeline, `--cf-*` Cash-Flow Bars & Ops Hardening)**:
+  - **3-Band Top-Bar FY26 Profit Timeline**: Added `#profit-timeline-host`, `#timeline-popover`, `GameState.timelineEvents[]`, `topStrip.js` pure helpers (`splitProfitSegments`, `clusterTimelineFlags`, `buildTimelineHitColumns`), unified `44×60px` full-height hit columns with combined milestone+event popovers, `$0` baseline label, CVD dashed negative profit segments, and smooth in-month projection `t.monthActualProfit + flow * (1 - mp)`.
+  - **Unobstructed Pause UX, Telemetry & Ergonomics**: Replaced the `36px` amber top banner and `#tutorial-reply-bar` with the fixed `116×56px` `#office-brand` pause badge, 3px `.building-wrap.is-paused` frame (Dark Slate Crimson `.is-alert-pause` override), frozen ambient animations, unified `.speed-dock` pause cap, Conference Room `💬 CEO Tips` replay (deduplicated wrap-up), `•••` menu auto-pause, HR/AI Lab top-wall telemetry pills (`Builds Tech · +Skill`), HR refresh highlight (`getUnmatchedVacantDepts`), indented prerequisite upgrade tree, compact 3-column iPad HR grid, non-occluding bottom-edge bar hit areas, `>=58`-unit support-room `role="button"` hit rects, modal/tour `Tab` focus trapping + focus restoration (`keyboard.js`, `profileCard.js`, `topStrip.js`), and hidden `(1)`/`(2)`/`(Space)` key hints during Kickoff/Review.
+  - **Unified `--cf-*` Cash-Flow Bars, Ledger & Math Finalizations**: Extracted `public/src/ui/cashFlowBars.js` (`computeCashFlowLayout`, `renderTwinCashFlowSvg`, `renderInlineSegmentedBarSvg`) with `--cf-{revenue,people,ai,tech,loss}` tokens; added `agentSetup` and `hrShocks` to `quarterSpend`, `cumulativeSpend`, `RunSummary.spendBreakdown`, and `leaderboard.js` `SPEND_KEYS`; added outer `$0` floor on Victory `computeFinalValuation`; called `checkImmediateDefeatConditions` immediately on `DECOMMISSION_AGENT`; fixed pending alerts to real-time `TICK_DT / next.speed` (20 real seconds at both `1×` and `2×`) + clickable alert toast; added Security-scaled incident modal cost preview, CVD dash-matched Quarterly Trend legend swatches, Sidebar Health status glyphs (`●`/`▲`/`◆`), `Season X.XX×` in Quarterly `Rev Drivers:`, single-line capped `.drift-recap-row`, and `Uptime < 80%` disclosure in Tour Step 1.
+  - **Server & Hybrid Leaderboard Ops Hardening**: Added `HybridLeaderboardStore.retryRemoteUpload()`, static-only `404`/`405`/`501` → `local_only` classification, `LEADERBOARD_RATE_LIMIT_PER_MIN=120` shared-NAT default, exclusive `PUBLIC_ORIGIN`, multi-header `X-Forwarded-*` rightmost parsing & duplicate-`Origin` rejection, loopback/private `TRUST_PROXY` peer verification, admin `DELETE /api/leaderboard` failed-auth throttling (`5 / 300s`), 64 KB chunked static streaming, weak `ETag`/`If-None-Match` `304`, post-resolve dotfile rejection, `sqlite3.Error`/`rfile.read()` clean JSON `503`/`408` guards, `request_queue_size = 128`, and 15s socket timeout + broken-pipe guard.
+  - **Final Verification Counts**: **`34/34` Python tests** (`16` contract/meta in `tests/test_contracts.py` + `18` HTTP/SQLite/security in `tests/test_server.py`) and **`117/117` ES module tests** across **8 suites** (`sim-core`, `economics`, `incidents`, `leaderboard`, `tutorial`, `timeline`, `cashflow`, `balance`). Prior working plan distilled here and deleted.

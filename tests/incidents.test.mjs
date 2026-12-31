@@ -800,4 +800,90 @@ describe('incident hardening (SIM-1..5)', () => {
     const refreshed = run(3);
     assert.deepEqual(refreshed, base);
   });
+
+  test('B5: pending 20s alert counts down in real time at 2x speed (alive at 10s real, expires at 20s real) with dt-chunking invariance', () => {
+    const incDef = DATA.incidents.incidents[0];
+    const setupAt2x = () => {
+      let s = createGame(DATA, { seed: 8505, startPhase: 'kickoff' });
+      s.plannedIncidentMonths = [];
+      s.plannedPoachingSlots = [];
+      s.treasury.cash = 500000;
+      s = dispatch(s, { type: 'START_QUARTER', speed: 2 }).state;
+      queueAlert(s, getData(s), incDef);
+      return s;
+    };
+
+    // 1. At 2x speed, 10 real seconds = 20s sim, but alert must NOT expire (10s real remaining)
+    let s2x = setupAt2x();
+    assert.equal(s2x.pendingAlerts.length, 1);
+    assert.equal(s2x.pendingAlerts[0].remainingSec, ALERT_TIMEOUT_SEC);
+
+    const rHalf = step(s2x, 10);
+    s2x = rHalf.state;
+    assert.equal(s2x.pendingAlerts.length, 1, '20s alert at 2x must NOT expire after 10 real seconds');
+    assert.equal(s2x.pendingAlerts[0].remainingSec, 10, 'Expected exact 10s remaining after 10 real seconds at 2x');
+    assert.ok(!rHalf.events.some((e) => e.type === 'ALERT_EXPIRED'));
+
+    // Still alive at 19.9 real seconds (0.1s remaining)
+    const rAlmost = step(s2x, 9.9);
+    s2x = rAlmost.state;
+    assert.equal(s2x.pendingAlerts.length, 1, '20s alert at 2x must still be pending at 19.9 real seconds');
+    assert.closeTo(s2x.pendingAlerts[0].remainingSec, 0.1, 1e-6);
+
+    // Expires right at 20.0 real seconds (40s sim)
+    const rExp = step(s2x, 0.1);
+    s2x = rExp.state;
+    assert.equal(s2x.pendingAlerts.length, 0, '20s alert at 2x must expire at 20 real seconds');
+    assert.ok(rExp.events.some((e) => e.type === 'ALERT_EXPIRED'));
+    assert.equal(s2x.elapsedSec, 40, '20 real seconds at 2x speed corresponds to 40s sim');
+
+    // 2. dt-chunking invariance at 2x speed across 1.0s, 10x0.1s, and 60fps (1/60s) chunks
+    let sCoarse = setupAt2x();
+    let sTick = setupAt2x();
+    let sFrames = setupAt2x();
+
+    for (let sec = 0; sec < 10; sec += 1) {
+      sCoarse = step(sCoarse, 1.0).state;
+      for (let t = 0; t < 10; t += 1) {
+        sTick = step(sTick, 0.1).state;
+      }
+      for (let f = 0; f < 60; f += 1) {
+        sFrames = step(sFrames, 1 / 60).state;
+      }
+    }
+
+    assert.equal(sCoarse.pendingAlerts[0].remainingSec, 10);
+    assert.equal(sTick.pendingAlerts[0].remainingSec, sCoarse.pendingAlerts[0].remainingSec);
+    assert.equal(sFrames.pendingAlerts[0].remainingSec, sCoarse.pendingAlerts[0].remainingSec);
+    assert.equal(sTick.simTick, sCoarse.simTick);
+    assert.equal(sFrames.simTick, sCoarse.simTick);
+
+    // Step another 10 real seconds under all three chunkings -> all expire identically
+    let coarseExpired = false;
+    let tickExpired = false;
+    let framesExpired = false;
+    for (let sec = 0; sec < 10; sec += 1) {
+      const rc = step(sCoarse, 1.0);
+      sCoarse = rc.state;
+      if (rc.events.some((e) => e.type === 'ALERT_EXPIRED')) coarseExpired = true;
+      for (let t = 0; t < 10; t += 1) {
+        const rt = step(sTick, 0.1);
+        sTick = rt.state;
+        if (rt.events.some((e) => e.type === 'ALERT_EXPIRED')) tickExpired = true;
+      }
+      for (let f = 0; f < 60; f += 1) {
+        const rf = step(sFrames, 1 / 60);
+        sFrames = rf.state;
+        if (rf.events.some((e) => e.type === 'ALERT_EXPIRED')) framesExpired = true;
+      }
+    }
+    assert.equal(coarseExpired, true);
+    assert.equal(tickExpired, true);
+    assert.equal(framesExpired, true);
+    assert.equal(sCoarse.pendingAlerts.length, 0);
+    assert.equal(sTick.pendingAlerts.length, 0);
+    assert.equal(sFrames.pendingAlerts.length, 0);
+    assert.closeTo(sTick.treasury.cash, sCoarse.treasury.cash, 1e-4);
+    assert.closeTo(sFrames.treasury.cash, sCoarse.treasury.cash, 1e-4);
+  });
 });

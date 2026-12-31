@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import hmac
 import http.server
+import ipaddress
 import json
 import mimetypes
 import os
 import pathlib
 import signal
+import sqlite3
 import sys
 import threading
 import urllib.parse
@@ -36,6 +38,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUBLIC_DIR = (ROOT / "public").resolve()
 
 MAX_JSON_BODY_BYTES = 4096
+STATIC_STREAM_CHUNK_BYTES = 64 * 1024
+DEFAULT_RATE_LIMIT_PER_MIN = 120
+ADMIN_DELETE_MAX_FAILURES = 5
+ADMIN_DELETE_WINDOW_SEC = 300
 
 # Hardened HTTP CSP (matches index.html meta CSP + adds HTTP-only frame-ancestors 'none')
 HTTP_CSP = (
@@ -132,10 +138,11 @@ class ServerConfig:
         else:
             try:
                 self.rate_limit_per_min = max(
-                    0, int(os.environ.get("LEADERBOARD_RATE_LIMIT_PER_MIN", "30"))
+                    0,
+                    int(os.environ.get("LEADERBOARD_RATE_LIMIT_PER_MIN", str(DEFAULT_RATE_LIMIT_PER_MIN))),
                 )
             except ValueError:
-                self.rate_limit_per_min = 30
+                self.rate_limit_per_min = DEFAULT_RATE_LIMIT_PER_MIN
         self.admin_token = (
             os.environ.get("LEADERBOARD_ADMIN_TOKEN", "")
             if admin_token is None
@@ -183,11 +190,12 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             self.request.settimeout(15)
         super().setup()
 
-    def _safe_write(self, data: bytes) -> None:
+    def _safe_write(self, data: bytes) -> bool:
         try:
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
-            pass
+            return True
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            return False
 
     @property
     def cfg(self) -> ServerConfig:
@@ -197,6 +205,23 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
         if _env_truthy("QUIET_LOGS", False):
             return
         sys.stderr.write(f"[server] {self.client_address[0]} {format % args}\n")
+
+    def _all_headers(self, name: str) -> list[str]:
+        hdrs = getattr(self, "headers", None)
+        if hdrs is None:
+            return []
+        if hasattr(hdrs, "get_all"):
+            raw_vals = hdrs.get_all(name) or []
+        else:
+            val = hdrs.get(name)
+            raw_vals = [val] if val is not None else []
+        return [str(v).strip() for v in raw_vals if v is not None and str(v).strip()]
+
+    def _header_tokens(self, name: str) -> list[str]:
+        tokens: list[str] = []
+        for line in self._all_headers(name):
+            tokens.extend(p.strip() for p in line.split(",") if p.strip())
+        return tokens
 
     def _safe_header(self, name: str) -> str:
         hdrs = getattr(self, "headers", None)
@@ -209,38 +234,44 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
         if not self.cfg.trust_proxy:
             return False
         peer_ip = self.client_address[0] if self.client_address else ""
-        return bool(peer_ip)
+        if not peer_ip:
+            return False
+        try:
+            addr = ipaddress.ip_address(peer_ip)
+            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+                addr = addr.ipv4_mapped
+            return bool(addr.is_loopback or addr.is_private)
+        except ValueError:
+            return False
 
     def _request_scheme(self) -> str:
         if self._is_trusted_proxy_peer():
-            xfp = self._safe_header("X-Forwarded-Proto").split(",")[0].strip().lower()
-            if xfp in {"http", "https"}:
-                return xfp
+            tokens = self._header_tokens("X-Forwarded-Proto")
+            if tokens:
+                xfp = tokens[-1].lower()
+                if xfp in {"http", "https"}:
+                    return xfp
         return "http"
 
     def _expected_origins(self) -> set[str]:
-        origins: set[str] = set()
         if self.cfg.public_origin:
-            origins.add(self.cfg.public_origin)
+            return {self.cfg.public_origin}
+        origins: set[str] = set()
         host = self._safe_header("Host")
         scheme = self._request_scheme()
         if host:
             origins.add(_normalize_origin(scheme, host))
-            if scheme == "https":
-                origins.add(_normalize_origin("http", host))
         if self._is_trusted_proxy_peer():
-            xfh = self._safe_header("X-Forwarded-Host").split(",")[0].strip()
-            if xfh:
-                origins.add(_normalize_origin(scheme, xfh))
+            xfh_tokens = self._header_tokens("X-Forwarded-Host")
+            if xfh_tokens:
+                origins.add(_normalize_origin(scheme, xfh_tokens[-1]))
         return origins
 
     def _client_ip(self) -> str:
         if self._is_trusted_proxy_peer():
-            xff = self._safe_header("X-Forwarded-For")
-            if xff:
-                parts = [p.strip() for p in xff.split(",") if p.strip()]
-                if parts:
-                    return parts[-1]
+            parts = self._header_tokens("X-Forwarded-For")
+            if parts:
+                return parts[-1]
         return self.client_address[0] if self.client_address else "unknown"
 
     def _write_security_headers(self, cache_control: str) -> None:
@@ -289,7 +320,19 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             self._safe_write(body)
 
     def _check_origin_for_mutation(self) -> bool:
-        raw_origin = self._safe_header("Origin")
+        hdrs = getattr(self, "headers", None)
+        if hdrs is None:
+            return True
+        if hasattr(hdrs, "get_all"):
+            origins = hdrs.get_all("Origin") or []
+        else:
+            val = hdrs.get("Origin")
+            origins = [val] if val is not None else []
+        if len(origins) > 1:
+            return False
+        if not origins:
+            return True
+        raw_origin = str(origins[0]).strip()
         if not raw_origin:
             return True
         parsed = _parse_origin_header(raw_origin)
@@ -319,7 +362,11 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
                 limit = max(1, min(MAX_LIST_LIMIT, int(raw_limit)))
             except ValueError:
                 limit = DEFAULT_LIST_LIMIT
-            data = list_top_runs(self.cfg.db_path, limit=limit)
+            try:
+                data = list_top_runs(self.cfg.db_path, limit=limit)
+            except sqlite3.Error:
+                self._send_json(503, {"error": "Leaderboard database unavailable"})
+                return
             self._send_json(200, data)
             return
 
@@ -357,7 +404,16 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(413, {"error": "Payload too large"})
             return
 
-        body_bytes = self.rfile.read(content_len)
+        try:
+            body_bytes = self.rfile.read(content_len)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except (TimeoutError, OSError):
+            try:
+                self._send_json(408, {"error": "Request body read timed out"})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+                pass
+            return
         try:
             payload = json.loads(body_bytes.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -370,7 +426,11 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if entry["seedSource"] == "custom":
-            board = list_top_runs(self.cfg.db_path, limit=DEFAULT_LIST_LIMIT, include_custom=False)
+            try:
+                board = list_top_runs(self.cfg.db_path, limit=DEFAULT_LIST_LIMIT, include_custom=False)
+            except sqlite3.Error:
+                self._send_json(503, {"error": "Leaderboard database unavailable"})
+                return
             self._send_json(
                 201,
                 {
@@ -385,12 +445,16 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
-        allowed, retry_after = check_and_record_rate_limit(
-            self.cfg.db_path,
-            f"submit:{self._client_ip()}",
-            max_requests=self.cfg.rate_limit_per_min,
-            window_sec=60,
-        )
+        try:
+            allowed, retry_after = check_and_record_rate_limit(
+                self.cfg.db_path,
+                f"submit:{self._client_ip()}",
+                max_requests=self.cfg.rate_limit_per_min,
+                window_sec=60,
+            )
+        except sqlite3.Error:
+            self._send_json(503, {"error": "Leaderboard database unavailable"})
+            return
         if not allowed:
             self._send_json(
                 429,
@@ -399,7 +463,11 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
-        result, err = submit_run(self.cfg.db_path, payload)
+        try:
+            result, err = submit_run(self.cfg.db_path, payload)
+        except sqlite3.Error:
+            self._send_json(503, {"error": "Leaderboard database unavailable"})
+            return
         if err or result is None:
             self._send_json(400, {"error": err or "Invalid run summary"})
             return
@@ -417,13 +485,38 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         expected = self.cfg.admin_token
-        auth = self._safe_header("Authorization")
-        provided = auth[7:].strip() if auth.startswith("Bearer ") else ""
-        if not expected or not provided or not hmac.compare_digest(provided, expected):
+        if not expected:
             self._send_json(403, {"error": "Admin authorization required"})
             return
 
-        deleted = clear_runs(self.cfg.db_path)
+        auth = self._safe_header("Authorization")
+        provided = auth[7:].strip() if auth.startswith("Bearer ") else ""
+        if not provided or not hmac.compare_digest(provided, expected):
+            try:
+                allowed, retry_after = check_and_record_rate_limit(
+                    self.cfg.db_path,
+                    f"admin_del:{self._client_ip()}",
+                    max_requests=ADMIN_DELETE_MAX_FAILURES,
+                    window_sec=ADMIN_DELETE_WINDOW_SEC,
+                )
+            except sqlite3.Error:
+                self._send_json(503, {"error": "Leaderboard database unavailable"})
+                return
+            if not allowed:
+                self._send_json(
+                    429,
+                    {"error": "Too many failed admin attempts; please retry later", "retryAfter": retry_after},
+                    extra_headers={"Retry-After": str(retry_after)},
+                )
+                return
+            self._send_json(403, {"error": "Admin authorization required"})
+            return
+
+        try:
+            deleted = clear_runs(self.cfg.db_path)
+        except sqlite3.Error:
+            self._send_json(503, {"error": "Leaderboard database unavailable"})
+            return
         self._send_json(200, {"ok": True, "deleted": deleted})
 
     def _serve_static(self, url_path: str) -> None:
@@ -444,8 +537,11 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
         candidate = (self.cfg.public_dir / rel).resolve()
         public_root = self.cfg.public_dir
         try:
-            candidate.relative_to(public_root)
+            resolved_rel = candidate.relative_to(public_root)
         except ValueError:
+            self._send_text_error(403, "Forbidden")
+            return
+        if any(p.startswith(".") for p in resolved_rel.parts):
             self._send_text_error(403, "Forbidden")
             return
 
@@ -479,20 +575,34 @@ class MachineSpeedRequestHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if getattr(self, "command", "GET") == "HEAD":
+            self.send_response(200)
+            self._write_security_headers(cache_control)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(stat.st_size))
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+
         try:
-            data = candidate.read_bytes()
+            fh = candidate.open("rb")
         except OSError:
             self._send_text_error(500, "Internal Server Error")
             return
 
-        self.send_response(200)
-        self._write_security_headers(cache_control)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("ETag", etag)
-        self.end_headers()
-        if getattr(self, "command", "GET") != "HEAD":
-            self._safe_write(data)
+        with fh:
+            self.send_response(200)
+            self._write_security_headers(cache_control)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(stat.st_size))
+            self.send_header("ETag", etag)
+            self.end_headers()
+            while True:
+                chunk = fh.read(STATIC_STREAM_CHUNK_BYTES)
+                if not chunk:
+                    break
+                if not self._safe_write(chunk):
+                    break
 
 
 def create_server(

@@ -84,11 +84,14 @@ export function renderHrClipboardModal({ overlayEl, state, data, callbacks }) {
   const grid = document.createElement('div');
   grid.className = 'hr-grid';
 
+  const firstOpenRoom = DEPTS.find((d) => getRoomOccupancy(state, d) < ROOM_CAPACITY) || 'dev';
+
   for (const cand of (state.hr?.candidates || [])) {
     const c = document.createElement('div');
     c.className = 'cand-card';
     c.setAttribute('data-testid', `cand-${cand.id}`);
-    bindPreview(c, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: cand.primaryRole || 'dev', category: 'people' }, callbacks);
+    const previewRoom = DEPTS.includes(cand.primaryRole) ? cand.primaryRole : firstOpenRoom;
+    bindPreview(c, { type: 'HIRE_CANDIDATE', candidateId: cand.id, targetRoom: previewRoom, category: 'people' }, callbacks);
 
     const head = document.createElement('div');
     head.className = 'cand-head';
@@ -150,14 +153,15 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
   card.className = 'overlay-card is-wide';
   card.appendChild(makeModalHeader('🤖 AI Lab · Bot Foundry', 'is-amber', 'Deploy Autonomous AI Bots', true, () => callbacks.onCloseModal()));
 
-  card.appendChild(makeEl('p', 'overlay-body', 'AI Bots add to a department\'s trait multiplier with zero burnout — but they do NOT build upgrades, continuously drag Security down, and drift randomly once per quarter.'));
+  card.appendChild(makeEl('p', 'overlay-body', 'AI Bots add to a department\'s score multiplier with zero burnout — but they do NOT build upgrades, continuously drag Security down, and drift randomly once per quarter.'));
 
+  const firstOpenRoom = DEPTS.find((d) => getRoomOccupancy(state, d) < ROOM_CAPACITY) || 'dev';
   const grid = document.createElement('div');
   grid.className = 'agent-grid';
   for (const model of (data.agents?.models || [])) {
     const m = document.createElement('div');
     m.className = 'agent-card';
-    bindPreview(m, { type: 'DEPLOY_AGENT', modelId: model.id, targetRoom: 'dev', category: 'ai' }, callbacks);
+    bindPreview(m, { type: 'DEPLOY_AGENT', modelId: model.id, targetRoom: firstOpenRoom, category: 'ai' }, callbacks);
     const head = document.createElement('div');
     head.className = 'agent-head';
     head.append(
@@ -170,7 +174,7 @@ export function renderAiLabModal({ overlayEl, state, data, confirmState, callbac
     const stats = document.createElement('div');
     stats.className = 'agent-stats tabular';
     stats.append(
-      makeEl('span', 'delta-chip is-good', `${model.baseSkill.toFixed(2)}× trait`),
+      makeEl('span', 'delta-chip is-good', `${model.baseSkill.toFixed(2)}× score`),
       makeEl('span', 'delta-chip is-bad', `-${model.aiRiskPerMonth} Sec/mo`),
       makeEl('span', 'delta-chip is-warn', `Drift ${model.driftMin}..+${model.driftMax}/Q`),
       makeEl('span', 'delta-chip', 'No Upgrades')
@@ -335,7 +339,7 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
   const staffingNote = makeEl(
     'div',
     'upgrade-staffing-note tabular',
-    `The room needs to be at or above 1.0x to finish an upgrade in one quarter. Department crises pause construction until cleared. Completed upgrades require ≥${UPGRADE_STAFFING_THRESHOLD.toFixed(1)}× department staff for full passive trait boost (0% in deserted departments; Blue Options stay unlocked).`
+    `Humans in this department need ≥1.0× combined skill to finish in one quarter (AI Bots don't build tech). Monthly upkeep starts when queued. Department crises pause construction until cleared. Completed upgrades require ≥${UPGRADE_STAFFING_THRESHOLD.toFixed(1)}× department staff for full passive Dept Health boost (0% in deserted departments; Blue Options stay unlocked).`
   );
   card.appendChild(staffingNote);
 
@@ -372,7 +376,8 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
     const row = document.createElement('div');
     row.className = rowCls;
     row.setAttribute('data-testid', `tech-node-${node.id}`);
-    if (!owned && !isBuilding) {
+    const canBuyNode = inReviewWindow && !owned && !isBuilding && !activeDep && missingPrereqs.length === 0 && affordable;
+    if (canBuyNode) {
       bindPreview(row, { type: 'BUY_TECH', nodeId: node.id, category: 'tech' }, callbacks);
     }
 
@@ -420,7 +425,9 @@ export function renderRoomUpgradesModal({ overlayEl, state, data, roomId, callba
       else if (missingPrereqs.length > 0) btn.textContent = 'Locked';
       else if (!affordable) btn.textContent = `Need ${formatMoney(node.capexCost)}`;
       else btn.textContent = `Build (${formatMoney(node.capexCost)})`;
-      bindPreview(btn, { type: 'BUY_TECH', nodeId: node.id, category: 'tech' }, callbacks);
+      if (!btn.disabled) {
+        bindPreview(btn, { type: 'BUY_TECH', nodeId: node.id, category: 'tech' }, callbacks);
+      }
       btn.addEventListener('click', () => callbacks.onBuyTech(node.id));
       right.appendChild(btn);
     }

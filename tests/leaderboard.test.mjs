@@ -871,4 +871,96 @@ describe('AudioEngine synchronized 3-stem adaptive music', () => {
     listeners.visibilitychange();
     assert.equal(ctx.resumeCalls, 4);
   });
+
+  test('static-only host 404/501 falls back to local_only without error, SPEND_KEYS keeps agentSetup and hrShocks, and hidden tab suspends running AudioContext', async () => {
+    const makeStoreWithStatus = (status) => {
+      const mem = new Map();
+      const storage = {
+        getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+        setItem: (k, v) => mem.set(k, String(v)),
+        removeItem: (k) => mem.delete(k),
+      };
+      return new HybridLeaderboardStore({
+        storage,
+        fetchImpl: async () => ({ ok: false, status, json: async () => ({}) }),
+      });
+    };
+
+    const runSummary = {
+      id: 'run_static_1',
+      seed: 12345,
+      seedSource: 'random',
+      outcome: 'victory',
+      monthsSurvived: 12,
+      finalValuation: 2_100_000,
+      spendBreakdown: {
+        revenue: 500_000,
+        agentSetup: 40_000,
+        agentCompute: 12_000,
+        hrShocks: 18_000,
+        hrFees: 5_000,
+      },
+    };
+
+    for (const status of [404, 405, 501]) {
+      const store = makeStoreWithStatus(status);
+      const res = await store.submitRun(runSummary);
+      assert.equal(res.savedToShared, false);
+      assert.equal(res.remoteReason, 'local_only');
+      assert.equal(res.remoteError, null);
+      assert.equal(res.entry.spendBreakdown.agentSetup, 40_000);
+      assert.equal(res.entry.spendBreakdown.hrShocks, 18_000);
+    }
+
+    // In conference mode, 404/501 remain server_error so real regressions are still surfaced
+    const confStore = makeStoreWithStatus(501);
+    confStore._mode = 'conference';
+    const confRes = await confStore.submitRun(runSummary);
+    assert.equal(confRes.remoteReason, 'server_error');
+    assert.ok(typeof confRes.remoteError === 'string' && confRes.remoteError.length > 0);
+
+    // Hidden tab suspends a running AudioContext; returning visible resumes it
+    const listeners = {};
+    const fakeDoc = {
+      hidden: false,
+      addEventListener(type, fn) {
+        listeners[type] = fn;
+      },
+    };
+    let suspendCalls = 0;
+    let resumeCalls = 0;
+    class SuspendableAudioContext {
+      constructor() {
+        this.state = 'running';
+        this.currentTime = 0;
+        this.destination = { kind: 'destination' };
+      }
+      suspend() {
+        suspendCalls += 1;
+        this.state = 'suspended';
+        return Promise.resolve();
+      }
+      resume() {
+        resumeCalls += 1;
+        this.state = 'running';
+        return Promise.resolve();
+      }
+    }
+    const audio = createAudioEngine({
+      storage: null,
+      musicMuted: true,
+      AudioContextClass: SuspendableAudioContext,
+      doc: fakeDoc,
+    });
+    audio.unlock();
+    assert.equal(suspendCalls, 0);
+
+    fakeDoc.hidden = true;
+    listeners.visibilitychange();
+    assert.equal(suspendCalls, 1);
+
+    fakeDoc.hidden = false;
+    listeners.visibilitychange();
+    assert.equal(resumeCalls, 1);
+  });
 });

@@ -15,6 +15,7 @@ import {
   formatTraitRate,
   VITAL_DEFS,
   classifyVital,
+  classifyKpi,
   DEPT_NAMES
 } from './shared.js';
 import { renderTwinCashFlowSvg } from './cashFlowBars.js';
@@ -220,6 +221,147 @@ export function clusterTimelineFlags(
   return clusters;
 }
 
+/**
+ * Pure zero-DOM helper: unify top-rail milestones and bottom-rail event clusters
+ * into non-overlapping full-height (y=0, height=vbH) hit columns with midpoint
+ * horizontal partitioning so touch targets hit >= 44x60px whenever spacing permits.
+ * When a milestone and event cluster share a month or sit within mergeGapPx,
+ * they combine into ONE full-height hit column whose popover shows both sections.
+ *
+ * @param {Array<object>} milestones
+ * @param {Array<object>} clusters
+ * @param {(mFloat: number) => number} xForMonth
+ * @param {{ vbW?: number, vbH?: number, maxHitW?: number, mergeGapPx?: number }} [opts]
+ */
+export function buildTimelineHitColumns(
+  milestones,
+  clusters,
+  xForMonth,
+  { vbW = 760, vbH = 60, maxHitW = 44, mergeGapPx = 22 } = {}
+) {
+  const width = Math.max(100, Number.isFinite(vbW) ? vbW : 760);
+  const height = Math.max(44, Number.isFinite(vbH) ? vbH : 60);
+  const targetW = Math.max(24, Number.isFinite(maxHitW) ? maxHitW : 44);
+  const mergeGap = Math.max(0, Number.isFinite(mergeGapPx) ? mergeGapPx : 22);
+
+  const msEntries = (Array.isArray(milestones) ? milestones : []).map((ms) => {
+    const month = clampNum(Math.round(Number(ms?.month || 1)), 1, 12);
+    const mx = clampNum(xForMonth(month - 0.5), 0, width);
+    const quarter = ms?.quarter || quarterForMonthFloat(month - 0.5);
+    return {
+      ms,
+      month,
+      mx,
+      quarter,
+      clusters: []
+    };
+  });
+
+  const standaloneClusters = [];
+  const clusterList = Array.isArray(clusters) ? clusters : [];
+  for (let idx = 0; idx < clusterList.length; idx++) {
+    const cluster = clusterList[idx];
+    if (!cluster) continue;
+    const fx = clampNum(Number(cluster.fx ?? 0), 0, width);
+    const evMonths = Array.isArray(cluster.events) ? cluster.events.map((e) => Number(e.month)) : [];
+
+    let bestMs = null;
+    let bestDist = Infinity;
+    for (const m of msEntries) {
+      const sameMonth = evMonths.includes(m.month);
+      const dist = Math.abs(fx - m.mx);
+      if ((sameMonth || dist <= mergeGap) && dist < bestDist) {
+        bestDist = dist;
+        bestMs = m;
+      }
+    }
+
+    if (bestMs) {
+      bestMs.clusters.push({ cluster, clusterIdx: idx });
+    } else {
+      standaloneClusters.push({ cluster, clusterIdx: idx, fx });
+    }
+  }
+
+  const rawCols = [];
+  for (const m of msEntries) {
+    const fxs = m.clusters.map((c) => clampNum(Number(c.cluster.fx ?? m.mx), 0, width));
+    const spanMin = Math.min(m.mx, ...fxs);
+    const spanMax = Math.max(m.mx, ...fxs);
+    const cx = (spanMin + spanMax) / 2;
+    const events = m.clusters
+      .flatMap((c) => (Array.isArray(c.cluster.events) ? c.cluster.events : []))
+      .slice()
+      .sort((a, b) => (Number(a.x ?? 0) - Number(b.x ?? 0)));
+    rawCols.push({
+      type: m.clusters.length > 0 ? 'combined' : 'milestone',
+      key: `ms:${m.month}`,
+      testId: `timeline-ms-${m.month}`,
+      quarter: m.quarter,
+      milestone: m.ms,
+      mx: m.mx,
+      clusters: m.clusters,
+      events,
+      spanMin,
+      spanMax,
+      cx
+    });
+  }
+
+  for (const sc of standaloneClusters) {
+    rawCols.push({
+      type: 'cluster',
+      key: sc.cluster.key,
+      testId: `timeline-flag-${sc.clusterIdx}`,
+      quarter: sc.cluster.quarter || 1,
+      milestone: null,
+      mx: null,
+      clusters: [{ cluster: sc.cluster, clusterIdx: sc.clusterIdx }],
+      events: Array.isArray(sc.cluster.events) ? sc.cluster.events : [],
+      spanMin: sc.fx,
+      spanMax: sc.fx,
+      cx: sc.fx
+    });
+  }
+
+  rawCols.sort((a, b) => (a.cx - b.cx) || (a.spanMin - b.spanMin));
+
+  const n = rawCols.length;
+  const bounds = new Array(n + 1);
+  bounds[0] = 0;
+  bounds[n] = width;
+  for (let i = 1; i < n; i++) {
+    const prev = rawCols[i - 1];
+    const curr = rawCols[i];
+    const mid = prev.spanMax <= curr.spanMin
+      ? (prev.spanMax + curr.spanMin) / 2
+      : (prev.cx + curr.cx) / 2;
+    bounds[i] = clampNum(mid, bounds[i - 1], width);
+  }
+
+  return rawCols.map((col, i) => {
+    const leftBound = bounds[i];
+    const rightBound = bounds[i + 1];
+    const corridorW = Math.max(0, rightBound - leftBound);
+    const contentSpan = Math.max(0, col.spanMax - col.spanMin);
+    const desiredW = Math.max(targetW, contentSpan + 18);
+    const hitW = Math.min(corridorW, desiredW);
+    const hitX = corridorW <= hitW
+      ? leftBound
+      : clampNum(col.cx - hitW / 2, leftBound, rightBound - hitW);
+
+    return {
+      ...col,
+      leftBound,
+      rightBound,
+      hitX,
+      hitY: 0,
+      hitW,
+      hitH: height
+    };
+  });
+}
+
 export function createQuarterlyReport({
   sidebarEl,
   timelineHostEl = null,
@@ -326,7 +468,7 @@ export function createQuarterlyReport({
   const maxVal = maxTarget * 1.18;
 
   const VB_H = 60;
-  const PAD_L = 10;
+  const PAD_L = 22;
   const PAD_R = 10;
   const PAD_T = 16;
   const BASELINE_Y = 42;
@@ -351,19 +493,17 @@ export function createQuarterlyReport({
   let flagStemsLayer = null;
   let actualLayer = null;
   let flagsLayer = null;
-  let milestonesLayer = null;
-  let eventChipsLayer = null;
+  let columnsLayer = null;
   let playheadLine = null;
   let playheadDot = null;
   let lastActualKey = '';
   let lastFlagsKey = '';
-  let lastMilestonesVbW = -1;
   let lastTimelineState = null;
   let lastIsGameplayPaused = false;
   let lastTimelineSeed = null;
   let activePopoverKey = null;
-  const milestoneNodeMap = new Map();
-  const flagNodeMap = new Map();
+  let timelinePopoverTrigger = null;
+  const columnNodeMap = new Map();
 
   const milestones = [];
   for (const icon of MILESTONE_ICONS) {
@@ -372,33 +512,94 @@ export function createQuarterlyReport({
   }
 
   function syncActiveMarkerClasses() {
-    for (const [key, node] of milestoneNodeMap.entries()) {
-      const isActive = key === activePopoverKey;
-      node.classList.toggle('is-active', isActive);
-      setAttr(node, 'aria-expanded', String(isActive));
-    }
-    for (const [key, node] of flagNodeMap.entries()) {
+    for (const [key, node] of columnNodeMap.entries()) {
       const isActive = key === activePopoverKey;
       node.classList.toggle('is-active', isActive);
       setAttr(node, 'aria-expanded', String(isActive));
     }
   }
 
-  function closeTimelinePopover() {
-    const wasOpen = Boolean(activePopoverKey) || Boolean(timelinePopoverEl && !timelinePopoverEl.classList.contains('hidden'));
+  function closeTimelinePopover({ restoreFocus = false } = {}) {
+    const prevKey = activePopoverKey;
+    const wasOpen = Boolean(prevKey) || Boolean(timelinePopoverEl && !timelinePopoverEl.classList.contains('hidden'));
+    const trigger = timelinePopoverTrigger;
     activePopoverKey = null;
+    timelinePopoverTrigger = null;
     if (timelinePopoverEl) {
       timelinePopoverEl.classList.add('hidden');
       timelinePopoverEl.classList.remove('align-q1', 'align-q2', 'align-q3', 'align-q4');
     }
-    if (wasOpen) syncActiveMarkerClasses();
+    if (wasOpen) {
+      syncActiveMarkerClasses();
+      if (restoreFocus) {
+        const target = (trigger && trigger.isConnected)
+          ? trigger
+          : (prevKey ? columnNodeMap.get(prevKey) : null);
+        if (target && target.isConnected && typeof target.focus === 'function') {
+          target.focus({ preventScroll: true });
+        }
+      }
+    }
   }
 
   function isTimelinePopoverOpen() {
     return Boolean(activePopoverKey && timelinePopoverEl && !timelinePopoverEl.classList.contains('hidden'));
   }
 
-  function renderTimelinePopover(marker) {
+  function appendMilestonePopoverBody(ms) {
+    const surgeDepts = Array.isArray(ms.surgeDepartments) ? ms.surgeDepartments : [];
+    if (surgeDepts.length > 0) {
+      const deptNames = surgeDepts.map((d) => DEPT_NAMES[d] || d).join(', ');
+      const deptsEl = document.createElement('div');
+      deptsEl.className = 'timeline-popover-depts';
+      deptsEl.textContent = `Surge: ${deptNames}`;
+      timelinePopoverEl.appendChild(deptsEl);
+    }
+    if (ms.boardNote) {
+      const noteEl = document.createElement('div');
+      noteEl.className = 'timeline-popover-note';
+      noteEl.textContent = String(ms.boardNote);
+      timelinePopoverEl.appendChild(noteEl);
+    }
+  }
+
+  function appendEventsPopoverBody(events, { showSectionLabel = false } = {}) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    if (showSectionLabel) {
+      const evMonths = events.map((e) => e.month);
+      const minM = Math.min(...evMonths);
+      const maxM = Math.max(...evMonths);
+      const secLbl = document.createElement('div');
+      secLbl.className = 'timeline-popover-section-label tabular';
+      secLbl.setAttribute('data-testid', 'timeline-popover-events-heading');
+      secLbl.textContent = events.length === 1
+        ? `Event · M${minM}`
+        : `${events.length} Events · M${minM}${maxM > minM ? `–M${maxM}` : ''}`;
+      timelinePopoverEl.appendChild(secLbl);
+    }
+
+    const list = document.createElement('div');
+    list.className = 'timeline-popover-list';
+    for (const ev of events) {
+      const item = document.createElement('div');
+      item.className = 'timeline-popover-item';
+      const badge = document.createElement('span');
+      badge.className = `timeline-popover-badge is-${ev.tone}`;
+      badge.setAttribute('aria-hidden', 'true');
+      badge.textContent = ev.icon;
+      const mEl = document.createElement('span');
+      mEl.className = 'timeline-popover-month tabular';
+      mEl.textContent = `M${ev.month}`;
+      const lEl = document.createElement('span');
+      lEl.className = 'timeline-popover-label';
+      lEl.textContent = ev.label;
+      item.append(badge, mEl, lEl);
+      list.appendChild(item);
+    }
+    timelinePopoverEl.appendChild(list);
+  }
+
+  function renderTimelinePopover(marker, { focusClose = true } = {}) {
     if (!timelinePopoverEl || !marker) return;
     timelinePopoverEl.textContent = '';
 
@@ -414,59 +615,29 @@ export function createQuarterlyReport({
     closeBtn.setAttribute('data-testid', 'timeline-popover-close');
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      closeTimelinePopover();
+      closeTimelinePopover({ restoreFocus: true });
     });
     head.append(titleEl, closeBtn);
     timelinePopoverEl.appendChild(head);
 
-    if (marker.type === 'milestone') {
+    if (marker.type === 'milestone' || marker.type === 'combined') {
       const ms = marker.ms;
       const msTitle = ms.milestoneLabel || ms.label || 'Milestone';
       const iconText = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : (ms.milestoneIcon || '');
       titleEl.textContent = `${iconText ? `${iconText} ` : ''}M${ms.month} · ${msTitle}`;
-
-      const surgeDepts = Array.isArray(ms.surgeDepartments) ? ms.surgeDepartments : [];
-      if (surgeDepts.length > 0) {
-        const deptNames = surgeDepts.map((d) => DEPT_NAMES[d] || d).join(', ');
-        const deptsEl = document.createElement('div');
-        deptsEl.className = 'timeline-popover-depts';
-        deptsEl.textContent = `Surge: ${deptNames}`;
-        timelinePopoverEl.appendChild(deptsEl);
-      }
-      if (ms.boardNote) {
-        const noteEl = document.createElement('div');
-        noteEl.className = 'timeline-popover-note';
-        noteEl.textContent = String(ms.boardNote);
-        timelinePopoverEl.appendChild(noteEl);
+      appendMilestonePopoverBody(ms);
+      if (marker.type === 'combined' && Array.isArray(marker.events) && marker.events.length > 0) {
+        appendEventsPopoverBody(marker.events, { showSectionLabel: true });
       }
     } else if (marker.type === 'cluster') {
-      const cluster = marker.cluster;
-      const evMonths = cluster.events.map((e) => e.month);
-      const minM = Math.min(...evMonths);
-      const maxM = Math.max(...evMonths);
-      titleEl.textContent = cluster.count === 1
+      const events = marker.events || marker.cluster?.events || [];
+      const evMonths = events.map((e) => e.month);
+      const minM = evMonths.length ? Math.min(...evMonths) : 1;
+      const maxM = evMonths.length ? Math.max(...evMonths) : minM;
+      titleEl.textContent = events.length === 1
         ? `Month ${minM} Event`
-        : `${cluster.count} Events · M${minM}${maxM > minM ? `–M${maxM}` : ''}`;
-
-      const list = document.createElement('div');
-      list.className = 'timeline-popover-list';
-      for (const ev of cluster.events) {
-        const item = document.createElement('div');
-        item.className = 'timeline-popover-item';
-        const badge = document.createElement('span');
-        badge.className = `timeline-popover-badge is-${ev.tone}`;
-        badge.setAttribute('aria-hidden', 'true');
-        badge.textContent = ev.icon;
-        const mEl = document.createElement('span');
-        mEl.className = 'timeline-popover-month tabular';
-        mEl.textContent = `M${ev.month}`;
-        const lEl = document.createElement('span');
-        lEl.className = 'timeline-popover-label';
-        lEl.textContent = ev.label;
-        item.append(badge, mEl, lEl);
-        list.appendChild(item);
-      }
-      timelinePopoverEl.appendChild(list);
+        : `${events.length} Events · M${minM}${maxM > minM ? `–M${maxM}` : ''}`;
+      appendEventsPopoverBody(events, { showSectionLabel: false });
     }
 
     const q = marker.quarter || 1;
@@ -475,29 +646,34 @@ export function createQuarterlyReport({
     timelinePopoverEl.classList.toggle('align-q2', q === 2);
     timelinePopoverEl.classList.toggle('align-q3', q === 3);
     timelinePopoverEl.classList.toggle('align-q4', q === 4);
+
+    if (focusClose && typeof closeBtn.focus === 'function') {
+      closeBtn.focus({ preventScroll: true });
+    }
   }
 
-  function togglePopoverMarker(marker) {
+  function togglePopoverMarker(marker, triggerEl = null) {
     if (!marker) return;
     if (activePopoverKey === marker.key && isTimelinePopoverOpen()) {
-      closeTimelinePopover();
+      closeTimelinePopover({ restoreFocus: true });
       return;
     }
+    timelinePopoverTrigger = triggerEl || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
     activePopoverKey = marker.key;
-    renderTimelinePopover(marker);
+    renderTimelinePopover(marker, { focusClose: true });
     syncActiveMarkerClasses();
   }
 
   function bindHitTargetActivation(node, marker) {
     node.addEventListener('click', (e) => {
       e.stopPropagation();
-      togglePopoverMarker(marker);
+      togglePopoverMarker(marker, node);
     });
     node.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
-        togglePopoverMarker(marker);
+        togglePopoverMarker(marker, node);
       }
     });
   }
@@ -514,14 +690,21 @@ export function createQuarterlyReport({
     staticLayer.textContent = '';
 
     // Single inline top-left legend (flows natively across fonts and clears M4 🐶 cleanly)
-    const legend = svgEl('text', { class: 'spark-legend', x: PAD_L, y: 10.5 }, staticLayer);
+    const legend = svgEl('text', { class: 'spark-legend', x: 10, y: 10.5 }, staticLayer);
     const legendTitle = svgEl('tspan', { class: 'spark-legend-title' }, legend);
     legendTitle.textContent = 'FY26 Profit';
     const legendItem = svgEl('tspan', { dx: 8, class: 'spark-legend-item' }, legend);
     legendItem.textContent = '⋯ Target  ─ Actual';
 
-    // Horizontal zero-profit reference line
+    // Horizontal zero-profit reference line + crisp $0 axis label on left gutter
     svgEl('line', { class: 'spark-zero', x1: PAD_L, y1: zeroY, x2: vbW - PAD_R, y2: zeroY }, staticLayer);
+    const zeroLbl = svgEl('text', {
+      class: 'spark-zero-label tabular',
+      x: String(PAD_L - 3),
+      y: (zeroY + 2.8).toFixed(1),
+      'text-anchor': 'end'
+    }, staticLayer);
+    zeroLbl.textContent = '$0';
 
     // Faint monthly ticks (months 1..11 non-quarter boundaries)
     for (let m = 1; m < 12; m++) {
@@ -548,79 +731,18 @@ export function createQuarterlyReport({
 
     lastActualKey = '';
     lastFlagsKey = '';
-    lastMilestonesVbW = -1;
-  }
-
-  function rebuildMilestones() {
-    if (!milestonesLayer || lastMilestonesVbW === vbW) return;
-    lastMilestonesVbW = vbW;
-    milestonesLayer.textContent = '';
-    milestoneNodeMap.clear();
-
-    const msPositions = milestones.map((ms) => ({
-      ms,
-      mx: xForMonth(ms.month - 0.5)
-    }));
-
-    for (let i = 0; i < msPositions.length; i++) {
-      const { ms, mx } = msPositions[i];
-      const prevMx = i > 0 ? msPositions[i - 1].mx : null;
-      const nextMx = i < msPositions.length - 1 ? msPositions[i + 1].mx : null;
-
-      const leftBound = prevMx === null ? Math.max(0, mx - 22) : Math.max(0, mx - Math.min(22, (mx - prevMx) / 2));
-      const rightBound = nextMx === null ? Math.min(vbW, mx + 22) : Math.min(vbW, mx + Math.min(22, (nextMx - mx) / 2));
-      const hitW = Math.max(12, Math.min(44, rightBound - leftBound));
-      const hitX = leftBound + ((rightBound - leftBound) - hitW) / 2;
-
-      const msLabel = ms.milestoneLabel || ms.label || 'Milestone';
-      const msKey = `ms:${ms.month}`;
-      const quarter = ms.quarter || quarterForMonthFloat(ms.month - 0.5);
-
-      const mg = svgEl('g', {
-        class: `spark-hit-target spark-milestone-btn${activePopoverKey === msKey ? ' is-active' : ''}`,
-        role: 'button',
-        tabindex: '0',
-        'data-testid': `timeline-ms-${ms.month}`,
-        'aria-label': `Month ${ms.month} milestone: ${msLabel}`,
-        'aria-expanded': String(activePopoverKey === msKey)
-      }, milestonesLayer);
-
-      const tip = svgEl('title', {}, mg);
-      tip.textContent = `M${ms.month} · ${msLabel}`;
-
-      svgEl('rect', {
-        class: 'spark-hit-rect',
-        x: hitX.toFixed(1),
-        y: '0',
-        width: hitW.toFixed(1),
-        height: '20'
-      }, mg);
-
-      const ic = svgEl('text', {
-        class: 'spark-milestone',
-        x: mx.toFixed(1),
-        y: '11',
-        'text-anchor': 'middle'
-      }, mg);
-      ic.textContent = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : ms.milestoneIcon;
-
-      const marker = { type: 'milestone', key: msKey, quarter, ms };
-      bindHitTargetActivation(mg, marker);
-      milestoneNodeMap.set(msKey, mg);
-    }
   }
 
   function renderTimelineDynamic(state, isGameplayPaused = false) {
-    if (!sparkSvg || !actualLayer || !flagStemsLayer || !eventChipsLayer || !playheadLine || !playheadDot || !state) return;
-
-    rebuildMilestones();
+    if (!sparkSvg || !actualLayer || !flagStemsLayer || !columnsLayer || !playheadLine || !playheadDot || !state) return;
 
     const t = state.treasury || {};
     const flow = Math.round(t.effectiveNetMonthlyCashFlow ?? t.netMonthlyCashFlow ?? 0);
     const history = state.boardHistory || [];
-    const curX = (state.month - 1) + (state.monthProgress || 0);
+    const mp = clampNum(Number(state.monthProgress || 0), 0, 1);
+    const curX = (state.month - 1) + mp;
     const curProfit = t.monthActualProfit !== undefined && state.phase !== 'title' && state.phase !== 'kickoff'
-      ? (state.monthProgress > 0.05 ? t.monthActualProfit / Math.max(0.15, state.monthProgress) : flow)
+      ? Number(t.monthActualProfit) + flow * (1 - mp)
       : flow;
 
     const rawPts = [];
@@ -650,83 +772,132 @@ export function createQuarterlyReport({
       }
     }
 
-    // Bottom-rail clustered event chips + background hairlines (memoized so rAF never thrashes DOM)
+    // Unified full-height (44x60px) hit columns for milestones, clustered event chips, and combined columns
     const rawEvents = Array.isArray(state.timelineEvents) ? state.timelineEvents : [];
     const flagsKey = `${vbW}|${rawEvents.map((ev) => `${ev.id || ''}:${Number(ev.x ?? 0).toFixed(2)}:${ev.month || 1}:${ev.kind || ''}:${ev.tone || ''}:${ev.icon || ''}:${ev.label || ''}`).join('|')}`;
     if (flagsKey !== lastFlagsKey) {
       lastFlagsKey = flagsKey;
       flagStemsLayer.textContent = '';
-      eventChipsLayer.textContent = '';
-      flagNodeMap.clear();
+      columnsLayer.textContent = '';
+      columnNodeMap.clear();
 
       const minX = PAD_L + 11;
       const maxX = Math.max(minX, vbW - PAD_R - 11);
       const clusters = clusterTimelineFlags(rawEvents, xForMonth, { minGapPx: 18, minX, maxX });
+      const columns = buildTimelineHitColumns(milestones, clusters, xForMonth, {
+        vbW,
+        vbH: VB_H,
+        maxHitW: 44,
+        mergeGapPx: 22
+      });
 
-      for (let idx = 0; idx < clusters.length; idx++) {
-        const cluster = clusters[idx];
-        const fx = cluster.fx;
-        const chipW = cluster.count > 1 ? 22 : 16;
+      let refreshedActiveMarker = null;
 
-        // Hairline rendered behind actualLayer
-        svgEl('line', {
-          class: `spark-flag-stem is-${cluster.tone}`,
-          x1: fx.toFixed(1),
-          y1: String(PAD_T),
-          x2: fx.toFixed(1),
-          y2: String(CHIP_Y)
-        }, flagStemsLayer);
+      for (const col of columns) {
+        // Render background hairlines behind actualLayer
+        for (const { cluster } of col.clusters) {
+          svgEl('line', {
+            class: `spark-flag-stem is-${cluster.tone}`,
+            x1: cluster.fx.toFixed(1),
+            y1: String(PAD_T),
+            x2: cluster.fx.toFixed(1),
+            y2: String(CHIP_Y)
+          }, flagStemsLayer);
+        }
 
-        // Non-overlapping hit rect partitioned to half distance to adjacent clusters (capped 44px)
-        const leftHalf = idx > 0 ? Math.max(9, Math.min(22, (fx - clusters[idx - 1].fx) / 2)) : 22;
-        const rightHalf = idx < clusters.length - 1 ? Math.max(9, Math.min(22, (clusters[idx + 1].fx - fx) / 2)) : 22;
-        const hitX = fx - leftHalf;
-        const hitW = leftHalf + rightHalf;
+        const isActive = activePopoverKey === col.key;
+        const ms = col.milestone;
+        const msLabel = ms ? (ms.milestoneLabel || ms.label || 'Milestone') : '';
+        const evTipText = col.events.map((e) => `M${e.month}: ${e.label}`).join(' · ');
 
-        const tipText = cluster.events.map((e) => `M${e.month}: ${e.label}`).join(' · ');
-        const ariaText = cluster.count > 1 ? `${cluster.count} timeline events: ${tipText}` : tipText;
-        const isActive = activePopoverKey === cluster.key;
+        let tipText = '';
+        let ariaText = '';
+        let btnClasses = 'spark-hit-target';
+        if (col.type === 'combined') {
+          btnClasses += ' spark-milestone-btn spark-flag is-combined';
+          tipText = `M${ms.month} · ${msLabel} · ${evTipText}`;
+          ariaText = `Month ${ms.month} milestone: ${msLabel}; ${col.events.length} timeline ${col.events.length === 1 ? 'event' : 'events'}: ${evTipText}`;
+        } else if (col.type === 'milestone') {
+          btnClasses += ' spark-milestone-btn';
+          tipText = `M${ms.month} · ${msLabel}`;
+          ariaText = `Month ${ms.month} milestone: ${msLabel}`;
+        } else {
+          btnClasses += ' spark-flag';
+          tipText = evTipText;
+          ariaText = col.events.length > 1 ? `${col.events.length} timeline events: ${evTipText}` : evTipText;
+        }
+        if (isActive) btnClasses += ' is-active';
 
-        const fg = svgEl('g', {
-          class: `spark-hit-target spark-flag${isActive ? ' is-active' : ''}`,
+        const colG = svgEl('g', {
+          class: btnClasses,
           role: 'button',
           tabindex: '0',
-          'data-testid': `timeline-flag-${idx}`,
+          'data-testid': col.testId,
           'aria-label': ariaText,
           'aria-expanded': String(isActive)
-        }, eventChipsLayer);
+        }, columnsLayer);
 
-        const tip = svgEl('title', {}, fg);
+        const tip = svgEl('title', {}, colG);
         tip.textContent = tipText;
 
         svgEl('rect', {
           class: 'spark-hit-rect',
-          x: hitX.toFixed(1),
-          y: '36',
-          width: hitW.toFixed(1),
-          height: '24'
-        }, fg);
+          x: col.hitX.toFixed(1),
+          y: '0',
+          width: col.hitW.toFixed(1),
+          height: String(VB_H)
+        }, colG);
 
-        svgEl('rect', {
-          class: `spark-flag-bg is-${cluster.tone}`,
-          x: (fx - chipW / 2).toFixed(1),
-          y: String(CHIP_Y),
-          width: String(chipW),
-          height: String(CHIP_H),
-          rx: '3.5'
-        }, fg);
+        if (ms) {
+          const ic = svgEl('text', {
+            class: 'spark-milestone',
+            x: col.mx.toFixed(1),
+            y: '11',
+            'text-anchor': 'middle'
+          }, colG);
+          ic.textContent = ms.milestoneIcon === '🛍' ? '🛍\uFE0F' : ms.milestoneIcon;
+        }
 
-        const iconEl = svgEl('text', {
-          class: `spark-flag-icon is-${cluster.tone}`,
-          x: fx.toFixed(1),
-          y: (CHIP_Y + 9.6).toFixed(1),
-          'text-anchor': 'middle'
-        }, fg);
-        iconEl.textContent = cluster.badgeText;
+        for (const { cluster, clusterIdx } of col.clusters) {
+          const fx = cluster.fx;
+          const chipW = cluster.count > 1 ? 22 : 16;
+          const chipHost = col.type === 'combined'
+            ? svgEl('g', { 'data-testid': `timeline-flag-${clusterIdx}` }, colG)
+            : colG;
 
-        const marker = { type: 'cluster', key: cluster.key, quarter: cluster.quarter, cluster };
-        bindHitTargetActivation(fg, marker);
-        flagNodeMap.set(cluster.key, fg);
+          svgEl('rect', {
+            class: `spark-flag-bg is-${cluster.tone}`,
+            x: (fx - chipW / 2).toFixed(1),
+            y: String(CHIP_Y),
+            width: String(chipW),
+            height: String(CHIP_H),
+            rx: '3.5'
+          }, chipHost);
+
+          const iconEl = svgEl('text', {
+            class: `spark-flag-icon is-${cluster.tone}`,
+            x: fx.toFixed(1),
+            y: (CHIP_Y + 9.6).toFixed(1),
+            'text-anchor': 'middle'
+          }, chipHost);
+          iconEl.textContent = cluster.badgeText;
+        }
+
+        const marker = col.type === 'combined'
+          ? { type: 'combined', key: col.key, quarter: col.quarter, ms, events: col.events }
+          : col.type === 'milestone'
+            ? { type: 'milestone', key: col.key, quarter: col.quarter, ms }
+            : { type: 'cluster', key: col.key, quarter: col.quarter, cluster: col.clusters[0].cluster, events: col.events };
+
+        bindHitTargetActivation(colG, marker);
+        columnNodeMap.set(col.key, colG);
+        if (isActive && isTimelinePopoverOpen()) {
+          refreshedActiveMarker = marker;
+        }
+      }
+
+      if (refreshedActiveMarker) {
+        renderTimelinePopover(refreshedActiveMarker, { focusClose: false });
       }
     }
 
@@ -757,8 +928,7 @@ export function createQuarterlyReport({
     playheadLine = svgEl('line', { class: 'spark-playhead', x1: PAD_L, y1: PAD_T - 2, x2: PAD_L, y2: BASELINE_Y }, sparkSvg);
     playheadDot = svgEl('circle', { class: 'spark-playhead-dot', cx: PAD_L, cy: zeroY, r: 4 }, sparkSvg);
     flagsLayer = svgEl('g', { class: 'spark-flags-layer' }, sparkSvg);
-    milestonesLayer = svgEl('g', { class: 'spark-milestones-layer' }, flagsLayer);
-    eventChipsLayer = svgEl('g', { class: 'spark-event-chips-layer' }, flagsLayer);
+    columnsLayer = svgEl('g', { class: 'spark-columns-layer' }, flagsLayer);
     rebuildTimelineStatic();
     timelineHostEl.appendChild(sparkSvg);
 
@@ -804,6 +974,11 @@ export function createQuarterlyReport({
     const svg = svgEl('svg', { class: 'vital-svg', viewBox: '0 0 100 9', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
     svgEl('rect', { class: 'vital-bg', x: 0, y: 0, width: 100, height: 9, rx: 4.5 }, svg);
     const fill = svgEl('rect', { class: 'vital-fill is-good', x: 0, y: 0, width: 55, height: 9, rx: 4.5 }, svg);
+    const glyph = document.createElement('span');
+    glyph.className = 'vital-glyph is-good';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.setAttribute('data-testid', `vital-glyph-${def.key}`);
+    glyph.textContent = '●';
     const val = document.createElement('span');
     val.className = 'vital-val';
     val.textContent = '—';
@@ -811,9 +986,9 @@ export function createQuarterlyReport({
     rate.className = 'vital-rate is-flat';
     rate.setAttribute('data-testid', `vital-rate-${def.key}`);
     rate.textContent = '— 0.0';
-    row.append(lbl, svg, val, rate);
+    row.append(lbl, svg, glyph, val, rate);
     vitalsList.appendChild(row);
-    vitalRefs[def.key] = { def, fill, val, rate };
+    vitalRefs[def.key] = { def, fill, glyph, val, rate };
   }
   vitalsCard.append(vLabel, vitalsList);
 
@@ -839,37 +1014,12 @@ export function createQuarterlyReport({
   memoList.setAttribute('data-testid', 'team-chat-list');
   feedBody.append(memoList);
 
-  const tutorialBar = document.createElement('div');
-  tutorialBar.className = 'tutorial-reply-bar hidden';
-  tutorialBar.setAttribute('data-testid', 'tutorial-reply-bar');
-
-  const tutorialNextBtn = document.createElement('button');
-  tutorialNextBtn.type = 'button';
-  tutorialNextBtn.className = 'tutorial-next-btn';
-  tutorialNextBtn.setAttribute('data-testid', 'btn-tutorial-next');
-  tutorialNextBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    callbacks.onTutorialNext?.();
-  });
-
-  const tutorialSkipBtn = document.createElement('button');
-  tutorialSkipBtn.type = 'button';
-  tutorialSkipBtn.className = 'tutorial-skip-btn';
-  tutorialSkipBtn.setAttribute('data-testid', 'btn-tutorial-skip');
-  tutorialSkipBtn.textContent = 'Skip';
-  tutorialSkipBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    callbacks.onTutorialSkip?.();
-  });
-
-  tutorialBar.append(tutorialNextBtn, tutorialSkipBtn);
-
   const alertsList = document.createElement('div');
   alertsList.className = 'alerts-list is-bottom-pinned hidden';
   alertsList.setAttribute('data-testid', 'pending-alerts-list');
   alertsList.setAttribute('aria-live', 'assertive');
   alertsList.setAttribute('aria-atomic', 'false');
-  memoCard.append(mLabel, feedBody, tutorialBar, alertsList);
+  memoCard.append(mLabel, feedBody, alertsList);
 
   // ── 7. Unified Bottom Speed Dock (Paused Status Cap + >=48px Speed Controls) ──
   const speedDock = document.createElement('div');
@@ -889,8 +1039,11 @@ export function createQuarterlyReport({
 
   const btnPause = makeSpeedBtn('⏸ Pause', 'Space', 'speed-btn is-pause', () => callbacks.onSetSpeed(0));
   const btnPauseText = btnPause.firstChild;
+  const btnPauseHint = btnPause.lastChild;
   const btn1x = makeSpeedBtn('▶ 1x', '1', 'speed-btn', () => callbacks.onSetSpeed(1));
+  const btn1xHint = btn1x.lastChild;
   const btn2x = makeSpeedBtn('▶▶ 2x', '2', 'speed-btn', () => callbacks.onSetSpeed(2));
+  const btn2xHint = btn2x.lastChild;
   btnPause.setAttribute('data-testid', 'btn-pause');
   btn1x.setAttribute('data-testid', 'btn-speed-1');
   btn2x.setAttribute('data-testid', 'btn-speed-2');
@@ -903,7 +1056,6 @@ export function createQuarterlyReport({
   let lastCostMiniKey = '';
   let lastMemoKey = '';
   let lastAlertsCount = 0;
-  let lastTutorialStep = '';
   let lastMenuKey = '';
   let lastBrandKey = '';
   let lastPauseCapKey = '';
@@ -1046,15 +1198,6 @@ export function createQuarterlyReport({
       node.classList.toggle('is-tour-focus', tourActive && focusSet.has(key));
     }
 
-    const tutorialPrompt = speedOpts?.tutorialPrompt || null;
-    if (tutorialPrompt) {
-      tutorialBar.classList.remove('hidden');
-      setText(tutorialNextBtn, tutorialPrompt.primaryLabel);
-      tutorialSkipBtn.classList.toggle('hidden', Boolean(tutorialPrompt.isLast));
-    } else {
-      tutorialBar.classList.add('hidden');
-    }
-
     const t = state.treasury;
     const mData = months[state.month - 1];
     setText(eyebrow, `AI Pets Co. · Q${state.quarter} FY26 Report`);
@@ -1085,7 +1228,7 @@ export function createQuarterlyReport({
 
     setText(revOutEl, `Rev ${formatMoney(rev, { compact: true })} · Out ${formatMoney(totalOut, { compact: true })}`);
 
-    const previewAdd = Math.max(0, -(previewInfo?.monthlyBurnDelta || 0));
+    const previewAdd = previewInfo?.valid ? Math.max(0, -(previewInfo.monthlyBurnDelta || 0)) : 0;
     const previewCat = previewInfo?.category || null;
     const cashFlowKey = `${rev}|${payroll}|${aiComp}|${upkeep}|${secDrag}|${previewAdd}|${previewCat}`;
     if (cashFlowKey !== lastCashFlowKey) {
@@ -1213,13 +1356,17 @@ export function createQuarterlyReport({
     }
     renderTimelineDynamic(state, isGameplayPaused);
 
-    // 4 Uniform Room Trait Bars + Live Rate/mo
+    // 4 Uniform Room Trait Bars + Redundant Semantic Health Glyph + Live Rate/mo
     for (const def of VITAL_DEFS) {
       const ref = vitalRefs[def.key];
       const v = Math.max(0, Math.min(100, Number(state.kpis?.[def.key] ?? 0)));
       const cls = classifyVital(v);
+      const kpiMeta = classifyKpi(v);
       setAttr(ref.fill, 'width', v.toFixed(1));
       setAttr(ref.fill, 'class', `vital-fill ${cls}`);
+      setText(ref.glyph, kpiMeta.glyph);
+      const nextGlyphCls = `vital-glyph ${cls}`;
+      if (ref.glyph.className !== nextGlyphCls) ref.glyph.className = nextGlyphCls;
       setText(ref.val, `${Math.round(v)}%`);
 
       const rateVal = state.kpiRates?.[def.key] ?? 0;
@@ -1317,12 +1464,10 @@ export function createQuarterlyReport({
       : (state.memoLog || []).slice().reverse();
     const visibleChats = chats.slice(-30);
     const memoKey = visibleChats.map((m) => `${m.id || m.text}:${m.month ?? ''}:${m.isTutorial || m.senderKind === 'ceo' ? 1 : 0}:${m.badge || ''}`).join('|');
+    const memoChanged = memoKey !== lastMemoKey;
     const alertsCountChanged = alerts.length !== lastAlertsCount;
-    const tutorialStepKey = tutorialPrompt?.step === undefined || tutorialPrompt?.step === null ? '' : String(tutorialPrompt.step);
-    const tutorialStepChanged = tutorialStepKey !== lastTutorialStep;
     lastAlertsCount = alerts.length;
-    lastTutorialStep = tutorialStepKey;
-    if (memoKey !== lastMemoKey) {
+    if (memoChanged) {
       lastMemoKey = memoKey;
       memoList.textContent = '';
       if (visibleChats.length === 0) {
@@ -1401,12 +1546,10 @@ export function createQuarterlyReport({
           memoList.appendChild(row);
         }
       }
-      feedBody.scrollTop = feedBody.scrollHeight;
-    } else if ((alertsCountChanged || tutorialStepChanged) && visibleChats.length > 0) {
-      feedBody.scrollTop = feedBody.scrollHeight;
     }
 
     // Unified sidebar speed dock pause status cap
+    const prevPauseCapKey = lastPauseCapKey;
     speedDock.classList.toggle('is-paused', isGameplayPaused);
     speedDock.classList.toggle('is-alert-pause', isAlertAutoPause);
     if (!isGameplayPaused) {
@@ -1436,7 +1579,7 @@ export function createQuarterlyReport({
           onClick: () => callbacks.onOpenQuarterlySlide?.()
         };
       } else if (inReview && quarterlySlideOpen) {
-        capMsg = `Reviewing Q${doneQ} Report · Close to plan or press ▶ 1x/2x`;
+        capMsg = `Reviewing Q${doneQ} Report · Click "Pick Q${state.quarter} Upgrades →" to plan`;
       } else if (tutorialAutoPause === 'first_incident') {
         capMsg = '↑ Tap the red alert above to respond';
       } else if (tutorialAutoPause === 'first_poaching') {
@@ -1468,18 +1611,28 @@ export function createQuarterlyReport({
         }
       }
     }
+    const pauseCapChanged = lastPauseCapKey !== prevPauseCapKey;
+
+    // Scroll Team Chat AFTER alertsList and pauseCapEl resize the feed container
+    if (memoChanged || ((alertsCountChanged || pauseCapChanged) && visibleChats.length > 0)) {
+      feedBody.scrollTop = feedBody.scrollHeight;
+    }
 
     // Speed buttons
     const defaultLocked = state.phase === 'incident_call' || state.phase === 'title' || state.phase === 'victory' || state.phase === 'defeat';
     const speedLocked = speedOpts ? Boolean(speedOpts.speedLocked) : defaultLocked;
     const canStartQuarter = speedOpts ? Boolean(speedOpts.canStartQuarter) : (state.phase === 'kickoff' || state.phase === 'quarterly_review');
     const isPaused = state.speed === 0 || state.phase !== 'running';
+    const showSpeedKeyHints = state.phase === 'running';
     setAttr(btnPause, 'aria-pressed', String(isPaused));
     setAttr(btn1x, 'aria-pressed', String(!isPaused && state.speed === 1));
     setAttr(btn2x, 'aria-pressed', String(!isPaused && state.speed === 2));
     btnPause.disabled = speedLocked;
     btn1x.disabled = speedLocked;
     btn2x.disabled = speedLocked;
+    btnPauseHint.classList.toggle('hidden', !showSpeedKeyHints);
+    btn1xHint.classList.toggle('hidden', !showSpeedKeyHints);
+    btn2xHint.classList.toggle('hidden', !showSpeedKeyHints);
     setText(btnPauseText, isGameplayPaused ? '⏸ PAUSED' : '⏸ Pause');
     const readyToResume = (canStartQuarter || (isManualPause && !isAlertAutoPause)) && !speedLocked;
     btn1x.classList.toggle('is-ready-start', readyToResume);

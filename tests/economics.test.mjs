@@ -1197,4 +1197,29 @@ describe('economic hardening & CIO archetypes (SIM-8 & OpEx retirement)', () => 
     defTrust.defeatReason = 'trust_collapse';
     assert.equal(classifyCioArchetype(defTrust, { healthMultiplier: 0.7 }).id, 'viral_meltdown');
   });
+
+  test('A8: overdraft Victory with negative endingCash and negative H2 run-rate floors finalValuation at $0', () => {
+    const s = createGame(DATA, { seed: 8908, startPhase: 'running' });
+    s.phase = 'victory';
+    s.month = 12;
+    s.treasury.cash = -9321;
+    s.kpis = { productQuality: 65, securityPosture: 60, systemUptime: 70, customerTrust: 68 };
+    s.boardHistory = [
+      { month: 7, quarter: 3, targetProfit: 35000, actualProfit: -12000, operatingProfit: -12000, missedTarget: true },
+      { month: 8, quarter: 3, targetProfit: 35000, actualProfit: -10000, operatingProfit: -10000, missedTarget: true },
+      { month: 9, quarter: 3, targetProfit: 35000, actualProfit: -8000, operatingProfit: -8000, missedTarget: true },
+      { month: 10, quarter: 4, targetProfit: 65000, actualProfit: -15000, operatingProfit: -15000, missedTarget: true },
+      { month: 11, quarter: 4, targetProfit: 65000, actualProfit: -11000, operatingProfit: -11000, missedTarget: true },
+      { month: 12, quarter: 4, targetProfit: 65000, actualProfit: -9000, operatingProfit: -9000, missedTarget: true },
+    ];
+
+    const val = computeFinalValuation(s, 'victory');
+    assert.equal(val.endingCash, -9321);
+    assert.ok(val.annualizedRunRateProfit < 0, 'Expected negative H2 annualizedRunRateProfit');
+    assert.equal(val.finalValuation, 0, 'Victory finalValuation must floor at $0 instead of going negative');
+
+    const summary = getRunSummary(s);
+    assert.equal(summary.outcome, 'victory');
+    assert.equal(summary.finalValuation, 0, 'getRunSummary must also report finalValuation === 0');
+  });
 });

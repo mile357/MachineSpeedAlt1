@@ -499,6 +499,8 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       }, chromeLayer);
       bindActivate(rg, (e) => { e.stopPropagation(); callbacks.onSupportRoomClick(sr.id); });
 
+      el('rect', { x: sr.x, y: sr.y + sr.h - 62, width: sr.w, height: 62, rx: 6, fill: 'transparent' }, rg);
+
       el('rect', { x: sr.x + 8, y: sr.y + sr.h - 28, width: 118, height: 22, rx: 6, fill: p.labelBg, stroke: p.wall, 'stroke-width': 1.8 }, rg);
       const st = el('text', { x: sr.x + 16, y: sr.y + sr.h - 13, 'font-size': '10.5', 'font-weight': '800', fill: p.labelFg }, rg);
       st.textContent = sr.title;
@@ -570,15 +572,18 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       const isSurged = activeSurges.includes(meta.id);
       const breakEven = isSurged ? 1.5 : 1.0;
       const roomMult = state.roomMultipliers?.[meta.id] ?? 0;
-      const multState = roomMult > breakEven + 0.01
+      const isAbove = roomMult > breakEven + 0.01;
+      const isBelow = roomMult < breakEven - 0.01;
+      const multState = isAbove
         ? { bg: '#ECFDF5', fg: '#047857', arrow: '▲' }
-        : roomMult < breakEven - 0.01
+        : isBelow
           ? { bg: '#FEF2F2', fg: '#B91C1C', arrow: '▼' }
           : { bg: '#F1F5F9', fg: '#334155', arrow: '•' };
+      const showTwoDecimals = (isBelow || isAbove) && roomMult.toFixed(1) === breakEven.toFixed(1);
       const multX = kpiX + 78 + 4;
       el('rect', { x: multX, y: rb.y + 4, width: 56, height: 22, rx: 11, fill: multState.bg, stroke: multState.fg, 'stroke-width': 1.5 }, chromeLayer);
       const mt = el('text', { x: multX + 28, y: rb.y + 18.5, 'text-anchor': 'middle', 'font-size': '10.2', 'font-weight': '800', fill: multState.fg }, chromeLayer);
-      mt.textContent = `${multState.arrow} ${roomMult.toFixed(1)}×`;
+      mt.textContent = `${multState.arrow} ${roomMult.toFixed(showTwoDecimals ? 2 : 1)}×`;
 
       if (isSurged) {
         const sg = el('g', { 'data-testid': `surge-badge-${meta.id}` }, chromeLayer);
@@ -652,7 +657,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
     const bgG = el('g', bgAttrs, chromeLayer);
 
     if (inPlanningWindow) {
-      el('rect', { x: barX, y: barY - 38, width: barW, height: 57, rx: 8, fill: 'transparent' }, bgG);
+      el('rect', { x: barX, y: barY - 2, width: barW, height: barH + 7, rx: 8, fill: 'transparent' }, bgG);
     }
 
     // Dual clipPaths guarantee >= 5.0:1 AA contrast across both filled & unfilled bar regions
@@ -1055,7 +1060,11 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
       }
 
       ag.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
-      if (actorsLayer.children[i] !== ag) actorsLayer.insertBefore(ag, actorsLayer.children[i] || null);
+      if (actorsLayer.children[i] !== ag) {
+        const wasFocused = document.activeElement === ag;
+        actorsLayer.insertBefore(ag, actorsLayer.children[i] || null);
+        if (wasFocused && typeof ag.focus === 'function') ag.focus({ preventScroll: true });
+      }
 
       if (isSel) {
         if (!selectedHit || selectedHit.id !== u.id) {
@@ -1130,7 +1139,7 @@ export function createOfficeFloorplan({ svgEl, callbacks }) {
         const bgClip = el('clipPath', { id: bgClipId }, defs);
         const bgClipRect = el('rect', { x: barX + barW, y: barY, width: 0, height: barH }, bgClip);
 
-        el('rect', { x: barX, y: barY - 38, width: barW, height: 57, rx: 8, fill: 'transparent' }, eg);
+        el('rect', { x: barX, y: hasDep ? barY : barY - 2, width: barW, height: hasDep ? barH : barH + 7, rx: 8, fill: 'transparent' }, eg);
         el('rect', { class: 'svg-event-frame', x: barX, y: barY, width: barW, height: barH, rx: 6, fill: p.eventFrameFill, stroke: '#B91C1C', 'stroke-width': 1.8 }, eg);
         el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: p.eventTrackFill }, eg);
         const fillRect = el('rect', { x: fillX, y: barY + 2, width: innerW, height: barH - 4, rx: 4, fill: '#B91C1C' }, eg);

@@ -735,8 +735,6 @@ class TestSecurityAndAccessibility(unittest.TestCase):
             ".timeline-popover-close",
             ".assign-btn",
             ".tech-deploy-btn",
-            ".tutorial-next-btn",
-            ".tutorial-skip-btn",
             ".tour-next-btn",
             ".tour-back-btn",
             ".tour-skip-btn",

@@ -187,7 +187,7 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.equal(tut.kickoffExpanded, false);
     assert.equal(getActiveSpotlight(tut, 'kickoff'), null);
 
-    // Replay re-enables and restarts from beat 0, clearing wrap-up & skipped flags
+    // Replay re-enables and restarts from beat 0, clearing skipped flag while keeping wrap-up deduplicated
     tut.enabled = false;
     const replayed = replayKickoffTutorial(tut);
     assert.equal(tut.enabled, true);
@@ -197,10 +197,12 @@ describe('Diegetic CEO tutorial & alert resumeSpeed', () => {
     assert.equal(tut.kickoffDone, false);
     assert.equal(tut.kickoffSkipped, false);
     assert.equal(tut.kickoffExpanded, false);
-    assert.equal(tut.kickoffWrapUpSent, false);
+    assert.equal(tut.kickoffWrapUpSent, true, 'Replay must keep kickoffWrapUpSent deduplicated');
     assert.ok(replayed && replayed.badge === '1/5 · Your Goal' && replayed.isTutorial);
     assert.ok(getActiveSpotlight(tut, 'kickoff'));
-    assert.ok(getKickoffWrapUpMessage(tut), 'Replay must allow wrap-up message again');
+    assert.equal(getKickoffWrapUpMessage(tut), null, 'Replay must not emit a duplicate wrap-up message');
+    assert.ok(KICKOFF_TUTORIAL_BEATS[0].bullets[1].text.includes('Uptime <80%'), 'Step 1 bullet must mention Uptime <80%');
+    assert.ok(KICKOFF_TUTORIAL_BEATS[0].text.includes('Uptime <80%'), 'Step 1 summary must mention Uptime <80%');
   });
 
   test('mid-run coaching deduplicates first incident, first poaching, and quarterly reminders', () => {

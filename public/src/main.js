@@ -29,7 +29,6 @@ import {
   replayKickoffTutorial,
   getActiveSpotlight,
   getKickoffWrapUpMessage,
-  getKickoffPromptState,
   getAlertCoaching,
   getQuarterlyReviewCoaching
 } from './ui/tutorial.js';
@@ -155,10 +154,10 @@ async function boot() {
   };
 
   let memoTimer = null;
+  let activeToastAlertId = null;
   let lastFrameMs = performance.now();
   let lastFrameErrorMs = -Infinity;
   let lastFocusedBeforeModal = null;
-  let lastActivityMs = performance.now();
   let submittedRunId = null;
   let renderDirty = true;
   let lastRenderedTick = -1;
@@ -217,7 +216,6 @@ async function boot() {
   }
 
   function handleTourNext() {
-    lastActivityMs = performance.now();
     const res = advanceKickoffTutorial(ui.tutorial);
     if (res.done) {
       const wrapUp = getKickoffWrapUpMessage(ui.tutorial);
@@ -231,7 +229,6 @@ async function boot() {
   }
 
   function handleTourBack() {
-    lastActivityMs = performance.now();
     const res = stepBackKickoffTutorial(ui.tutorial);
     if (res) {
       renderAll();
@@ -240,7 +237,6 @@ async function boot() {
   }
 
   function handleTourSkip() {
-    lastActivityMs = performance.now();
     skipKickoffTutorial(ui.tutorial);
     const wrapUp = getKickoffWrapUpMessage(ui.tutorial);
     if (wrapUp) chat.pushTutorialChat(state, wrapUp);
@@ -415,9 +411,11 @@ async function boot() {
         state = res.state;
       }
       renderAll();
+      if (tourOverlay.isOpen()) tourOverlay.focusPrimary();
       return;
     }
     renderMenu();
+    if (tourOverlay.isOpen()) tourOverlay.focusPrimary();
   }
 
   function openSeedModal() {
@@ -445,6 +443,7 @@ async function boot() {
     dtVisual = 0
   } = {}) {
     report.closeTimelinePopover?.();
+    dismissToast();
     ui.menuOpen = false;
     ui.menuPausedRun = false;
     closeModals();
@@ -464,7 +463,6 @@ async function boot() {
     }
     submittedRunId = null;
     ui.lastSubmitMeta = null;
-    lastActivityMs = performance.now();
     ui.seedSource = seedSource;
 
     if (resetTutorialEnabled) {
@@ -511,12 +509,75 @@ async function boot() {
     });
   }
 
-  function showToast(text) {
-    if (!text) return;
+  function clearToastInteractivity() {
+    activeToastAlertId = null;
+    if (!memoToastEl) return;
+    memoToastEl.classList.remove('is-clickable');
+    memoToastEl.setAttribute('role', 'status');
+    memoToastEl.removeAttribute('tabindex');
+    memoToastEl.removeAttribute('aria-label');
+  }
+
+  function dismissToast() {
+    if (memoTimer) {
+      clearTimeout(memoTimer);
+      memoTimer = null;
+    }
+    clearToastInteractivity();
+    memoToastEl?.classList.add('hidden');
+  }
+
+  function openPendingAlert(alertId) {
+    if (!alertId || isQuarterBlocking()) return;
+    if (!(state.pendingAlerts || []).some((a) => a.id === alertId)) {
+      dismissToast();
+      return;
+    }
+    dismissToast();
+    ui.menuOpen = false;
+    ui.menuPausedRun = false;
+    ui.selectedStaffId = null;
+    ui.hoveredRoomId = null;
+    ui.tutorial.autoPauseReason = null;
+    closeModals();
+    sendAction({ type: 'OPEN_ALERT', alertId, resumeSpeed: ui.lastRunSpeed || 1 });
+  }
+
+  function showToast(text, { alertId = null } = {}) {
+    if (!text || !memoToastEl) return;
     memoToastEl.textContent = text;
+    if (alertId) {
+      activeToastAlertId = alertId;
+      memoToastEl.classList.add('is-clickable');
+      memoToastEl.setAttribute('role', 'button');
+      memoToastEl.setAttribute('tabindex', '0');
+      memoToastEl.setAttribute('aria-label', `${text} — click to respond`);
+    } else {
+      clearToastInteractivity();
+    }
     memoToastEl.classList.remove('hidden');
     if (memoTimer) clearTimeout(memoTimer);
-    memoTimer = setTimeout(() => memoToastEl.classList.add('hidden'), 4200);
+    memoTimer = setTimeout(() => {
+      clearToastInteractivity();
+      memoToastEl.classList.add('hidden');
+      memoTimer = null;
+    }, 4200);
+  }
+
+  if (memoToastEl) {
+    memoToastEl.addEventListener('click', (e) => {
+      if (!activeToastAlertId) return;
+      e.stopPropagation();
+      openPendingAlert(activeToastAlertId);
+    });
+    memoToastEl.addEventListener('keydown', (e) => {
+      if (!activeToastAlertId) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        openPendingAlert(activeToastAlertId);
+      }
+    });
   }
 
   function handleEvents(events) {
@@ -583,7 +644,8 @@ async function boot() {
         ui.tutorial.autoPauseReason = null;
       }
       if (ev.type === 'ALERT_ADDED') {
-        showToast(`⚠ Red Alert: ${ev.alert?.title || ev.title || 'Incident'}`);
+        const alertId = ev.alertId || ev.alert?.id || null;
+        showToast(`⚠ Red Alert: ${ev.alert?.title || ev.title || 'Incident'}`, { alertId });
         const coaching = getAlertCoaching(ui.tutorial, ev);
         if (coaching) {
           if (coaching.shouldPause && state.phase === 'running' && state.speed > 0) {
@@ -596,6 +658,9 @@ async function boot() {
         }
       }
       if (ev.type === 'ALERT_OPENED') {
+        if (activeToastAlertId && (!ev.alertId || ev.alertId === activeToastAlertId)) {
+          dismissToast();
+        }
         ui.crisisAutoPaused = false;
         ui.selectedStaffId = null;
         ui.hoveredRoomId = null;
@@ -624,11 +689,14 @@ async function boot() {
   async function submitCompletedRun() {
     const summary = state.summary || getRunSummary(state);
     if (!summary || summary.id === submittedRunId) return;
-    submittedRunId = summary.id;
+    const runId = summary.id;
+    submittedRunId = runId;
     try {
       const res = await leaderboard.submitRun({ ...summary, seedSource: ui.seedSource });
+      if (submittedRunId !== runId) return;
       leaderboardEntries = res.entries || [];
       localLeaderboardEntries = res.localEntries || (await leaderboard.listLocalTop(10));
+      if (submittedRunId !== runId) return;
       ui.lastSubmitMeta = {
         rank: res.rank ?? null,
         totalRuns: res.totalRuns ?? leaderboardEntries.length,
@@ -650,10 +718,13 @@ async function boot() {
     if (ui.lastSubmitMeta?.retrying) return;
     const summary = state.summary || getRunSummary(state);
     if (!summary || typeof leaderboard.retryRemoteUpload !== 'function') return;
+    const runId = summary.id;
+    if (submittedRunId !== runId) return;
     ui.lastSubmitMeta = { ...(ui.lastSubmitMeta || {}), retrying: true };
     renderAll();
     try {
       const res = await leaderboard.retryRemoteUpload({ ...summary, seedSource: ui.seedSource });
+      if (submittedRunId !== runId) return;
       if (Array.isArray(res?.entries)) leaderboardEntries = res.entries;
       if (Array.isArray(res?.localEntries)) localLeaderboardEntries = res.localEntries;
       ui.lastSubmitMeta = {
@@ -670,6 +741,7 @@ async function boot() {
         ui.scoresScope = 'conference';
       }
     } catch (err) {
+      if (submittedRunId !== runId) return;
       ui.lastSubmitMeta = {
         ...(ui.lastSubmitMeta || {}),
         savedToShared: false,
@@ -707,7 +779,6 @@ async function boot() {
   }
 
   function sendAction(action) {
-    lastActivityMs = performance.now();
     syncPlanningWindow();
     const prevPhase = state.phase;
     const prevSpeed = state.speed;
@@ -734,16 +805,17 @@ async function boot() {
     return res;
   }
 
-  function updateReportSidebar(tourSpotlight = null, blockingQuarter = isQuarterBlocking()) {
+  function updateReportSidebar(
+    tourSpotlight = computeTourSpotlight(quarterTransition.isVictoryReportReady()),
+    blockingQuarter = isQuarterBlocking()
+  ) {
     const speedLocked = isSpeedControlLocked();
     const expandTeamChat = state.phase === 'kickoff' && Boolean(ui.tutorial.kickoffExpanded);
-    const tutorialPrompt = getKickoffPromptState(ui.tutorial, state.phase);
     report.update(state, buildPreviewInfo(), {
       speedLocked,
       canStartQuarter: (state.phase === 'kickoff' || state.phase === 'quarterly_review') && !speedLocked,
       chatFeed: chat.getFeed(),
       expandTeamChat,
-      tutorialPrompt: tutorialPrompt?.showReplyBar ? tutorialPrompt : null,
       tourSpotlight,
       blockingQuarter,
       quarterlySlideOpen: ui.quarterlySlideOpen,
@@ -782,7 +854,6 @@ async function boot() {
       onReplayKickoffTutorial: handleReplayKickoffTutorial,
       onOpenQuarterlySlide: handleOpenQuarterlySlide,
       onSetSpeed(speed) {
-        lastActivityMs = performance.now();
         ui.menuPausedRun = false;
         if (state.phase === 'title') {
           sendAction({ type: 'START_GAME' });
@@ -802,24 +873,9 @@ async function boot() {
         }
       },
       onOpenAlert(alertId) {
-        lastActivityMs = performance.now();
-        if (isQuarterBlocking()) return;
-        ui.menuOpen = false;
-        ui.menuPausedRun = false;
-        ui.selectedStaffId = null;
-        ui.hoveredRoomId = null;
-        ui.tutorial.autoPauseReason = null;
-        closeModals();
-        sendAction({ type: 'OPEN_ALERT', alertId, resumeSpeed: ui.lastRunSpeed || 1 });
-      },
-      onTutorialNext() {
-        handleTourNext();
-      },
-      onTutorialSkip() {
-        handleTourSkip();
+        openPendingAlert(alertId);
       },
       onToggleTutorial() {
-        lastActivityMs = performance.now();
         ui.tutorial.enabled = !ui.tutorial.enabled;
         if (!ui.tutorial.enabled) {
           ui.tutorial.kickoffActive = false;
@@ -923,7 +979,6 @@ async function boot() {
     data,
     callbacks: {
       onSupportRoomClick(roomId) {
-        lastActivityMs = performance.now();
         if (isQuarterBlocking()) {
           if (roomId === 'conference' && quarterTransition.getStage() === 'gathering') {
             skipQuarterTransition();
@@ -959,7 +1014,6 @@ async function boot() {
         }
       },
       onOpenUpgrades(deptId) {
-        lastActivityMs = performance.now();
         if (isQuarterBlocking()) return;
         if (state.phase !== 'kickoff' && state.phase !== 'quarterly_review') {
           showToast('Upgrades are chosen during Quarterly Board Reviews!');
@@ -973,7 +1027,6 @@ async function boot() {
         renderAll();
       },
       onSelectStaff(staffId) {
-        lastActivityMs = performance.now();
         if (isQuarterBlocking()) return;
         ui.hoveredRoomId = null;
         if (ui.selectedStaffId === staffId) {
@@ -996,7 +1049,6 @@ async function boot() {
         renderAll();
       },
       onRoomClick(deptId) {
-        lastActivityMs = performance.now();
         if (isQuarterBlocking()) return;
         if (ui.selectedStaffId) {
           const staffId = ui.selectedStaffId;
@@ -1026,7 +1078,6 @@ async function boot() {
         }
       },
       onEventBarClick(deptId) {
-        lastActivityMs = performance.now();
         if (isQuarterBlocking()) return;
         if (getRoomOccupancy(deptId) >= ROOM_CAPACITY) {
           showToast(`${DEPT_NAMES[deptId] || deptId} is already full (${ROOM_CAPACITY}/${ROOM_CAPACITY} stations)!`);
@@ -1387,7 +1438,7 @@ async function boot() {
     const tourOpen = tourOverlay.isOpen();
     const stageEl = document.querySelector('.office-stage');
     const sidebarRegionEl = document.querySelector('.report-sidebar');
-    // Quarterly status slide sits over the lower office only and the sidebar's ▶ Start controls must stay usable.
+    // Quarterly status slide sits over the lower office only so the sidebar stays readable and scrollable.
     const sidebarBlocked = (modalOpen && !overlayEl.classList.contains('is-quarterly')) || tourOpen;
     if (stageEl) {
       stageEl.inert = modalOpen || tourOpen;
@@ -1428,7 +1479,6 @@ async function boot() {
   document.addEventListener('touchstart', unlockAudio, { passive: true });
 
   document.addEventListener('click', (e) => {
-    lastActivityMs = performance.now();
     audio.unlock();
     if (ui.menuOpen && !e.target.closest('#menu-popover') && !e.target.closest('.menu-btn')) {
       menuBtnEl?.blur?.();
@@ -1445,27 +1495,31 @@ async function boot() {
 
   bindKeyboardShortcuts({
     onActivity() {
-      lastActivityMs = performance.now();
       audio.unlock();
     },
     isMenuOpen() {
       return ui.menuOpen;
     },
     onCloseMenu() {
-      const active = document.activeElement;
-      if (active && (active === menuBtnEl || menuEl.contains(active)) && typeof active.blur === 'function') {
-        active.blur();
-      }
       closeMenu();
+      if (tourOverlay.isOpen()) {
+        tourOverlay.focusPrimary();
+      } else if (menuBtnEl && menuBtnEl.isConnected && typeof menuBtnEl.focus === 'function') {
+        menuBtnEl.focus({ preventScroll: true });
+      }
     },
     onEscape() {
       if (ui.menuOpen) {
-        menuBtnEl?.blur?.();
         closeMenu();
+        if (tourOverlay.isOpen()) {
+          tourOverlay.focusPrimary();
+        } else if (menuBtnEl && menuBtnEl.isConnected && typeof menuBtnEl.focus === 'function') {
+          menuBtnEl.focus({ preventScroll: true });
+        }
         return;
       }
       if (report.isTimelinePopoverOpen?.()) {
-        report.closeTimelinePopover?.();
+        report.closeTimelinePopover?.({ restoreFocus: true });
         return;
       }
       closeModals();

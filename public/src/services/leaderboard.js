@@ -98,8 +98,10 @@ const SPEND_KEYS = [
   'capex',
   'capexUpkeep',
   'payroll',
+  'agentSetup',
   'agentCompute',
   'incidentLoss',
+  'hrShocks',
   'hrFees',
 ];
 const MISSED_BLUE_KEYS = ['incidentTitle', 'requiredUpgradeName', 'upgradeName', 'blueOptionLabel'];
@@ -328,8 +330,14 @@ export function createLeaderboardStore(options) {
  * Uses same-origin `/api/leaderboard` when hosted on the Python/SQLite server
  * and seamlessly falls back to `LocalLeaderboardStore` on static/offline hosts.
  */
-function classifyRemoteError(err) {
+function classifyRemoteError(err, mode = 'local') {
   const status = Number(err?.status ?? 0);
+  if (mode !== 'conference' && (status === 404 || status === 405 || status === 501)) {
+    return {
+      remoteReason: 'local_only',
+      remoteError: null,
+    };
+  }
   if (status === 429) {
     return {
       remoteReason: 'rate_limited',
@@ -521,7 +529,7 @@ export class HybridLeaderboardStore {
         remoteError: 'Unexpected response from shared leaderboard',
       };
     } catch (err) {
-      const { remoteReason, remoteError } = classifyRemoteError(err);
+      const { remoteReason, remoteError } = classifyRemoteError(err, this._mode);
       return {
         ...localRes,
         localEntries: localRes.entries,

@@ -100,8 +100,24 @@ function buildKpiTrendPanel(state, lastQ, qNum) {
   for (const s of trendSeries) {
     const item = document.createElement('span');
     item.className = 'kpi-legend-item';
+    const swatch = svgEl('svg', {
+      class: 'kpi-legend-swatch',
+      viewBox: '0 0 22 8',
+      width: '22',
+      height: '8',
+      'aria-hidden': 'true'
+    });
+    svgEl('line', {
+      class: `kpi-trend-line kpi-line-${s.cls}`,
+      x1: '1',
+      y1: '4',
+      x2: '21',
+      y2: '4',
+      'stroke-width': '2.2',
+      'stroke-linecap': 'round'
+    }, swatch);
     item.append(
-      makeEl('span', `kpi-legend-dot is-${s.cls}`, ''),
+      swatch,
       makeEl('span', 'kpi-legend-label', s.label),
       makeEl('span', 'kpi-legend-val', `${Math.round(latestSnap?.[s.key] ?? kpis?.[s.key] ?? 0)}%`)
     );
@@ -265,11 +281,13 @@ function buildQuarterBudgetPanel(lastQ, qNum) {
   // 4. Revenue Drivers Strip
   if (lastQ?.revenueFactors) {
     const rf = lastQ.revenueFactors;
+    const seasonF = Number(rf.seasonalMultiplier ?? 1);
     const prodF = Number(rf.productFactor ?? 1);
     const upF = Number(rf.uptimeFactor ?? 1);
     const trustF = Number(rf.trustFactor ?? 1);
     const techBonusF = Number(rf.upgradeRevenueBonus ?? 1);
     const drvParts = [
+      `Season ${seasonF.toFixed(2)}×`,
       `Prod ${prodF.toFixed(2)}×`,
       `Uptime ${upF.toFixed(2)}×`,
       `Cust ${trustF.toFixed(2)}×`
@@ -317,12 +335,21 @@ function buildQuarterBudgetPanel(lastQ, qNum) {
   if (lastQ?.driftEvents && lastQ.driftEvents.length > 0) {
     const driftWrap = document.createElement('div');
     driftWrap.className = 'drift-recap-row tabular';
-    for (const d of lastQ.driftEvents) {
+    for (const d of lastQ.driftEvents.slice(0, 2)) {
       driftWrap.appendChild(makeEl(
         'span',
-        `delta-chip ${d.delta >= 0 ? 'is-good' : 'is-warn'}`,
+        `delta-chip drift-chip ${d.delta >= 0 ? 'is-good' : 'is-warn'}`,
         `🤖 ${d.agentName}: ${d.delta >= 0 ? '+' : ''}${d.delta.toFixed(2)}× → ${d.newSkill.toFixed(2)}×`
       ));
+    }
+    if (lastQ.driftEvents.length > 2) {
+      const remaining = lastQ.driftEvents.slice(2);
+      const moreChip = makeEl('span', 'delta-chip drift-chip is-more', `+${remaining.length} more`);
+      moreChip.setAttribute(
+        'title',
+        remaining.map((d) => `${d.agentName}: ${d.delta >= 0 ? '+' : ''}${d.delta.toFixed(2)}× → ${d.newSkill.toFixed(2)}×`).join(' · ')
+      );
+      driftWrap.appendChild(moreChip);
     }
     budgetPanel.appendChild(driftWrap);
   }
@@ -395,13 +422,14 @@ export function renderReportCardModal({ overlayEl, state, personalBest, conferen
   const hero = document.createElement('div');
   hero.className = 'report-hero';
   const runRate = s?.annualizedRunRateProfit ?? s?.annualizedMonth12Profit ?? 0;
+  const runRateLabel = runRate < 0 ? '$0 (run-rate floor)' : formatMoney(runRate);
   const valBox = document.createElement('div');
   valBox.className = 'report-stat-box';
   valBox.append(
     makeEl('div', 'report-stat-label', 'Final Enterprise Valuation'),
     makeEl('div', 'report-stat-value tabular', formatMoney(s?.finalValuation || 0, { compact: false })),
     makeEl('div', 'report-stat-sub tabular', isWin
-      ? `Cash ${formatMoney(s.endingCash)} + H2 Run-Rate ${formatMoney(runRate)} × ${s.healthMultiplier.toFixed(2)}× FY26 Health`
+      ? `Cash ${formatMoney(s.endingCash)} + H2 Run-Rate ${runRateLabel} × ${s.healthMultiplier.toFixed(2)}× FY26 Health`
       : `Survived ${s?.monthsSurvived || state.month} / 12 months`)
   );
   const kpiBox = document.createElement('div');

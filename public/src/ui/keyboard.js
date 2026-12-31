@@ -1,8 +1,44 @@
 /**
  * Global Keyboard Shortcuts Controller (keyboard.js)
  * Enforces explicit-play guardrails: Space/1/2 only control speed while running,
- * never hijack focused buttons/menus/inputs, and never leak through open modals.
+ * never hijack focused buttons/menus/inputs, traps Tab inside active blocking
+ * modals / spotlight tour dialogs, and never leaks through open modals.
  */
+
+const FOCUSABLE_SELECTOR = [
+  'button:not([disabled])',
+  'a[href]',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+function findActiveFocusTrapContainer() {
+  const tourEl = document.getElementById('tour-layer');
+  if (tourEl && !tourEl.classList.contains('hidden') && tourEl.getAttribute('aria-modal') === 'true') {
+    return tourEl;
+  }
+  const overlayEl = document.getElementById('overlay-layer');
+  if (
+    overlayEl
+    && !overlayEl.classList.contains('hidden')
+    && overlayEl.getAttribute('aria-modal') === 'true'
+    && !overlayEl.classList.contains('is-quarterly')
+  ) {
+    return overlayEl;
+  }
+  return null;
+}
+
+function getVisibleFocusables(container) {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.closest('.hidden, [hidden], [inert], [aria-hidden="true"]')) return false;
+    if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) return false;
+    return true;
+  });
+}
 
 export function bindKeyboardShortcuts({
   onActivity,
@@ -17,7 +53,8 @@ export function bindKeyboardShortcuts({
   getPhase,
   getSpeed,
   onTogglePause,
-  onSetSpeed
+  onSetSpeed,
+  getActiveFocusTrapContainer
 }) {
   const onKeyDown = (e) => {
     onActivity?.();
@@ -37,6 +74,30 @@ export function bindKeyboardShortcuts({
     }
     if (e.metaKey || e.ctrlKey || e.altKey) {
       return;
+    }
+    if (e.key === 'Tab' && !isMenuOpen?.()) {
+      const trapContainer = getActiveFocusTrapContainer?.() ?? findActiveFocusTrapContainer();
+      if (trapContainer) {
+        const focusables = getVisibleFocusables(trapContainer);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        const inTrap = Boolean(active && trapContainer.contains(active));
+        if (e.shiftKey) {
+          if (!inTrap || active === first) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (!inTrap || active === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+        return;
+      }
     }
     const target = e.target;
     if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {

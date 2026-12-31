@@ -493,7 +493,7 @@ export function computeFinalValuation(state, outcomeOverride = null) {
 
   const finalValuation =
     outcome === 'victory'
-      ? Math.round(endingCash + Math.max(0, annualizedRunRateProfit) * healthMultiplier)
+      ? Math.max(0, Math.round(endingCash + Math.max(0, annualizedRunRateProfit) * healthMultiplier))
       : Math.max(0, endingCash);
 
   return {

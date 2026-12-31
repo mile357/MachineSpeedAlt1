@@ -7,6 +7,8 @@
 
 import { HR_REFRESH_FEE } from '../engine/state.js';
 import {
+  makeEl,
+  formatMoney,
   DEPTS,
   getRoomOccupancy
 } from './shared.js';
@@ -166,6 +168,27 @@ export function createOverlays({ overlayEl, data, callbacks }) {
     overlayEl.classList.remove('hidden');
     overlayEl.classList.toggle('is-quarterly', mode === 'quarterly_status');
     overlayEl.classList.toggle('is-below-header', mode === 'hr' || mode === 'ai_lab' || mode === 'tech_tree');
+
+    if (mode === 'title' && prevMode === 'title' && overlayEl.querySelector('.overlay-card.is-title #input-player-handle')) {
+      const handleLabel = overlayEl.querySelector('label[for="input-player-handle"]');
+      if (handleLabel) {
+        handleLabel.textContent = leaderboardMode === 'conference' ? 'Leaderboard Callsign' : 'CIO Callsign';
+      }
+      const tutCheckbox = overlayEl.querySelector('input[data-testid="chk-show-tutorial"]');
+      if (tutCheckbox) tutCheckbox.checked = Boolean(tutorialEnabled);
+      const metaRow = overlayEl.querySelector('.title-meta-row');
+      if (metaRow) {
+        metaRow.textContent = '';
+        metaRow.appendChild(makeEl('span', '', `7-Room Office · Seed #${state.seed}`));
+        metaRow.appendChild(makeEl('span', '', leaderboardMode === 'conference' ? 'Live Conference Board' : '4 Quarters · 12 Months'));
+        if (personalBest?.finalValuation > 0) {
+          metaRow.appendChild(makeEl('span', '', `Best: ${formatMoney(personalBest.finalValuation)}`));
+        }
+      }
+      syncModalA11y(mode);
+      return;
+    }
+
     overlayEl.textContent = '';
     if (mode !== 'ai_lab') confirmDecommState.agentId = null;
 

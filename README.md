@@ -1,99 +1,111 @@
 # Machine Speed
 
-A playful, zero-dependency executive roguelite built for **Après Cyber** (Park City, UT).
+A playful, zero-dependency browser roguelite where you step into the CIO chair at **AI Pets Co.** for one turbulent fiscal year (FY26).
 
-You are the CIO of **AI Pets Co.** Navigate one 12-month fiscal year (FY26) inside a **7-room shaded fauxel pixel-art office** paired with a right-hand **Quarterly Board Report** sidebar.
+---
 
-## Current Baseline (Commit `66c6eb6` — Iterations 1–8 Complete)
+## What Machine Speed Is
 
-- **Single `1280×800` Zero-Scroll Surface**: Left pane renders one continuous close-to-top-down 7-room fauxel pixel-art building (`public/assets/building_{daylight,dark}.png`, `920×760`, generated deterministically by `scripts/generate_building_art.py` with pure Python 3 stdlib — zero external API credits/deps) linked by a T-shaped Main Hallway and open doorways. Right pane is the tactile **Quarterly Report** executive sidebar (cash, monthly profit, low-Security cash drag alert, FY26 Profit Slide, 4 room trait bars with live `/mo` rates, **Team Chat** with bottom-pinned Red Alerts right above `⏸ / ▶ 1x / ▶▶ 2x`, and a stable `•••` menu with Daylight/Dark Slate theme, Audio Chimes, Auto-Resume Incidents, Reduce Motion, Local High Scores, `Specify Seed…`, and Restart).
-- **Movement, 6-Station Capacity & Paused Door Choreography (Iteration 4, `5d885b7`)**:
-  - Each operating room holds up to **6 stations** (`ROOM_CAPACITY = 6`, 4 computers + 2 standing spots) with live `x/6` header pills and full-room guards in HR & AI Lab. Units keep persistent `stationIndex` desks (never shifting when others leave) and walk exact desk-to-desk paths.
-  - Clicking/tapping any avatar opens the **Profile & Move Card** with full-room drop-zone priority (identical on desktop and iPad — no mouseover hover popup). Moves queued while paused stage avatars inside their origin doorway (`DOOR_QUEUES`) with `Name → Dept` badges, highlighted destination, redirect/cancel (`STAFF_MOVE_CANCELLED`), and smooth door-to-hallway unpause.
-  - **End-of-Quarter Choreography**: Quarter close triggers an opaque celebratory **`End of Quarter X`** banner + 4-note fanfare → walks ONLY the **8 most senior Humans** into the 8-chair Conference Room (AI bots & human #9+ stay at desks) → reveals the compact 2-panel **Board Status Report Slide** (**Room Scores Over Time** SVG multi-line trend graph + **Q# Budget Breakdown**, leaving the full Conference Room visible above) → returns humans to desks on `Pick Q(N+1) Upgrades →`.
-- **Core Loop, Anti-Exploit Hardening & Economic Balance (Passes 1–3; `0c7e06c`, `65b6c09`, `85c8c47`)**:
-  - **Valuation & Anti-Exploit (Pass 1)**: Final Valuation uses **H2 Annualized Operating Profit** (isolating one-time incident/retention shocks to `1×` cash) × **Multi-Quarter Weighted Health** (`15%/20%/25%/40%` minus `-0.08×`/burnout & `-0.08×`/missed quarter; early termination limited strictly to Insolvency `cash < -$50k` and Customer Collapse `Customers <= 0%`). Hallway transit burnout caps at `75%` (only crisis work reaches `100%` resignation with 1-mo severance + morale hit). Completed upgrade passive trait bonuses require active room staffing (`clamp(M/0.5, 0, 1)`, `0%` when deserted). Month-12 alerts clamp to `<= 0.48` progress and auto-settle before Victory.
-  - **Live Security Mechanics**: Security scales standard incident cost & room work (`0.75×` at `100%` to `2.0×` at `0%`; Blue Options stay shielded at `1.0×`), `<40%` bleeds Customer Trust (`-6.0/mo`), and `<20%` triggers recurring `monthlySecurityDrag` (up to `$18k/mo`).
-  - **Balanced Economy (Pass 2)**: AI Bots (`0.35×..1.10×`, `$10k–$45k` setup, `$2.5k–$8.5k/mo`, `-0.8` to `-3.2 Sec/mo`, downside-skewed drift, 1-mo wind-down fee), Security enterprise revenue upgrades (`+18%` total; leaked non-Sec `+Sec/mo` trimmed to `+2.0/mo`), `ProductFactor` (`0.75..1.35`), **room crowding diminishing returns** (`[1.0, 1.0, 0.80, 0.65, 0.50, 0.40]`, `👥 Crowded (3rd+)` badge), **crisis-paused upgrade builds** (`🔥 Paused (Crisis)`), correlated HR candidate pricing (`10` balanced archetypes + escalating quarterly refresh `$10k→$20k→$35k→$50k`), and calibrated quarterly targets (`$60k/$90k/$108k/$195k`).
-  - **50 True Dilemmas, Tightened Variance & Seed Controls (Pass 3, `85c8c47`)**: **50 distinct non-dominated incidents** (`12/12/13/13` across Q1–Q4; `80.5%` fresh across 3 runs), tightened variance (`10–13` incidents, `1–3` poaching alerts, `[42, 58]` starting KPIs summing to `192–208`), deterministic `(seed, incidentId)` standard-option shuffling (Blue Option pinned 3rd), engine-synthesized **auto-expire escalation** (`1.25×` worst cost, `1.20×` worst work, `-3` extra KPI shock; `-4` room score on missed poaching), **peak single-room skill** poaching targeting, fresh 8-digit random seed on reload, and **`Specify Seed`** modal (Title screen & `•••` menu) + `?seed=` support.
-- **UX Polish, Team Chat & Diegetic CEO Tutorial (`a0cf5fb`, `66c6eb6`, Iteration 9)**:
-  - Slim (`36px`) high-contrast amber **`⏸ PAUSED`** top banner for pre-quarter planning and manual pauses; bottom-right **`▶ 1x` / `▶▶ 2x`** and **`Space`** (resuming `lastRunSpeed`, including `2x`) start/resume quarters directly.
-  - Embedded **Target Teammate Profile Card** inside Poaching alerts (avatar, room assignment, salary, burnout, active build, 4-room skills + growth).
-  - **Team Chat** sidebar with newest-at-bottom Slack-style messages on every move/hire/upgrade/settings/speed change, **bottom-pinned Red Alerts** right above `⏸ Pause | ▶ 1x | ▶▶ 2x`, and **100 unique ambient barks** (`public/src/data/barks.json`) firing every 10 real seconds of silence while running (decoupled from `state.rngState`).
-  - **Diegetic CEO Tutorial in Team Chat**: Pure zero-DOM `public/src/ui/tutorial.js` replaces the static Kickoff modal with visually distinct Cobalt **CEO** tutorial cards + **`'tutorial'`** chime (`11` audio events). Pre-Q1 Kickoff expands Team Chat (collapsing empty Profit Slide & workforce pill while keeping Cash & Room Traits visible) with 4-beat `Got it (n/4) →` / `Skip` stepping and `💬 CEO Tips` replay. Includes Title screen **`Show Tutorial Messages`** checkbox, `•••` **`CEO Tutorial Tips`** toggle (gating `onboarding.js` cues too), silent auto-pause on first incident & first poaching preserving `2×` via `OPEN_ALERT.resumeSpeed`, and Q1 full upgrade tip + Q2/Q3 short reminders.
-  - **Content & Services**: Synthesized Web Audio chimes, pluggable `LocalLeaderboardStore` adapter, and strict CSP (`default-src 'self'`).
-- **Verification**: Unified CLI gate `python3 scripts/run_tests.py` running `23/23` Python stdlib tests (`tests/test_contracts.py` + `tests/test_server.py`) and `78/78` ES module tests (`tests/runner.mjs` via Node/macOS `jsc`, plus browser `tests/runner.html`, executing `tests/{sim,balance}.test.mjs`), plus live TCP pre-deploy check `python3 scripts/smoke_check.py`.
+In **Machine Speed**, you run a living 7-room fauxel pixel-art office over 12 months (~11–13 minutes per run) alongside a live **Quarterly Board Report** sidebar:
 
-## Current Phase: Server-Hosted Polish, Balance & Release Readiness
+- **Four operating departments** — **Product / Dev**, **Security**, **Servers & Cloud**, and **Help Desk** — each with a `0–100` Department Health score driven by who is stationed there, seasonal surges, completed upgrades, and active crises.
+- **Three support rooms** — the **HR Office** (hire humans who grow stronger every month and build quarterly upgrades), the **AI Lab** (deploy tireless AI bots that fill staffing gaps at lower cost, carry monthly Security drag, and fluctuate during quarterly model updates), and the **Conference Room** (where your senior team gathers for quarterly reviews and the year-end valuation).
+- **Quarterly planning and live crises** — choose upgrades between quarters (each unlocking passive gains and `✦ Blue Option` shortcuts), then navigate 50 executive dilemma incidents, talent poaching offers, seasonal traffic spikes, and cash-flow trade-offs without getting hit with insolvency (`< -$50k`) or losing all customer trust (`0%`).
 
-> Iterations 1–9 + Fresh-Eyes P1, Non-Kiosk P2 & 4.3MB Dead-Code/Asset Purge (`834c047`) are implemented. See [`docs/ACTIVE_PLAN.md`](docs/ACTIVE_PLAN.md) for the active master plan (Phases A–D). Keep `docs/CONTRACTS.md`, data packs, and tests synchronized whenever mechanics evolve.
+A 5-beat **CEO Spotlight Tour** introduces the office before Q1, and an optional **Team Chat** feed keeps alerts, updates, and ambient office banter close to the pause and speed controls. Every run is seeded — reload for a fresh FY26, or enter a specific seed to replay and compare decisions.
 
-## Quick Start & Self-Hosted Deployment (3 Tiers)
+---
+
+## Why It Was Made
+
+Running technology and security inside a growing company rarely fails because of one textbook mistake — it fails in the messy trade-offs between speed, budget, headcount, automation, and risk. **Machine Speed** turns those everyday leadership tensions into something tactile and lighthearted:
+
+- When do you pay for a steady human hire who improves over time versus deploying a cheap AI bot right now?
+- Do you push revenue during a viral surge while Security drifts lower, or pause to shore up fundamentals?
+- How do you handle alert fatigue, burnout, and talent poaching when cash is tight and the board target is looming?
+
+It is designed to be quick to read, easy to play on a personal laptop (`1280×800`+) or iPad landscape (`1024×768`) between sessions, and forgiving enough to encourage experimentation across multiple runs.
+
+---
+
+## How It Was Made
+
+**Machine Speed** stays deliberately small and self-contained — zero frontend frameworks, zero build step, zero npm runtime packages, and zero external CDN requests:
+
+- **Pure Deterministic Simulation**: Modular ES modules running a fixed `10 ticks/sec` timestep with seeded PRNG and zero DOM globals, so the exact same rules run in browsers and automated CLI tests.
+- **Hand-Tuned Procedural Fauxel Pixel-Art**: A pure Python 3 stdlib generator ([`scripts/generate_building_art.py`](scripts/generate_building_art.py)) produces both the **Alpine Executive Daylight** and **Dark Slate** 7-room office backdrops (`920×760` PNGs), paired with unified inline-SVG pixel avatars, cash-flow twin bars, and an interactive FY26 profit timeline.
+- **Adaptive Audio**: Synthesized Web Audio sound effects paired with a synchronized 3-stem adaptive soundtrack (`calm`, `surge`, `crisis`) that crossfades smoothly with the state of your office and suspends automatically when the tab is hidden.
+- **Hardened Zero-Dependency Server**: [`server.py`](server.py) uses only Python 3 stdlib and SQLite WAL to serve `public/` with strict Content Security Policy, security headers, weak `ETag` caching, chunked static streaming, and graceful local fallback when offline or served statically.
+- **Accessible by Default**: WCAG AA (`>= 4.5:1`) contrast across both Daylight and Dark Slate themes, color-vision-friendly dashed lines and shape glyphs (`●`/`▲`/`◆`), `>= 44px` touch targets, `Tab` focus trapping with focus restoration, and full keyboard activation.
+- **Automated Verification**: Backed by **`34` Python contract, schema, art-parity, and HTTP/security tests**, **`117` ES module simulation, UI-helper, leaderboard, and balance tests** across 8 suites, plus a live HTTP smoke checker.
+
+---
+
+## Après Cyber
+
+**Machine Speed** was built for **Après Cyber** in Park City, Utah — a gathering of CISOs, CIOs, and cybersecurity leaders — as something fun to pick up and compare runs on during downtime. When hosted with [`server.py`](server.py), attendees can opt into a shared conference leaderboard (random seeds only, optional sanitized handle, no email or account required) over Wi-Fi; when opened offline or as plain static files, high scores fall back cleanly to local browser storage.
+
+---
+
+## Running & Hosting
 
 ### 1. Direct Run (Conference Server — Zero Dependencies)
 ```bash
-# Serves public/ with hardened HTTP headers + live SQLite WAL /api/leaderboard (./data/leaderboard.sqlite3)
+# Serves public/ with hardened HTTP headers + SQLite WAL /api/leaderboard (./data/leaderboard.sqlite3)
 python3 server.py
 # Open http://127.0.0.1:8000
+```
 
-# Optional static-only local preview (client falls back seamlessly to browser-local high scores)
+### 2. Static-Only Local Play
+```bash
+# Plays identically without a backend; high scores stay in local browser storage
 python3 -m http.server 8000 --bind 127.0.0.1 --directory public
+# Open http://127.0.0.1:8000
 ```
 
-### 2. Docker Compose (Recommended for VPS / Conference Server)
+### 3. Docker Compose
 ```bash
-# Builds non-root (10001:10001), read-only container with persistent named SQLite volume
+# Non-root (10001:10001), read-only container with a persistent SQLite volume
 docker compose up -d --build
-
-# Check health & run automated smoke verification
-python3 scripts/smoke_check.py --url http://127.0.0.1:8000
 ```
 
-### 3. Reverse Proxy / HTTPS / PaaS
-- See [`deploy/Caddyfile`](deploy/Caddyfile) for automatic Let's Encrypt HTTPS in front of `127.0.0.1:8000`.
-- When running behind Caddy, Nginx, Traefik, Cloudflare, or Coolify, set:
-  - `TRUST_PROXY=1` (enables `X-Forwarded-Proto`, `X-Forwarded-Host`, and rightmost `X-Forwarded-For` rate limiting)
-  - `PUBLIC_ORIGIN=https://your-domain.example.com`
-  - `ENABLE_HSTS=1`
-  - `LEADERBOARD_RATE_LIMIT_PER_MIN=30` *(NAT-friendly default for shared conference Wi-Fi)*
-  - `LEADERBOARD_ADMIN_TOKEN=<random-secret>` *(optional; enables `DELETE /api/leaderboard` with `Authorization: Bearer <token>` to reset scores before the event)*
-- **Security Posture Note**: Attendee handles are optional, sanitized (`A-Za-z0-9 _.-`, `<= 20` chars, emails/HTML stripped, zero PII), custom seeds stay local-only, and submissions are bounds-checked & rate-limited. Because scores are computed client-side in the browser, the shared leaderboard is designed for friendly conference competition rather than adversarial cash prizes.
+Key environment variables (set in `.env` or your container runtime):
+- `LEADERBOARD_RATE_LIMIT_PER_MIN=120` — shared-NAT default tailored for conference Wi-Fi (`POST /api/leaderboard` per client IP per minute).
+- `TRUST_PROXY=1` — trust `X-Forwarded-Proto`, `X-Forwarded-Host`, and rightmost `X-Forwarded-For` from loopback/private reverse-proxy peers.
+- `PUBLIC_ORIGIN=https://your-domain.example.com` — exclusive origin allowlist for leaderboard writes (rejects cross-origin and HTTP downgrades).
+- `ENABLE_HSTS=1` — enable `Strict-Transport-Security` header (also enabled automatically on proxied HTTPS).
+- `LEADERBOARD_ADMIN_TOKEN=<random-secret>` — optional Bearer token enabling `DELETE /api/leaderboard` to clear scores before an event.
 
-## Automated Verification
+### 4. Reverse Proxy / HTTPS (Caddy)
+See [`deploy/Caddyfile`](deploy/Caddyfile) for an automatic Let's Encrypt HTTPS configuration proxying to `127.0.0.1:8000`.
 
+### 5. Verification & Utilities
 ```bash
-# Run full CLI test gate (23 Python contract/server tests + 78 ES module sim/service/balance tests)
-python3 scripts/run_tests.py
-
-# Run live TCP pre-deploy smoke check (headers, MIME types, traversal defense, /api/health, /api/leaderboard)
-python3 scripts/smoke_check.py
-
-# Run structural, schema, PNG parity, CSP, WCAG & server tests only
+# Python contract, schema, art-parity, CSP, WCAG & server tests (34/34)
 python3 -m unittest discover -s tests -v
 
-# Run browser ES module suite (serve repo root on localhost ONLY — never expose repo root on shared networks)
+# Unified CLI gate: 34 Python tests + 117 ES module tests (requires Node.js or macOS jsc)
+python3 scripts/run_tests.py
+
+# Live TCP pre-deploy smoke check
+python3 scripts/smoke_check.py --url http://127.0.0.1:8000
+
+# Browser ES module suite (serve repo root on localhost ONLY — never expose repo root on shared networks)
 python3 -m http.server 8000 --bind 127.0.0.1
 # Open http://localhost:8000/tests/runner.html
-# Headless Vivaldi CDP on macOS: pass --disable-vivaldi --headless=new --remote-allow-origins=*
 
-# Regenerate Daylight + Dark Slate building PNGs (zero external deps)
+# Regenerate Daylight + Dark Slate fauxel office PNGs (pure Python 3 stdlib)
 python3 scripts/generate_building_art.py
 ```
 
-Note: `SoftwarePrinter/` is local-only and excluded via `.gitignore` (never stage or commit it).
+---
 
-## Key Paths
+## Documentation & Key Paths
 
-- `server.py`, `server/{app,db}.py` — Zero-dependency Python 3 stdlib + SQLite WAL conference server (`public/` static hosting + `/api/health` + `/api/leaderboard`).
-- `Dockerfile`, `docker-compose.yml`, `deploy/Caddyfile` — Non-root hardened container & HTTPS reverse-proxy deployment configs.
-- `scripts/smoke_check.py`, `scripts/run_tests.py` — Automated pre-deploy HTTP smoke check and unified CLI test gate.
-
-- `docs/ACTIVE_PLAN.md` — Active 4-phase master plan (balance & CI gate, server hosting / optional shared leaderboard, code clarity refactors, and live playtesting).
-- `docs/CONTRACTS.md` — Canonical `GameState`, actions/events, rendering architecture, adapter interfaces, and JSON data schemas.
-- `docs/PROPOSAL.md` — Original design proposal and evolution history (updated with baseline & next-phase banner).
-- `AGENTS.md` — Project-specific SoftwarePrinter rules, entry points, and verification gates.
-- `public/src/engine/` — Pure deterministic simulation engine (`10 ticks/sec` fixed timestep, seeded PRNG, zero DOM globals).
-- `public/src/services/` — Pluggable `LocalLeaderboardStore` (`LeaderboardAdapter`) and synthesized Web Audio `AudioEngine`.
-- `public/src/ui/` — Quarterly Report sidebar (`topStrip.js`), unified building + avatars + doorway choreography + live AI Pets pen (`floorplan.js`), modals (`overlays.js`), guided cues (`onboarding.js`), and pure zero-DOM CEO tutorial state machine (`tutorial.js`).
-- `public/src/data/` — Playable FY26 data packs (`fiscalCalendar.json`, `upgrades.json`, `agents.json`, `candidates.json`, `incidents.json`, `barks.json`).
-- `scripts/generate_building_art.py` — Pure Python 3 stdlib generator for `public/assets/building_{daylight,dark}.png`.
+- [`docs/CONTRACTS.md`](docs/CONTRACTS.md) — Architecture, canonical `GameState` schema, simulation equations, API contracts, server hardening, and finalized ADRs.
+- [`AGENTS.md`](AGENTS.md) — Project invariants, entry points, and verification gates.
+- `public/src/engine/` — Pure deterministic simulation engine.
+- `public/src/ui/` — Timeline, cash-flow bars, living office SVG, CEO Spotlight Tour, Team Chat, modals, and keyboard focus management.
+- `public/src/services/` — Hybrid/local leaderboard store and adaptive Web Audio engine.
+- `public/src/data/` — FY26 calendar, upgrades, AI bots, hiring archetypes, 50 incidents, and 100 ambient barks.
+- `server.py`, `server/{app,db}.py` — Zero-dependency conference server and SQLite WAL store.

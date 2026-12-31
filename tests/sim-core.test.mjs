@@ -6,6 +6,7 @@ import { assert, describe, test } from './assert.mjs';
 import { loadTestData } from './loadData.mjs';
 import {
   MONTH_DURATION_SEC,
+  OVERDRAFT_LIMIT,
   ROOM_CAPACITY,
   TICK_DT,
   UPGRADE_QUARTER_WORK,
@@ -797,6 +798,37 @@ describe('core simulation hardening (SIM-6, SIM-7 & dt-chunking invariance)', ()
     assert.ok(names.some((n) => n.endsWith('#3')), 'redeploy after decommission must be #3');
     assert.equal(s.agentNameCounters.agent_intern_bot, 3);
     assert.equal(cloneState(s).agentNameCounters.agent_intern_bot, 3);
+  });
+
+  test('A9: DECOMMISSION_AGENT while paused pushing cash below OVERDRAFT_LIMIT immediately triggers insolvency defeat', () => {
+    let s = createGame(DATA, { seed: 7409, startPhase: 'kickoff' });
+    s.plannedIncidentMonths = [];
+    s.plannedPoachingSlots = [];
+    s = dispatch(s, { type: 'DEPLOY_AGENT', modelId: 'agent_turbo_swarm', targetRoom: 'cx' }).state;
+    s = dispatch(s, { type: 'START_QUARTER', speed: 1 }).state;
+    s = dispatch(s, { type: 'SET_SPEED', speed: 0 }).state;
+    assert.equal(s.phase, 'running');
+    assert.equal(s.speed, 0);
+
+    const bot = s.staff.find((u) => u.kind === 'agent');
+    assert.ok(bot && bot.monthlyCompute > 0, 'Expected deployed AI bot with positive wind-down fee');
+    // Put cash within overdraft so deducting the 1-month wind-down fee pushes cash < OVERDRAFT_LIMIT (-$50k)
+    s.treasury.cash = OVERDRAFT_LIMIT + Math.floor(bot.monthlyCompute / 2);
+
+    const res = dispatch(s, { type: 'DECOMMISSION_AGENT', agentId: bot.id });
+    assert.ok(res.state.treasury.cash < OVERDRAFT_LIMIT, 'Wind-down fee must push cash below OVERDRAFT_LIMIT');
+    assert.equal(res.state.phase, 'defeat', 'Must transition immediately to defeat while paused');
+    assert.equal(res.state.defeatReason, 'insolvency');
+    assert.equal(res.state.speed, 0);
+    assert.ok(res.state.summary && res.state.summary.outcome === 'defeat', 'Defeat summary must be populated');
+    assert.ok(
+      res.events.some((e) => e.type === 'AGENT_DECOMMISSIONED' && e.agentId === bot.id),
+      'Must emit AGENT_DECOMMISSIONED'
+    );
+    assert.ok(
+      res.events.some((e) => e.type === 'DEFEAT' && e.reason === 'insolvency'),
+      'Must immediately emit DEFEAT (insolvency)'
+    );
   });
 
   test('dt-chunking invariance: step(1.0) vs 10x0.1 vs 60fps frames produce identical simulation state', () => {

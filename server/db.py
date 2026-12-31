@@ -231,13 +231,12 @@ def _row_to_entry(row: sqlite3.Row) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def connect_db(db_path: pathlib.Path | str) -> Iterator[sqlite3.Connection]:
-    """Open SQLite connection with WAL + deterministic close on exit."""
+    """Open SQLite connection with deterministic close on exit."""
     path = pathlib.Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=5.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=5000")
@@ -247,9 +246,10 @@ def connect_db(db_path: pathlib.Path | str) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: pathlib.Path | str) -> None:
-    """Initialize SQLite schema idempotently under DB_LOCK."""
+    """Initialize SQLite schema and WAL mode idempotently under DB_LOCK."""
     with DB_LOCK:
         with connect_db(db_path) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("BEGIN")
             try:
                 conn.execute(
